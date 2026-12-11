@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProviderCapabilities",
+  "type": "object",
+  "required": [
+    "provider_id",
+    "stage",
+    "status",
+    "supports",
+    "limits",
+    "last_verified_at"
+  ],
+  "properties": {
+    "provider_id": {
+      "type": "string"
+    },
+    "stage": {
+      "enum": [
+        "research",
+        "production",
+        "render",
+        "publish"
+      ]
+    },
+    "status": {
+      "enum": [
+        "ready",
+        "not_connected",
+        "missing_permission",
+        "degraded",
+        "unsupported",
+        "untested"
+      ]
+    },
+    "supports": {
+      "type": "object",
+      "properties": {
+        "structured_output": {
+          "type": "boolean"
+        },
+        "remote_sessions": {
+          "type": "boolean"
+        },
+        "artifact_download": {
+          "type": "boolean"
+        },
+        "resume": {
+          "type": "boolean"
+        },
+        "cancel": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "boolean"
+        },
+        "sandbox_render": {
+          "type": "boolean"
+        },
+        "stream_events": {
+          "type": "boolean"
+        },
+        "speed_tiers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": {
+        "type": [
+          "boolean",
+          "string",
+          "number",
+          "array",
+          "null"
+        ]
+      }
+    },
+    "limits": {
+      "type": "object"
+    },
+    "last_verified_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "documentation_url": {
+      "type": "string",
+      "format": "uri"
+    }
+  }
+}

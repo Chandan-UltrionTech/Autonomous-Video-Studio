@@ -1,0 +1,285 @@
+import html
+import ipaddress
+import json
+import re
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta, timezone
+from email.utils import parsedate_to_datetime
+from urllib.parse import quote, urlsplit
+
+import httpx
+from defusedxml.ElementTree import fromstring
+
+from .contracts import Error, digest, utcnow
+
+TREND_NS = "{https://trends.google.com/trending/rss}"
+TRUSTED_ENDPOINTS = {
+    "trends": "https://trends.google.com/trending/rss",
+    "crossref": "https://api.crossref.org/works",
+    "wikipedia": "https://en.wikipedia.org/w/api.php",
+    "nasa": "https://www.nasa.gov/news-release/feed/",
+}
+HEADERS = {"User-Agent": "AutonomousVideoStudio/1.0 (public evidence retrieval)"}
+SENSITIVE = re.compile(
+    r"\b(?:clinical|outbreak|diagnos\w*|vaccin\w*|election\w*|mortgage|trading|lawsuit|war|killed|arrest\w*|alleg\w*|treatment\w*)\b",
+    re.I,
+)
+STOP = set(
+    "the a an and or of on in with is do are does how about why from to it at after s new has as their for".split()
+)
+
+
+def clean(text, limit=240):
+    plain = html.unescape(re.sub(r"<[^>]{1,300}>", " ", text or ""))
+    clean_text = "".join(ch for ch in plain if not unicodedata.category(ch).startswith("C") or ch.isspace())
+    return " ".join(clean_text.split())[:limit]
+
+
+def public_link(value):
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        return None
+    host = parsed.hostname or ""
+    if parsed.scheme != "https" or port not in (None, 443) or parsed.username or parsed.password or len(value) > 1400:
+        return None
+    if (
+        not re.fullmatch(r"[a-z0-9.-]+", host)
+        or "." not in host
+        or host.endswith((".local", ".internal", ".localhost"))
+    ):
+        return None
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        if not re.search(r"[a-z]{2,}$", host):
+            return None
+        return value
+    return None
+
+
+def get(source, params=None):
+    try:
+        with httpx.Client(follow_redirects=False, timeout=10, headers=HEADERS) as client:
+            with client.stream("GET", TRUSTED_ENDPOINTS[source], params=params) as response:
+                response.raise_for_status()
+                content = bytearray()
+                for piece in response.iter_bytes():
+                    content += piece
+                    if len(content) > 1_500_000:
+                        raise ValueError("Evidence response exceeds the size limit.")
+                return bytes(content)
+    except (httpx.HTTPError, ValueError) as exc:
+        raise Error(
+            "SOURCE_UNAVAILABLE", f"The {source} evidence endpoint did not return usable data.", 503, True
+        ) from exc
+
+
+def words(text):
+    return {v for v in re.findall(r"[^\W_]+", text.casefold()) if len(v) >= 3 and v not in STOP}
+
+
+def rss_date(text):
+    try:
+        date = parsedate_to_datetime(text)
+        return date.replace(tzinfo=timezone.utc) if date.tzinfo is None else date.astimezone(timezone.utc)
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def source_entry(url, title, excerpt, publisher, kind, published=None):
+    item = {
+        "url": url,
+        "title": clean(title),
+        "excerpt": clean(excerpt, 400),
+        "publisher": clean(publisher, 100),
+        "kind": kind,
+        "published_at": published,
+        "observed_at": utcnow().isoformat(),
+    }
+    return item | {"snapshot_sha256": digest(item)}
+
+
+def crossref(topic, budget):
+    params = {
+        "query.bibliographic": clean(topic),
+        "rows": min(budget * 2, 18),
+        "select": "title,abstract,published,DOI,publisher,container-title,type,relation",
+    }
+    raw = json.loads(get("crossref", params)).get("message", {}).get("items", [])
+    result = []
+    target = words(topic)
+    for item in raw:
+        title = next(iter(item.get("title", [])), "")
+        doi = item.get("DOI", "")
+        publisher = item.get("publisher", "")
+        if not title or not publisher or not re.fullmatch(r"10\.\d{4,9}/[^\s]+", doi) or not target & words(title):
+            continue
+        parts = item.get("published", {}).get("date-parts", [[]])[0]
+        published = "-".join(str(v).zfill(2) for v in parts)
+        result.append(
+            source_entry(
+                "https://doi.org/" + quote(doi, safe="/().-_:;"),
+                title,
+                item.get("abstract", ""),
+                publisher,
+                "scholarly_metadata",
+                published or None,
+            )
+        )
+    return sorted(result, key=lambda item: (bool(item["excerpt"]), len(target & words(item["title"]))), reverse=True)[
+        :budget
+    ]
+
+
+def wikipedia(topic, budget):
+    raw = json.loads(
+        get(
+            "wikipedia",
+            {
+                "action": "query",
+                "list": "search",
+                "srsearch": clean(topic),
+                "srlimit": min(budget, 8),
+                "format": "json",
+                "formatversion": 2,
+            },
+        )
+    )
+    return [
+        source_entry(
+            f"https://en.wikipedia.org/?curid={row['pageid']}",
+            row["title"],
+            row.get("snippet", ""),
+            "Wikipedia",
+            "reference_snippet",
+        )
+        for row in raw.get("query", {}).get("search", [])
+        if type(row.get("pageid")) is int
+    ]
+
+
+def dossier(topic, budget, initial=None):
+    failures = []
+    items = list(initial or [])
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        sources = [
+            (name, pool.submit(method, topic, budget))
+            for name, method in (("Crossref", crossref), ("Wikipedia", wikipedia))
+        ]
+        for name, call in sources:
+            try:
+                items.extend(call.result())
+            except (Error, ValueError):
+                failures.append(name)
+    seen = set()
+    sources = []
+    for item in items:
+        if item["url"] not in seen and public_link(item["url"]):
+            sources.append(item)
+            seen.add(item["url"])
+        if len(sources) == budget:
+            break
+    if len(sources) < 2:
+        raise Error("SOURCE_UNVERIFIED", "Fewer than two usable references were retrieved for the topic.", 422, True)
+    return {
+        "topic": topic,
+        "sources": sources,
+        "unavailable_sources": failures,
+        "observed_at": utcnow().isoformat(),
+        "evidence_limit": "Metadata and supplied excerpts only. Citations require editorial verification.",
+    }
+
+
+def trend_candidates(region, max_age, min_sources):
+    root = fromstring(get("trends", {"geo": region}))
+    output = []
+    for item in root.findall(".//item")[:40]:
+        title = clean(item.findtext("title"))
+        published = rss_date(item.findtext("pubDate"))
+        if (
+            not title
+            or not published
+            or not utcnow() - timedelta(hours=max_age) <= published <= utcnow() + timedelta(hours=1)
+        ):
+            continue
+        sources = []
+        publishers = set()
+        for related in item.findall(TREND_NS + "news_item"):
+            link = public_link(related.findtext(TREND_NS + "news_item_url", ""))
+            publisher = clean(related.findtext(TREND_NS + "news_item_source"))
+            if not link or not publisher or publisher.casefold() in publishers:
+                continue
+            publishers.add(publisher.casefold())
+            sources.append(
+                source_entry(
+                    link,
+                    related.findtext(TREND_NS + "news_item_title"),
+                    related.findtext(TREND_NS + "news_item_snippet"),
+                    publisher,
+                    "trend_context",
+                )
+            )
+        if len(sources) >= min_sources:
+            raw_traffic = clean(item.findtext(TREND_NS + "approx_traffic"), 40)
+            traffic = int(re.sub(r"[^0-9]", "", raw_traffic) or 0)
+            output.append(
+                {
+                    "topic": title,
+                    "sources": sources,
+                    "published_at": published.isoformat(),
+                    "region": region,
+                    "signal": "google_trending_now_rss",
+                    "approx_traffic": raw_traffic,
+                    "search_count_floor": traffic,
+                    "origin": f"{TRUSTED_ENDPOINTS['trends']}?geo={region}",
+                }
+            )
+    return output
+
+
+def nasa_candidates(max_age, min_sources):
+    root = fromstring(get("nasa"))
+    candidates = []
+    for item in root.findall(".//item")[:8]:
+        title, publication = clean(item.findtext("title")), rss_date(item.findtext("pubDate"))
+        link = public_link(item.findtext("link", ""))
+        if (
+            not title
+            or not link
+            or not publication
+            or not utcnow() - timedelta(hours=max_age) <= publication <= utcnow() + timedelta(hours=1)
+        ):
+            continue
+        candidates.append((title, publication, link, item.findtext("description")))
+
+    def enrich(candidate):
+        title, publication, link, excerpt = candidate
+        related = crossref(title, min_sources + 1)
+        key = words(title)
+        related = [item for item in related if len(key & words(item["title"])) >= 2]
+        if len({item["publisher"].casefold() for item in related}) < min_sources - 1:
+            return None
+        sources = [source_entry(link, title, excerpt, "NASA", "publisher_rss", publication.isoformat())] + related
+        return {
+            "topic": title,
+            "sources": sources,
+            "published_at": publication.isoformat(),
+            "region": "global",
+            "signal": "nasa_news_release",
+            "search_count_floor": None,
+            "origin": TRUSTED_ENDPOINTS["nasa"],
+        }
+
+    results = []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for task in [pool.submit(enrich, candidate) for candidate in candidates[:5]]:
+            try:
+                match = task.result()
+                if match:
+                    results.append(match)
+            except (Error, ValueError):
+                continue
+    return results

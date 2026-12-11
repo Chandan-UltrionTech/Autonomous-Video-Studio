@@ -1,0 +1,137 @@
+name: autonomous-video-studio
+
+x-backend: &backend
+  build: .
+  image: autonomous-video-studio-backend:local
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:size=268435456,mode=1777
+
+x-database-environment: &database-environment
+  DATABASE_URL: postgresql+psycopg://studio:${STUDIO_DB_PASSWORD:?Set STUDIO_DB_PASSWORD to a random hex string}@db:5432/studio
+  STUDIO_DATA_DIR: /var/lib/studio
+
+x-runtime-environment: &runtime-environment
+  <<: *database-environment
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:5173}
+  STUDIO_LOCAL_HTTP: ${STUDIO_LOCAL_HTTP:-1}
+  STUDIO_ENCRYPTION_KEY: ${STUDIO_ENCRYPTION_KEY:?Set a backend Fernet encryption key}
+
+x-provider-environment: &provider-environment
+  STUDIO_PROVIDER_WORKSPACE: ${STUDIO_PROVIDER_WORKSPACE:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  STUDIO_CLAUDE_AGENT_ID: ${STUDIO_CLAUDE_AGENT_ID:-}
+  STUDIO_CLAUDE_ENVIRONMENT_ID: ${STUDIO_CLAUDE_ENVIRONMENT_ID:-}
+  STUDIO_CLAUDE_WORKSPACE_ID: ${STUDIO_CLAUDE_WORKSPACE_ID:-}
+
+x-oauth-environment: &oauth-environment
+  GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+  GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: studio
+      POSTGRES_USER: studio
+      POSTGRES_PASSWORD: ${STUDIO_DB_PASSWORD:?Set STUDIO_DB_PASSWORD to a random hex string}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - studio_db:/var/lib/postgresql
+    networks: [database]
+    healthcheck:
+      test: [CMD, pg_isready, -U, studio, -d, studio]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  migrate:
+    <<: *backend
+    command: [alembic, upgrade, head]
+    environment: *database-environment
+    volumes:
+      - studio_media:/var/lib/studio
+    networks: [database]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    environment:
+      <<: [*runtime-environment, *provider-environment, *oauth-environment]
+    volumes:
+      - studio_media:/var/lib/studio:ro
+    networks: [frontend, database, egress]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/ready',timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  worker:
+    <<: *backend
+    command: [python, -m, studio.worker]
+    environment:
+      <<: [*runtime-environment, *provider-environment]
+    volumes:
+      - studio_media:/var/lib/studio
+    networks: [database, egress]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    cpus: 4
+    mem_limit: 2g
+    pids_limit: 256
+    restart: unless-stopped
+
+  publisher:
+    <<: *backend
+    command: [python, -m, studio.worker, --publisher]
+    environment:
+      <<: [*runtime-environment, *oauth-environment]
+    volumes:
+      - studio_media:/var/lib/studio:ro
+    networks: [database, egress]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/web.Dockerfile
+    image: autonomous-video-studio-web:local
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:size=16777216,mode=1777
+    ports:
+      - 127.0.0.1:${STUDIO_WEB_PORT:-5173}:8080
+    networks: [frontend]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  studio_db:
+  studio_media:
+
+networks:
+  frontend:
+  database:
+    internal: true
+  egress:

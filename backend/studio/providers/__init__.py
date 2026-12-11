@@ -1,0 +1,171 @@
+"""Video Studio provider registry and connection probes."""
+
+from copy import deepcopy
+from datetime import UTC, datetime
+
+from .http import ProviderError
+from .production import (
+    MANAGED,
+    cancel,
+    collect,
+    poll,
+    probe_access,
+    recover_submission,
+    submit,
+)
+from .research import DEFAULT_MODELS, available_models, generate_spec
+
+
+def _research_entry(provider_id, label, documentation_url, **extra):
+    return {
+        "provider_id": provider_id,
+        "stage": "research",
+        "label": label,
+        "documentation_url": documentation_url,
+        "supports": {
+            "structured_output": True,
+            "model_selection": True,
+            "reasoning_effort": True,
+            **extra,
+        },
+        "limits": {
+            "default_model": DEFAULT_MODELS[provider_id],
+            "max_output_tokens": 32768,
+        },
+    }
+
+
+def _managed_entry(provider_id, label, documentation_url, **limits):
+    return {
+        "provider_id": provider_id,
+        "stage": "production",
+        "label": label,
+        "documentation_url": documentation_url,
+        "supports": {
+            "remote_sessions": True,
+            "shell": True,
+            "filesystem": True,
+            "artifact_download": True,
+            "resume": True,
+            "cancel": True,
+            "revision": True,
+            "sandbox_render": False,
+            "hybrid_render": True,
+            "stream_events": False,
+            "poll_events": True,
+            "model_selection": True,
+            "cost_accounting": True,
+        },
+        "limits": {
+            "network_access": "disabled",
+            "project_zip_bytes": 32 * 1024**2,
+            **limits,
+        },
+    }
+
+
+PROVIDERS = [
+    _research_entry(
+        "openai",
+        "OpenAI Responses",
+        "https://developers.openai.com/api/docs/guides/structured-outputs",
+        service_tier=True,
+    ),
+    _research_entry(
+        "anthropic",
+        "Anthropic Messages",
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+    ),
+    _research_entry("gemini", "Gemini", "https://ai.google.dev/api/generate-content"),
+    _managed_entry(
+        "openai_agents",
+        "OpenAI Agents API",
+        "https://developers.openai.com/api/docs/guides/agents-api/overview",
+        sandbox_sizes=["small", "medium", "large"],
+    ),
+    _managed_entry(
+        "claude_managed",
+        "Claude Managed Agents",
+        "https://platform.claude.com/docs/en/managed-agents/overview",
+        sandbox_sizes=[],
+    ),
+]
+_ENTRIES = {entry["provider_id"]: entry for entry in PROVIDERS}
+_STATUS = {
+    "AUTH_REQUIRED": "not_connected",
+    "API_PERMISSION_DENIED": "missing_permission",
+    "REMOTE_SESSION_LOST": "missing_permission",
+    "UNSAFE_PROVIDER_CONFIGURATION": "missing_permission",
+    "UNSUPPORTED_CAPABILITY": "unsupported",
+}
+
+
+def readiness(provider_id: str, credentials: dict, *, probe: bool = False) -> dict:
+    entry = _ENTRIES.get(provider_id)
+    if entry is None:
+        return {
+            "provider_id": provider_id,
+            "status": "unsupported",
+            "reason": "This provider is unsupported.",
+            "last_verified_at": None,
+        }
+    report = {**deepcopy(entry), "last_verified_at": None}
+    if not credentials.get("api_key"):
+        return {
+            **report,
+            "status": "not_connected",
+            "reason": "Configure an authorized provider API key in Connections.",
+        }
+    if provider_id == "claude_managed" and (not credentials.get("agent_id") or not credentials.get("environment_id")):
+        return {
+            **report,
+            "status": "not_connected",
+            "reason": "Configure the Claude agent and restricted environment IDs.",
+        }
+    if not probe:
+        return {
+            **report,
+            "status": "untested",
+            "reason": "Credentials are configured. Run a connection probe.",
+        }
+    report["last_verified_at"] = datetime.now(UTC).isoformat()
+    try:
+        if provider_id in MANAGED:
+            report.update(probe_access(provider_id, credentials))
+            return {
+                **report,
+                "status": "untested",
+                "reason": "Managed API read access and model visibility confirmed. Run a capped project to verify write access and artifact export.",
+            }
+        report["models"] = available_models(provider_id, credentials)
+        if not report["models"]:
+            return {
+                **report,
+                "status": "missing_permission",
+                "reason": "API authentication succeeded. No usable generation model was listed.",
+            }
+        return {
+            **report,
+            "status": "ready",
+            "reason": "API authentication and model listing verified. Monitor generation results for model-specific capabilities.",
+        }
+    except ProviderError as error:
+        return {
+            **report,
+            "status": _STATUS.get(error.code, "degraded"),
+            "reason": str(error),
+            "error_code": error.code,
+        }
+
+
+__all__ = [
+    "PROVIDERS",
+    "ProviderError",
+    "cancel",
+    "collect",
+    "generate_spec",
+    "poll",
+    "readiness",
+    "recover_submission",
+    "submit",
+]

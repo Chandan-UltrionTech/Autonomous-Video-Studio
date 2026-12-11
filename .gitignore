@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.venv/
+.studio-data/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.coverage
+node_modules/
+web/dist/
+web/playwright-report/
+web/test-results/

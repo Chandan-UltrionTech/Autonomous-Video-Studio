@@ -1,0 +1,29 @@
+project: autonomous-video-studio
+spec_version: '1.0.0'
+baseline_date: '2026-12-11'
+overall_status: implementation_in_progress
+scope_policy: full_product_no_reduced_scope
+current_focus: durable_pipeline_and_live_integration
+credentials:
+  openai: environment_key_present_scope_check_in_progress
+  anthropic: missing
+  gemini: missing
+  youtube_oauth: missing
+  instagram_meta: missing
+  postiz: missing
+workstreams:
+  foundation: integrator
+  research_and_autopilot: integrator
+  cloud_production: providers
+  renderer: media
+  frontend: web
+  publishing_and_qa_ops: integrator
+runtime: windows_python_3_12_node_24_ffmpeg_8
+next_tasks:
+  - implement_database_api_workflow_and_publishing_guards
+  - verify_hybrid_media_and_managed_entitlement
+  - verify_ui_and_acceptance
+blocked_external:
+  - anthropic_and_gemini_credentials
+  - social_oauth_and_designated_test_accounts
+last_verification: project/VERIFICATION.md

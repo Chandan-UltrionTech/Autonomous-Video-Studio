@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VideoSpec",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "job_id",
+    "title",
+    "language",
+    "topic",
+    "genre",
+    "style_id",
+    "format",
+    "duration_target_seconds",
+    "hook",
+    "story_beats",
+    "scenes",
+    "source_claims",
+    "audio_plan",
+    "publishing"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "job_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "language": {
+      "type": "string"
+    },
+    "topic": {
+      "type": "string"
+    },
+    "genre": {
+      "type": "string"
+    },
+    "style_id": {
+      "type": "string"
+    },
+    "format": {
+      "type": "object",
+      "required": [
+        "width",
+        "height",
+        "fps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 320
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 320
+        },
+        "fps": {
+          "type": "integer",
+          "minimum": 12,
+          "maximum": 120
+        }
+      }
+    },
+    "duration_target_seconds": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 600
+    },
+    "hook": {
+      "type": "string",
+      "minLength": 1
+    },
+    "story_beats": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "string"
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "start_seconds",
+          "end_seconds",
+          "purpose",
+          "visual_direction",
+          "narration",
+          "camera",
+          "animation",
+          "transition",
+          "sfx",
+          "music_cue",
+          "caption_text",
+          "source_claim_ids"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "start_seconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "visual_direction": {
+            "type": "string"
+          },
+          "narration": {
+            "type": "string"
+          },
+          "camera": {
+            "type": "string"
+          },
+          "animation": {
+            "type": "string"
+          },
+          "transition": {
+            "type": "string"
+          },
+          "sfx": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "music_cue": {
+            "type": "string"
+          },
+          "caption_text": {
+            "type": "string"
+          },
+          "source_claim_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "source_claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "claim",
+          "source_urls",
+          "confidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "claim": {
+            "type": "string"
+          },
+          "source_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    "audio_plan": {
+      "type": "object",
+      "required": [
+        "voice_id",
+        "music_rights_profile"
+      ],
+      "properties": {
+        "voice_id": {
+          "type": "string"
+        },
+        "music_rights_profile": {
+          "type": "string"
+        },
+        "pronunciations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "publishing": {
+      "type": "object",
+      "required": [
+        "requires_human_approval",
+        "suggested_title",
+        "suggested_caption"
+      ],
+      "properties": {
+        "requires_human_approval": {
+          "const": true
+        },
+        "suggested_title": {
+          "type": "string"
+        },
+        "suggested_caption": {
+          "type": "string"
+        },
+        "hashtags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
