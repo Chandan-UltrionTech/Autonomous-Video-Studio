@@ -1,9 +1,9 @@
 import { ArrowUpRight, Clapperboard, Clock3, Pause, Play, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { request, safeExternal } from './api'
-import type { Account, CreateVideo, Preset, Provider, Rule, Template } from './api'
+import type { Account, CreateVideo, Preset, ProductionPreset, Provider, Rule, Template } from './api'
 import { dateTime, Empty, ErrorNotice, Field, fieldNumber, fieldText, Heading, Loading, Panel, Status, useAction, useIntentKey, useResource, words } from './ui'
 
 const presets = {
@@ -11,20 +11,30 @@ const presets = {
   balanced: { width: 720, height: 1280, fps: 30, crf: 22, concurrency: 2 },
   studio: { width: 1080, height: 1920, fps: 30, crf: 19, concurrency: 4 },
 }
-const styleLabels = { motion_graphics: 'Motion graphics', mascot: '2D mascot', doodle: 'Doodle', comics: 'Motion comics' }
+const styleLabels = {
+  motion_graphics: 'Motion graphics',
+  mascot: '2D mascot',
+  doodle: 'Doodle',
+  comics: 'Motion comics',
+  animated_documentary: 'Animated documentary',
+  custom: 'Custom coded style',
+}
 const researchProviders = [['openai', 'OpenAI'], ['anthropic', 'Anthropic'], ['gemini', 'Gemini']]
 const productionProviders = [['openai_agents', 'OpenAI Agents'], ['claude_managed', 'Claude Managed Agents']]
 
 function ProviderFields({ stage, providers, initial }: {
-  stage: 'stage1' | 'stage2'; providers: Provider[]; initial?: CreateVideo['stage1']
+  stage: 'stage1' | 'stage2'; providers: Provider[]; initial?: CreateVideo['stage1'] | CreateVideo['stage2']
 }) {
   const [provider, setProvider] = useState(initial?.provider ?? 'auto')
+  const [model, setModel] = useState(initial?.model ?? '')
   const choices = stage === 'stage1' ? researchProviders : productionProviders
   const match = providers.find(item => item.provider_id === provider)
   const models = (match?.models ?? []).map(model => typeof model === 'string' ? model : model.id ?? model.model_id).filter((item): item is string => Boolean(item))
+  const knownEfforts = match?.limits?.model_reasoning_efforts ?? {}
+  const efforts = knownEfforts[model] ?? []
   return <div className="stack provider-fields">
     <Field label={stage === 'stage1' ? 'Research and story provider' : 'Production provider'}>
-      <select name={stage} value={provider} onChange={event => setProvider(event.target.value)}>
+      <select name={stage} value={provider} onChange={event => { setProvider(event.target.value); setModel('') }}>
         <option value="auto">Auto</option>
         {choices.map(([value, title]) => {
           const availability = providers.find(item => item.provider_id === value)?.status
@@ -33,9 +43,17 @@ function ProviderFields({ stage, providers, initial }: {
       </select>
     </Field>
     {match && <div className="within-field"><Status value={match.status} />{match.reason && <small>{match.reason}</small>}</div>}
-    {models.length > 0 && <Field key={provider} label="Model">
-      <select name={`${stage}_model`} defaultValue={initial?.provider === provider ? initial.model ?? '' : ''}>
-        <option value="">Provider default</option>{models.map(model => <option key={model}>{model}</option>)}
+    {provider !== 'auto' && <Field label="Model" hint={match?.limits?.default_model ? `Application default is ${match.limits.default_model} when no model is configured.` : 'Leave blank to use the configured provider model.'}>
+      <input name={`${stage}_model`} list={`${stage}_models`} value={model} maxLength={128}
+        onChange={event => setModel(event.target.value)} />
+      <datalist id={`${stage}_models`}>
+        {[...new Set([...Object.keys(knownEfforts), ...models])].map(id => <option key={id} value={id} />)}
+      </datalist>
+    </Field>}
+    {efforts.length > 0 && <Field key={model} label={stage === 'stage2' ? 'Coding agent reasoning effort' : 'Research and story reasoning effort'}>
+      <select name={`${stage}_reasoning_effort`} defaultValue={initial?.model === model ? initial.reasoning_effort ?? '' : ''}>
+        <option value="">Provider default</option>
+        {efforts.map(effort => <option key={effort} value={effort}>{words(effort)}</option>)}
       </select>
     </Field>}
   </div>
@@ -55,8 +73,8 @@ function ProductionFields({ initial, autonomous }: { initial?: Partial<CreateVid
     <Panel title={autonomous ? 'Production defaults' : 'Creative brief'}>
       <div className="panel-body form-grid">
         {!autonomous && <>
-          <Field label="Topic"><input name="topic" required maxLength={240} defaultValue={initial?.topic} placeholder="Why do fireflies glow?" /></Field>
-          <Field label="Creative direction" hint="Include tone, visual references, and source constraints."><textarea name="brief" maxLength={5000} rows={3} defaultValue={initial?.brief} /></Field>
+          <Field label="Topic"><input name="topic" maxLength={240} defaultValue={initial?.topic} placeholder="Why do fireflies glow? (or leave blank for genre)" /></Field>
+          <Field label="Creative direction" hint="Include tone, character/scene behavior, audio cues, and visual references."><textarea name="brief" maxLength={5000} rows={3} defaultValue={initial?.brief} /></Field>
           <Field label="Research region"><input name="video_region" required pattern="[A-Z]{2}" defaultValue={initial?.region ?? 'IN'} /></Field>
         </>}
         <Field label="Audience"><input name="audience" maxLength={200} defaultValue={initial?.audience ?? ''} placeholder="Curious general audience" /></Field>
@@ -87,7 +105,7 @@ function ProductionFields({ initial, autonomous }: { initial?: Partial<CreateVid
           <ProviderFields stage="stage1" providers={providers.data ?? []} initial={initial?.stage1} />
           <ProviderFields stage="stage2" providers={providers.data ?? []} initial={initial?.stage2} />
         </div>
-        <dl className="detail-grid"><div><dt>Renderer</dt><dd>Hybrid worker</dd></div><div><dt>Format</dt><dd>9:16 portrait MP4</dd></div><div><dt>Release</dt><dd>Human approval required</dd></div></dl>
+        <dl className="detail-grid"><div><dt>Stage 2 coding</dt><dd>Video Coding Agent</dd></div><div><dt>Renderer</dt><dd>Source-executing sandbox</dd></div><div><dt>Format</dt><dd>9:16 portrait MP4</dd></div><div><dt>Release</dt><dd>Human approval required</dd></div></dl>
         <ErrorNotice error={accounts.error} />
         {accounts.data?.length ? <fieldset className="field-box"><legend>Proposed publishing accounts</legend>
           {accounts.data.map(account => <label className="check" key={account.id}><input type="checkbox" name="destination" value={account.id}
@@ -114,7 +132,14 @@ function ProductionFields({ initial, autonomous }: { initial?: Partial<CreateVid
             <Field label="Render concurrency"><input name="concurrency" type="number" min={1} max={4} defaultValue={selectedRender.concurrency ?? 2} required /></Field>
             <Field label="Queue priority"><input name="priority" type="number" min={0} max={10} defaultValue={initial?.generation?.priority ?? 0} required /></Field>
             <Field label="Time limit in seconds"><input name="timeout_seconds" type="number" min={60} max={3600} defaultValue={initial?.generation?.timeout_seconds ?? 900} required /></Field>
-            <Field label="Maximum attempts"><input name="max_iterations" type="number" min={1} max={3} defaultValue={initial?.generation?.max_iterations ?? 1} required /></Field>
+            <Field label="Maximum attempts"><input name="max_iterations" type="number" min={1} max={3} defaultValue={initial?.generation?.max_iterations ?? 2} required /></Field>
+            <Field label="Stage 1 source budget"><input name="source_budget" type="number" min={2} max={12} placeholder="Preset default" defaultValue={initial?.stage1?.source_budget ?? ''} /></Field>
+            <Field label="Stage 2 execution mode"><select name="execution_mode" defaultValue={initial?.stage2?.execution_mode ?? 'hybrid'}>
+              <option value="hybrid">Hybrid (agent codes, worker renders)</option><option value="cloud">Cloud render (fallback to hybrid)</option><option value="auto">Auto</option>
+            </select></Field>
+            <Field label="Music & soundscape"><select name="music" defaultValue={initial?.generation?.render.music ?? 'auto'}>
+              <option value="auto">Director brief / scene score</option><option value="original">Always synthesize score</option><option value="off">Off</option>
+            </select></Field>
           </div>
           <label className="check"><input name="narration" type="checkbox" defaultChecked={initial?.generation?.render.narration ?? true} />Include narration</label>
           <label className="check"><input name="captions" type="checkbox" defaultChecked={initial?.generation?.render.caption ?? true} />Include captions</label>
@@ -126,17 +151,29 @@ function ProductionFields({ initial, autonomous }: { initial?: Partial<CreateVid
 
 function videoFromForm(form: FormData, autonomous = false): CreateVideo {
   const width = fieldNumber(form, 'width')
+  const sourceBudgetRaw = fieldText(form, 'source_budget')
+  const reasoning = fieldText(form, 'stage1_reasoning_effort')
   return {
     schema_version: '1.0.0',
     entry_mode: autonomous ? 'autonomous' : 'manual',
-    topic: autonomous ? undefined : fieldText(form, 'topic'),
+    topic: autonomous ? undefined : (fieldText(form, 'topic') || undefined),
     brief: fieldText(form, 'brief') || undefined,
     genre: fieldText(form, 'genre') || undefined, audience: fieldText(form, 'audience') || undefined,
     style_id: fieldText(form, 'style_id'), language: fieldText(form, 'language'), region: fieldText(form, autonomous ? 'region' : 'video_region'),
     voice_id: fieldText(form, 'voice_id') || undefined,
     target_duration_seconds: fieldNumber(form, 'duration'), aspect_ratio: '9:16',
-    stage1: { provider: fieldText(form, 'stage1'), model: fieldText(form, 'stage1_model') || undefined },
-    stage2: { provider: fieldText(form, 'stage2'), model: fieldText(form, 'stage2_model') || undefined, execution_mode: 'hybrid' },
+    stage1: {
+      provider: fieldText(form, 'stage1'),
+      model: fieldText(form, 'stage1_model') || undefined,
+      reasoning_effort: (reasoning || undefined) as CreateVideo['stage1']['reasoning_effort'],
+      source_budget: sourceBudgetRaw ? Number(sourceBudgetRaw) : undefined,
+    },
+    stage2: {
+      provider: fieldText(form, 'stage2'),
+      model: fieldText(form, 'stage2_model') || undefined,
+      reasoning_effort: (fieldText(form, 'stage2_reasoning_effort') || undefined) as CreateVideo['stage2']['reasoning_effort'],
+      execution_mode: (fieldText(form, 'execution_mode') || 'hybrid') as CreateVideo['stage2']['execution_mode'],
+    },
     stage3: { approval_required: true, destination_account_ids: form.getAll('destination').map(String) },
     generation: {
       preset: fieldText(form, 'preset') as Preset, priority: fieldNumber(form, 'priority'),
@@ -145,15 +182,56 @@ function videoFromForm(form: FormData, autonomous = false): CreateVideo {
         width, height: width === 1080 ? 1920 : 1280, fps: fieldNumber(form, 'fps'), codec: 'h264',
         concurrency: fieldNumber(form, 'concurrency'), crf: fieldNumber(form, 'crf'),
         narration: form.has('narration'), caption: form.has('captions'),
+        music: (fieldText(form, 'music') || 'auto') as 'auto' | 'original' | 'off',
       },
     },
   }
+}
+
+function PresetControls({ onLoad, autonomous = false }: { onLoad: (preset: ProductionPreset) => void; autonomous?: boolean }) {
+  const presets = useResource<ProductionPreset[]>('/production-presets')
+  const [name, setName] = useState('')
+  const [selected, setSelected] = useState('')
+  const save = useAction((video: CreateVideo) => request<ProductionPreset>('/production-presets', {
+    method: 'POST', body: { name: name.trim(), video },
+  }), () => setName(''))
+  return <Panel title="Saved production presets">
+    <div className="panel-body stack">
+      <div className="form-grid">
+        <Field label="Saved preset">
+          <select value={selected} onChange={event => setSelected(event.target.value)}>
+            <option value="">Select a preset</option>
+            {presets.data?.map(preset => <option value={preset.id} key={preset.id}>{preset.name}</option>)}
+          </select>
+        </Field>
+        <Field label="New preset name"><input value={name} maxLength={80} onChange={event => setName(event.target.value)} /></Field>
+      </div>
+      <div className="actions">
+        <button className="button compact" type="button" disabled={!selected} onClick={() => {
+          const preset = presets.data?.find(item => item.id === selected)
+          if (preset) onLoad(preset)
+        }}>Apply preset</button>
+        <button className="button compact" type="button" disabled={!name.trim() || save.isPending} onClick={event => {
+          const form = event.currentTarget.form
+          if (form) save.mutate(videoFromForm(new FormData(form), autonomous))
+        }}>Save current settings as preset</button>
+      </div>
+      <ErrorNotice error={save.error || presets.error} />
+      {save.isSuccess && <p role="status">Preset saved.</p>}
+    </div>
+  </Panel>
 }
 
 export function CreatePage() {
   const [autonomous, setAutonomous] = useState(false)
   const navigate = useNavigate()
   const reused = useLocation().state as { config?: CreateVideo } | null
+  const [loaded, setLoaded] = useState<{ key: number; video: CreateVideo }>()
+  const form = useRef<HTMLFormElement>(null)
+  const preflight = useAction((body: CreateVideo) => request<{
+    stage1: { provider: string; model: string }; stage2: { provider: string; model: string }; job_budget_usd: number
+    research_standard_rates_usd_per_million?: { input: number; output: number } | null
+  }>('/videos/preflight', { method: 'POST', body }))
   const keyFor = useIntentKey()
   const action = useAction((body: CreateVideo) => request<{ job_id: string }>('/videos', {
     method: 'POST', body, idempotencyKey: keyFor(body),
@@ -169,8 +247,30 @@ export function CreatePage() {
     {autonomous ? <Panel title="Discover a topic"><Empty title="Start from a scheduled or one-time rule"
       description="Set the audience and source requirements. Autopilot will propose a topic and use the same review workflow."
       action={<Link className="button primary" to="/autopilot">Configure Autopilot <ArrowUpRight size={15} aria-hidden /></Link>} /></Panel>
-      : <form className="stack form-page" onSubmit={submit}><ProductionFields initial={reused?.config} />
-        <ErrorNotice error={action.error} /><div className="form-actions"><button className="button primary" disabled={action.isPending}><Clapperboard size={17} aria-hidden />{action.isPending ? 'Queuing…' : 'Queue video'}</button></div>
+      : <form className="stack form-page" ref={form} onSubmit={submit}>
+        <PresetControls onLoad={preset => {
+          const fields = form.current && new FormData(form.current)
+          const topic = fields ? fieldText(fields, 'topic') : ''
+          const brief = fields ? fieldText(fields, 'brief') : ''
+          setLoaded(previous => ({ key: (previous?.key ?? 0) + 1, video: { ...preset.video, topic, brief } }))
+          preflight.reset()
+        }} />
+        <ProductionFields key={loaded?.key ?? 0} initial={loaded?.video ?? reused?.config} />
+        <ErrorNotice error={action.error || preflight.error} />
+        {preflight.data && <div className="notice good" role="status">
+          The last setup check confirmed access to {preflight.data.stage1.model} and {preflight.data.stage2.model}.
+          The requested job budget is USD {preflight.data.job_budget_usd.toFixed(2)}. Managed write access is verified during production.
+          {preflight.data.research_standard_rates_usd_per_million && <div>Standard research rate per million tokens:
+            USD {preflight.data.research_standard_rates_usd_per_million.input.toFixed(2)} input and
+            USD {preflight.data.research_standard_rates_usd_per_million.output.toFixed(2)} output.</div>}
+        </div>}
+        <div className="form-actions">
+          <button className="button" type="button" disabled={preflight.isPending || action.isPending}
+            onClick={() => { if (form.current?.reportValidity()) preflight.mutate(videoFromForm(new FormData(form.current))) }}>
+            {preflight.isPending ? 'Checking…' : 'Check setup'}
+          </button>
+          <button className="button primary" disabled={action.isPending}><Clapperboard size={17} aria-hidden />{action.isPending ? 'Queuing…' : 'Queue video'}</button>
+        </div>
       </form>}
   </>
 }
@@ -191,6 +291,7 @@ function ruleInput(rule: Rule): Omit<Rule, 'id' | 'next_run_at'> {
 }
 
 function RuleForm({ rule, onDone }: { rule?: Rule; onDone: () => void }) {
+  const [loaded, setLoaded] = useState<{ key: number; video: CreateVideo }>()
   const keyFor = useIntentKey()
   const action = useAction((body: Omit<Rule, 'id'>) => request(rule ? `/autopilot/rules/${encodeURIComponent(rule.id)}` : '/autopilot/rules', {
     method: rule ? 'PATCH' : 'POST', body, idempotencyKey: keyFor(body),
@@ -222,7 +323,9 @@ function RuleForm({ rule, onDone }: { rule?: Rule; onDone: () => void }) {
         <label className="check"><input type="checkbox" name="enabled" defaultChecked={rule?.enabled ?? false} />Enable daily scheduling</label>
       </div>
     </Panel>
-    <ProductionFields autonomous initial={rule?.video} />
+    <PresetControls autonomous onLoad={preset =>
+      setLoaded(previous => ({ key: (previous?.key ?? 0) + 1, video: preset.video }))} />
+    <ProductionFields autonomous key={loaded?.key ?? 0} initial={loaded?.video ?? rule?.video} />
     <ErrorNotice error={action.error} />
     <div className="actions"><button className="button primary" disabled={action.isPending}>{action.isPending ? 'Saving…' : 'Save rule'}</button><button type="button" className="button" onClick={onDone}>Close editor</button></div>
   </form>

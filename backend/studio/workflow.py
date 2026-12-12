@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 
 from .contracts import Error, Settings, digest, utcnow
 from .db import Account, Artifact, Audit, Connection, Job, JobEvent, Publication, Review, Rule, Version, Workspace, now
+from .providers import ProviderError, research_model, validate_managed_effort
 from .storage import artifact_path, file_hash
 
 STAGES = {"queued", "discovering", "researching", "scripting", "generating", "rendering", "qa"}
@@ -16,7 +17,7 @@ MOVES = {
     "researching": {"scripting"},
     "scripting": {"generating"},
     "generating": {"rendering"},
-    "rendering": {"qa"},
+    "rendering": {"qa", "generating"},
     "qa": {"awaiting_review"},
     "awaiting_review": {"approved", "rejected", "revision_requested"},
     "approved": {"awaiting_review", "rejected", "revision_requested"},
@@ -25,6 +26,12 @@ MOVES = {
     "cancellation_requested": {"canceled"},
     "failed": ACTIVE,
     "blocked_external": ACTIVE,
+}
+MILESTONES = {
+    "awaiting_review": "ready_for_review",
+    "failed": "job_failed",
+    "blocked_external": "job_blocked",
+    "canceled": "job_canceled",
 }
 
 
@@ -53,6 +60,8 @@ def transition(session, job, status, message, **details):
     if status not in allowed:
         raise Error("INVALID_TRANSITION", f"The job cannot move from {job.status} to {status}.")
     job.status, job.next_at, job.step_attempt = status, now(), 0
+    if status in MILESTONES:
+        details.setdefault("notification_kind", MILESTONES[status])
     job_event(session, job, message, **details)
 
 
@@ -70,14 +79,41 @@ def require_budget(session, workspace, cost):
         raise Error("QUOTA_EXCEEDED", "The requested budget exceeds the workspace daily limit.")
 
 
+def model_selection(session, workspace, data):
+    preferences = Settings.model_validate(session.get(Workspace, workspace).settings).model_preferences
+    selections = {}
+    for stage in ("stage1", "stage2"):
+        selected = data[stage].copy()
+        preferred = getattr(preferences, stage)
+        if preferred and not selected.get("connection_id") and selected["provider"] in ("auto", preferred.provider):
+            selected["provider"] = preferred.provider
+            selected["model"] = selected.get("model") or preferred.model
+            if selected["model"] == preferred.model and selected.get("reasoning_effort") is None:
+                selected["reasoning_effort"] = preferred.reasoning_effort
+        selections[stage] = selected
+    coding = selections["stage2"]
+    research = selections["stage1"]
+    try:
+        if research["provider"] != "auto" and research.get("model") and research.get("reasoning_effort") is not None:
+            research_model(research["provider"], {}, research["model"], research["reasoning_effort"])
+        if coding.get("model") and coding.get("reasoning_effort") is not None:
+            validate_managed_effort(coding["provider"], coding["model"], coding["reasoning_effort"])
+    except ProviderError as error:
+        raise Error(error.code, str(error), 422) from None
+    return selections
+
+
 def enqueue(session, workspace, user, request, key):
     data = request.model_dump(mode="json")
+    if data["stage2"].get("reasoning_effort") is None:
+        data["stage2"].pop("reasoning_effort", None)
     fingerprint = digest(data)
     past = session.scalar(select(Job).where(Job.workspace_id == workspace, Job.idempotency_key == key))
     if past:
         if past.request_hash != fingerprint or past.user_id != user:
             raise Error("IDEMPOTENCY_CONFLICT", "This request key has already been used.")
         return past
+    selections = model_selection(session, workspace, data)
     require_budget(session, workspace, request.generation.max_cost)
     for target in request.stage3.destination_account_ids:
         scoped(session, Account, target, workspace)
@@ -99,7 +135,7 @@ def enqueue(session, workspace, user, request, key):
         topic=request.topic,
         status="queued",
         config=data,
-        applied=request.applied(),
+        applied=request.applied() | {"model_selection": selections},
         priority=request.generation.priority,
         reserved=request.generation.max_cost,
     )
@@ -248,7 +284,7 @@ def authorize_release(session, config, job, account, scheduled_at, publication=N
     version = session.get(Version, job.active_version_id)
     if version is None or version.qa.get("publication_blockers") or not version.qa.get("passed"):
         raise Error("POLICY_BLOCKED", "The current version did not pass publication policy.")
-    if account.workspace_id != job.workspace_id or account.status != "ready" or account.platform != "youtube":
+    if account.workspace_id != job.workspace_id or account.status != "ready" or account.platform not in {"youtube", "instagram"}:
         raise Error("PUBLISH_ACCOUNT_INVALID", "This destination is disconnected or unsupported.")
     candidates = valid_reviews(session, job, version, publication.metadata_hash if publication else None)
     matching = [

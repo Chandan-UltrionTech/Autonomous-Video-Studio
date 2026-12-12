@@ -1,4 +1,8 @@
 # Verified implementation references (checked 2026-12-11)
+
+## 2026-12-11 cloud implementation verification
+Verified official docs: OpenAI Agents API overview/quickstart (https://developers.openai.com/api/docs/guides/agents-api/overview), Anthropic Claude Managed Agents overview/quickstart (https://platform.claude.com/docs/en/managed-agents/overview). Their managed coding agent sessions can execute code/files, subject to beta eligibility, sandbox and artifact limits. The app must use these programmable APIs; consumer Codex Cloud/Claude Code web products are distinct. Current SDK signatures and privileges must be verified again during integration. These documented capabilities do not prove this repo's exact credentials or successful video rendering.
+
 Use official documentation as authority; verify API versions/terms at time of coding.
 
 ## Cloud agent APIs
@@ -30,3 +34,10 @@ Use official documentation as authority; verify API versions/terms at time of co
 - Remotion license rules for commercial automated rendering should be checked for your organization.
 - Google Trends experimental APIs may require access; a feed/search result isn't proof of trend or claim truth.
 - Any source, model, feature, price or URL can change; source metadata must be recorded in product.
+
+## Cloud session/output direct references (verified 2026-12-11)
+- https://platform.claude.com/docs/en/managed-agents/sessions
+- https://platform.claude.com/docs/en/managed-agents/files
+- https://platform.claude.com/docs/en/managed-agents/session-operations
+- https://developers.openai.com/api/docs/guides/agents-api/environments/openai-hosted
+- See root `CLOUD_INTEGRATION_AND_LAUNCH_GATE.md` for provider-specific caveats and non-negotiable tests.

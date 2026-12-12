@@ -99,8 +99,9 @@ def _settings(spec: dict, overrides: dict) -> dict:
     if overrides.keys() - known:
         raise ValueError("Unsupported renderer settings were supplied")
     style = str(spec["style_id"]).strip().lower().replace("-", "_")
-    if style not in STYLE_IDS:
-        raise ValueError("The selected animation template is unavailable")
+    allowed_styles = set(STYLE_IDS) | {"animated_documentary", "custom"}
+    if style not in allowed_styles:
+        raise ValueError("The selected animation style is unavailable")
     codec = overrides.get("codec", "h264")
     if codec != "h264":
         raise ValueError("The trusted renderer supports H.264 MP4 only")
@@ -108,8 +109,9 @@ def _settings(spec: dict, overrides: dict) -> dict:
     music = overrides.get("music", "off")
     preset = str(overrides.get("preset", "balanced")).lower()
     if (
-        voice_id not in VOICE_IDS
-        or music not in ("off", "original")
+        not isinstance(voice_id, str)
+        or not voice_id.strip()
+        or music not in ("off", "original", "auto")
         or preset not in ENCODER_PRESETS
     ):
         raise ValueError("Unsupported voice, music or render preset")

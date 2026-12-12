@@ -601,6 +601,7 @@ def _process(config, client, item_id, lease, starts_upload):
                     job,
                     "YouTube verified the processed video at the approved privacy level.",
                     publication_id=item.id,
+                    notification_kind="publication_verified",
                 )
             elif receipt.get("received_at", "") < (utcnow() - timedelta(hours=3)).isoformat():
                 raise Error(
@@ -675,7 +676,8 @@ def _record_failure(config, item_id, lease, error):
         if job:
             audit(session, item.workspace_id, item.user_id, "publication.worker_failed", item.id, error_code=error.code)
             job_event(
-                session, job, "YouTube publication needs attention.", publication_id=item.id, error_code=error.code
+                session, job, "YouTube publication needs attention.", publication_id=item.id, error_code=error.code,
+                notification_kind="publication_failed",
             )
 
 

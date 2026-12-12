@@ -1,30 +1,33 @@
-# Video production, animation, audio and rendering specification
+# Video source rendering — execute the coding agent's project
 
-## Renderer template contract
-Each `template_id@version` has manifest: supported styles/genres/formats, scene input schema, character rigs, fonts, color tokens, transition library, narration/caption/audio hooks, dependencies and license. Source template immutable and copied into every isolated job. Generated assets must have rights metadata. Template must expose deterministic render command and output path.
+**Authoritative:** `ROLE_GLOSSARY.md`, `contracts/VIDEO_PROJECT_ARTIFACT_CONTRACT.md`, and `engineering/VIDEO_CODING_AGENT_EXECUTION.md`. This document supersedes any idea that backend fixed compositions are the normal Stage 2 renderer.
 
-## Styles — expected product catalogue
-- **2D mascot explainer:** original characters, emotion/mouth states, pointing/props, expressive motion, kinetic text, punchy scene changes, captions synchronized to dialogue.
-- **Doodle educational:** expressive hand-drawn elements, simple diagrams/icons, gentle easing, educational clarity, restrained colors and transitions.
-- **Comic/story:** panels, scene reveals, character dialogue, motion comics, camera parallax, SFX aligned with action.
-- **Motion graphics:** data visual explanations, shapes, animated typography, clear transitions, reusable layout components.
-- **Animated documentary:** maps, timelines, archival references only if rights cleared, symbolic reconstructions with disclosure, strong audio pacing.
-- **Complex 3D (capability dependent):** renderer/GPU/asset pipeline/rigs; do not claim generally ready without tested actual footage. Provider status may be experimental/unavailable until validated.
+## Ownership and code path
+1. CREATIVE AGENT produces verified `VideoSpec` and complete `director_brief.md`, including unique scene implementation instructions, timing, dialogue, camera, motion, music/SFX, voice and captions.
+2. VIDEO CODING AGENT (Codex/Claude remote) **writes or materially modifies actual executable animation and audio code specific to that video**, using supported library/framework. It packages source/assets, manifest, logs and optionally a cloud-rendered MP4.
+3. Hosted render is valid only if it actually executes that code and produces valid media.
+4. If hosted rendering unavailable, RENDER WORKER obtains the generated ZIP, validates/extracts it inside isolated compute, builds and executes the saved source using a pinned runtime. FFmpeg/Remotion/other supported renderer acts as executor, not an independent creative animator.
+5. Store source ZIP, lockfiles, all audio/images/fonts, source hashes, actual build/render logs, applied resolution/FPS/concurrency/codec, final MP4, captions and QA report. Reviewer watches the result in AVS.
 
-## Rendering design
-Source `VideoSpec` is scene timeline truth. Validate total duration and non-overlapping intervals before codegen. Renderer composition uses 9:16 at 1080x1920/30fps default; 720x1280 fast option; supported profiles configurable. Calculate total frames = rounded duration*fps with precise rounding rule. Render can be in managed sandbox if dependencies and compute satisfy preflight; hybrid worker is fallback/default for repeatability.
+## Optional starter templates and style presets
+Permitted boilerplates: Remotion/React setup, reusable character rigs, transitions, waveform rendering, safe fonts, audio mix routines, captions and licensed assets; also documented alternative 2D/3D animation runtimes. The VIDEO CODING AGENT may use or extend them but MUST generate video-specific executable scene code. A `composition.json` or `motif=orbit` selection **cannot** be the only creative output. Styles: mascot explainer, doodle, comics, motion graphics, animated documentary, and advanced 3D only when the corresponding agent-code + render environment has been proven. Disable unsupported styles truthfully.
 
-## Audio design
-Generate TTS sentence/scene segments, align speech timings to scene windows, enforce pronunciation lexicon, trim/re-time within reasonable fidelity (don't warp speech excessively). Duck licensed music beneath narration, normalize loudness and peaks, add SFX with explicit timestamps and audio ownership. No music playback from copyrighted tracks without licenses. Export optional transcript, SRT/VTT and audio stems.
+## Correct rendering choices
+- Managed cloud full render: agent codes and renders with available Node/browser/FFmpeg/etc; files downloaded through documented provider artifact API.
+- Hybrid: agent codes; isolated worker executes **the same code** under pinned dependencies and network/secret restrictions; expected output file validated.
+- Re-render without re-prompting: worker executes preserved source/assets with new technical settings; fresh render version and QA, no unnecessary new coding-agent token cost.
 
-## QA pipeline
-FFprobe streams/codec/resolution/fps/duration, decode entire media where feasible, blank/black frames, abnormally silent narration, peak/clipping, text safe zones, missing assets, captions out of frame, audio-video sync, expected scenes and source consistency. Technical failure routes to repair job; factual/rights flags require human check or block policy. Retry capped and cost-guarded.
+## Audio
+Stage 1 tells the creative story and audio direction; Stage 2 creates code/assets implementing timing, narration/SFX/music and character voice. TTS provider adapters/FFmpeg mixers are utilities. The legacy local `backend/studio/media/audio.py` may remain as an explicitly selected/fallback audio provider, not the mandated ceiling on creative sound (no arbitrary `chime/swoosh/click` restriction). See `engineering/AUDIO_OWNERSHIP.md`.
 
-## Performance controls
-Separate time/compute allocations for research, coding agent, audio generation, render and upload. Speed presets map to research depth/model effort, scene budget, max iteration count, 720/1080p, render workers/tab concurrency, encoder quality; record applied settings. Do not promise absolute generation time; benchmark and show measured p50/p95. Cache reusable safe templates/assets/TTS by content hash while respecting licenses and tenant access; never cache fresh trend evidence indefinitely.
+## Technical and creative QA
+Check mp4 with ffprobe, full decode as feasible, expected size/orientation/fps, durations, streams and loudness, black/silent frames, caption safe zones and rights/source flags. Additionally check source bundle contains executed, scene-specific code; inspect representative rendered frames against requested visuals and audio beats. A video that renders generic fixed graphics when a firefly mascot was requested FAILS creative acceptance even if technically valid.
 
-## Reproducibility
-Save template id/version, code commit, npm lockfile, renderer image digest, system fonts, asset hashes, FFmpeg version, render command/config, logs, provider model, video spec hash and final MP4 SHA256. Maintain artifact provenance downloadable by users.
+## Speed, quality and resource controls
+Presets map to supported provider native options (model/reasoning/service tier) and rendering (worker count, CPU/memory, dimensions, FPS, encoder options, deadline, code revisions and spend). Report actually applied settings and per-stage observed times/cost; no invented progress. Render concurrency and agent inference speed are separate. No privileged host execution: all generated code is untrusted.
 
-## Video style acceptance
-Every enabled template must create a 30/45/60s exemplar with correct aspect/audio/captions and no frame glitches, fit within safe zones, pass QA and produce a visually distinguishable style. Unsupported templates disabled with explanation; provider's arbitrary code capability does not alone make complex style reliable.
+## Repeatability record
+Project source bundle hash, full dependency lockfile, runtime/tool versions, licensed media/voice assets, original prompt and spec hash, remote provider model/session, render command + image digest, output MP4 hash. Re-render must remain possible (within documented external asset limitations) without making Stage 1/2 calls.
+
+## Retirement policy for fixed renderer
+Preserve historical videos and call sites. Keep fixed Python/Pillow/FFmpeg renderer only as an optional explicitly labeled legacy/demo mode; not as automatic fallback that the UI represents as Stage 2 success. Replace dependent tests and only remove obsolete code after new dynamic pipeline has verified outputs and migrations.

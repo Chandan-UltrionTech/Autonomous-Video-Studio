@@ -1,5 +1,9 @@
 # Data model, lifecycle and transactional rules
 
+## Source-project provenance is mandatory
+For each asset version, save a **nonempty cloud-authored runnable project/source archive** with generated source file manifest and hash, source-derived scene trace, provider session, build/render command and logs. Optional storyboard composition metadata cannot substitute. See `contracts/VIDEO_PROJECT_ARTIFACT_CONTRACT.md`. Legacy fixed-motif videos remain historical but do not satisfy new Stage 2 acceptance.
+
+
 ## Relational entities
 - `organizations(id, name, timezone, created_at)`; `users(id, external_auth_id, email, status)`; `memberships(org_id,user_id,role)`.
 - `provider_connections(id,org_id,kind,provider,encrypted_secret_ref,scopes,health,capabilities,last_test_at,expires_at,created_by)`; never store plaintext credentials.

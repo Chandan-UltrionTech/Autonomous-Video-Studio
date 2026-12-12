@@ -10,10 +10,10 @@ Owner: architecture lead. Deliver monorepo, CI, Docker, Postgres/Alembic, object
 Owner: AI/research engineer. Deliver trend collectors, manual prompts, source snapshots and claims ledger, topic scoring/dedup, model adapters, structured output validation, narrative/editable script, creative direction, style and platform constraints; tests with source verification and schema fixtures. Split research facts and creativity to reduce hallucination.
 
 ## Workstream C: Stage 2 managed coding agents
-Owner: cloud agents engineer. Deliver OpenAI Agents and Claude Managed adapters, eligibility/credential checks, remote session execution/event collection, artifact download/hash, cancellation/revision where supported, safe retry, model/effort/speed control capability mapping. Keep self-hosted adapters extensible. Require actual video fixture smoke test for each enabled provider.
+Owner: cloud agents engineer. Deliver OpenAI Agents and Claude Managed VIDEO CODING AGENT adapters, eligibility/credential checks, remote sessions executing detailed full director prompt, **video-specific executable source code creation**, runnable project artifacts, logs, render handoff, cancellation/revision, safe retries, model/effort/speed mapping. Keep self-hosted adapters extensible. Require actual video fixture smoke test for each enabled provider.
 
 ## Workstream D: Rendering, assets and QA
-Owner: media engineer. Deliver canonical renderer template registry, mascot/doodle/comic production templates, synchronized scenes, TTS/captions, licensed audio, FFmpeg/ffprobe, cloud/hybrid mode, render concurrency/resolution controls, artifact manifests, media QA. Reuse existing successful video project's animation setup when provided; otherwise original test templates. Document experimental 3D/advanced styles and implement explicit supported capability flags with tests.
+Owner: media engineer. Deliver isolated sandbox RENDER WORKER that builds and executes **VIDEO CODING AGENT generated projects**, optional reusable starter libraries for mascot/doodle/comic coding, provider-agnostic audio/asset adapters, captions, licensed sound, FFmpeg QA, cloud/hybrid mode, render controls and manifest validation. Do not use hardcoded visual motifs as the main renderer. Reuse existing successful video project's animation setup when provided; otherwise original test templates. Document experimental 3D/advanced styles and implement explicit supported capability flags with tests.
 
 ## Workstream E: Frontend / review UX
 Owner: web engineer. Deliver dashboard, creation form with provider stage selectors, real-time job details, autopilot rules, preview player, comments/QA sources, approval/reject/revise, library/version diff, publishing calendars, usage, connectors, account/admin settings, accessibility. Typed API client generated from contracts; implement all error/loading states.
@@ -45,3 +45,6 @@ Cloud API beta entitlement → check credentials at minute zero; self-hosted fal
 
 ## Deliverable proof
 Working code, UI, production config, schema migrations, tests and generated video artifacts. Attach exact job trace, MP4 hash, research links, approvals, post URL/remote ID if connected, provider tests/capability status, cost report and unresolved external blockers. `product/ACCEPTANCE.md` controls finish line.
+
+## Hard correction to existing codebase (not a restart)
+Inspect `backend/studio/providers/production.py`, `backend/studio/media/composition.py`, `backend/studio/media/audio.py`, workflow/API/UI and current integration tests. Retain working auth/queue/storage/provider eventing/review. Replace composition-only Stage 2 with real code-authored video project contract and separate source-executing render worker. Update stale docs and acceptance evidence. Test two distinct creative prompts, revision, source bundle, actual MP4 and publishing approval. These are **parallel technical dependencies**, not an excuse to postpone full product goals.

@@ -1,9 +1,9 @@
 import { ArrowLeft, Check, Download, FileText, Film, Play, RotateCcw, ShieldCheck, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { request, safeExternal, safeMedia } from './api'
-import type { Account, Identity, Job, JobEvent, Metadata, Review, Version } from './api'
+import type { Account, Identity, Job, JobEvent, Metadata, Review, StageArtifact, Version } from './api'
 import { can, DataDetails, dateTime, Empty, ErrorNotice, Field, fieldText, Heading, isActive, Loading, Panel, Status, useAction, useIntentKey, useResource, words } from './ui'
 
 function mediaBytes(bytes: number) {
@@ -115,6 +115,33 @@ function PublishForm({ job, review }: { job: Job; review: Review }) {
   </Panel>
 }
 
+function VersionText({ version }: { version: Version }) {
+  const [selection, setSelection] = useState('')
+  const sourceZip = version.artifacts.find(artifact => artifact.kind === 'agent_project')
+  const brief = version.artifacts.find(artifact => artifact.kind === 'brief')
+  const provenance = version.provenance as { generated_source_files?: { path: string }[] } | undefined
+  const files = sourceZip && Array.isArray(provenance?.generated_source_files)
+    ? provenance.generated_source_files.filter(item => typeof item.path === 'string' && !item.path.startsWith('audio/'))
+    : []
+  const artifact = selection === 'brief' ? brief : sourceZip
+  const path = selection.startsWith('code:') ? selection.slice(5) : ''
+  const preview = useResource<{ text: string }>(
+    artifact ? `/artifacts/${encodeURIComponent(artifact.id)}/text${path ? `?member=${encodeURIComponent(path)}` : ''}` : '',
+    { enabled: Boolean(artifact && selection) },
+  )
+  if (!brief && files.length === 0) return null
+  return <div className="stack">
+    <Field label="Preview project file"><select value={selection} onChange={event => setSelection(event.target.value)}>
+      <option value="">Choose a file</option>
+      {brief && <option value="brief">Director brief</option>}
+      {files.map(item => <option key={item.path} value={`code:${item.path}`}>{item.path}</option>)}
+    </select></Field>
+    {selection && preview.isPending && <Loading />}
+    <ErrorNotice error={preview.error} />
+    {preview.data && <pre className="artifact-text">{preview.data.text}</pre>}
+  </div>
+}
+
 function VideoVersion({ job, version, user }: { job: Job; version: Version; user: Identity }) {
   const video = useRef<HTMLVideoElement>(null)
   const [safeZone, setSafeZone] = useState(false)
@@ -206,14 +233,77 @@ function VideoVersion({ job, version, user }: { job: Job; version: Version; user
           })}
         </article>)}
         <DataDetails title="Validated video specification" value={spec} />
-        <DataDetails title="Version provenance" value={version.provenance} />
+        <VersionText version={version} />
+        <DataDetails title="Version provenance & generated source files" value={version.provenance} />
       </div>
     </Panel>}
   </>
 }
 
+function NarrationPreview({ artifact }: { artifact: StageArtifact }) {
+  const src = safeMedia(artifact.url)
+  if (!src) return null
+  return <article id={`artifact-${artifact.id}`} className="narration-preview">
+    <strong>{words(artifact.scene_id.replaceAll('-', ' '))}</strong>
+    <audio controls preload="none" src={src} aria-label={`Narration for ${artifact.scene_id}`} />
+    <small>Recorded {dateTime(artifact.created_at)}</small>
+  </article>
+}
+
+const productionStages = [
+  ['discovering', 'Discover topic'], ['researching', 'Gather sources'], ['scripting', 'Write script and director brief'],
+  ['generating', 'Author video project'], ['rendering', 'Render video'], ['qa', 'Validate video'],
+  ['awaiting_review', 'Review video'],
+]
+
+function ProductionTimeline({ job, events }: { job: Job; events: JobEvent[] }) {
+  const current = ['failed', 'blocked_external', 'canceled'].includes(job.status) ? job.resume_status : job.status
+  const currentIndex = productionStages.findIndex(([status]) => status === current)
+  const recorded = new Set(events.map(event => event.status))
+  return <Panel title="Production stages">
+    <ol className="timeline">
+      {productionStages.filter(([stage]) => stage !== 'discovering' || current === stage || recorded.has(stage)
+        || job.entry_mode === 'autonomous' || (job.config && !job.config.topic)).map(([stage, label]) => {
+        const index = productionStages.findIndex(([status]) => status === stage)
+        let state = 'pending'
+        if (stage === current) state = isActive(job.status) ? 'in_progress' : job.status
+        else if (recorded.has(stage) && (index < currentIndex || (currentIndex < 0 && Boolean(job.versions?.length)))) state = 'completed'
+        return <li key={stage}>
+          <div className="timeline-dot" aria-hidden /><div className="event-header"><strong>{label}</strong><Status value={state} /></div>
+        </li>
+      })}
+    </ol>
+  </Panel>
+}
+
+function ContinueCodingSession({ job }: { job: Job }) {
+  const resume = useAction((cents: number) => request(`/videos/${encodeURIComponent(job.id)}/continue`, {
+    method: 'POST', body: { additional_cents: cents },
+  }))
+  const settings = job.applied as { managed_reserved_cents?: number; research_reserved?: number; managed_budget_cents?: number } | undefined
+  const available = Math.max(0, Math.floor(100 * ((job.config?.generation.max_cost ?? 0) - (settings?.research_reserved ?? 0)))
+    - (settings?.managed_reserved_cents ?? 0))
+  return <Panel title="Continue saved coding session">
+    <form className="panel-body stack" onSubmit={event => {
+      event.preventDefault()
+      const dollars = Number(new FormData(event.currentTarget).get('additional'))
+      resume.mutate(Math.round(dollars * 100))
+    }}>
+      <p>The OpenAI session paused at its spending limit. Increasing that session limit can resume its saved work.</p>
+      {available > 0 ? <>
+        <Field label="Additional authorized spend (USD)" hint={`USD ${(available / 100).toFixed(2)} remains within the approved job budget.`}>
+          <input type="number" name="additional" min="0.01" max={(available / 100).toFixed(2)} step="0.01" required />
+        </Field>
+        <div className="actions"><button className="button primary" disabled={resume.isPending}>Authorize continuation</button></div>
+      </> : <p>The job has no unallocated budget for this session.</p>}
+      <ErrorNotice error={resume.error} />
+    </form>
+  </Panel>
+}
+
 export function JobPage({ user }: { user: Identity }) {
   const { id = '' } = useParams()
+  const { hash } = useLocation()
   const path = `/videos/${encodeURIComponent(id)}`
   const job = useResource<Job>(path, { poll: 4000 })
   const events = useResource<JobEvent[]>(`${path}/events`, { poll: 3000 })
@@ -222,7 +312,14 @@ export function JobPage({ user }: { user: Identity }) {
   const keyFor = useIntentKey()
   const action = useAction((operation: 'retry' | 'cancel') => request(`${path}/${operation}`, { method: 'POST', idempotencyKey: keyFor({ id, operation }) }))
   const value = job.data
+  const narration = value?.stage_artifacts ?? []
+  const hasLinkedNarration = narration.some(artifact => hash === `#artifact-${artifact.id}`)
+  useEffect(() => {
+    if (hasLinkedNarration) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'center' })
+  }, [hasLinkedNarration, hash])
   const active = value ? isActive(value.status) : false
+  const budgetPaused = Boolean(value && typeof value.error === 'object'
+    && value.error?.code === 'REMOTE_SESSION_BUDGET_EXCEEDED' && value.stage2_provider === 'openai_agents')
   useEffect(() => {
     if (!active) return
     const stream = new EventSource(`/api/v1${path}/events`)
@@ -257,14 +354,17 @@ export function JobPage({ user }: { user: Identity }) {
     {value && <>
       <Heading title={value.title || value.topic || 'Video job'} description={`${words(value.entry_mode)} production`}
         actions={<><Status value={value.status} />{can(user, 'producer') && <>
-          {version && value.config && <Link className="button" to="/create" state={{ config: {
-            ...value.config, topic: undefined, stage3: { ...value.config.stage3, destination_account_ids: [] },
-          } }}>Reuse settings</Link>}
+          {value.config && <Link className="button" to="/create" state={{ config: {
+            ...value.config, topic: version ? undefined : value.topic,
+            stage3: { ...value.config.stage3, destination_account_ids: [] },
+          } }}>{version ? 'Reuse settings' : 'Edit settings for a new job'}</Link>}
           {isActive(value.status) && value.status !== 'cancellation_requested' && <button type="button" className="button" disabled={action.isPending} onClick={() => action.mutate('cancel')}><Square size={15} aria-hidden />Request cancellation</button>}
-          {['failed', 'blocked_external', 'blocked'].includes(value.status) && <button type="button" className="button" disabled={action.isPending} onClick={() => action.mutate('retry')}><RotateCcw size={15} aria-hidden />Retry job</button>}
+          {!budgetPaused && ['failed', 'blocked_external', 'blocked'].includes(value.status) && <button type="button" className="button" disabled={action.isPending} onClick={() => action.mutate('retry')}><RotateCcw size={15} aria-hidden />Retry job</button>}
         </>}</>} />
       <div className="stack">
         <ErrorNotice error={value.error} />
+        {budgetPaused && can(user, 'producer') && <ContinueCodingSession job={value} />}
+        <ProductionTimeline job={value} events={visibleEvents} />
         <Panel title="Production details" actions={versions.length > 0 && <select aria-label="Artifact version" value={version?.id ?? ''} onChange={event => setVersion(event.target.value)}>
           {versions.map(item => <option key={item.id} value={item.id}>Version {item.number}{item.id === value.active_version_id ? ' (current)' : ''}</option>)}
         </select>}>
@@ -278,6 +378,25 @@ export function JobPage({ user }: { user: Identity }) {
         {version ? <VideoVersion key={version.id} job={value} version={version} user={user} /> : <Panel title="Video preview">
           <Empty title="No rendered version yet" description="The player will open when the worker stores a validated MP4." action={<Film size={16} aria-hidden />} />
         </Panel>}
+        {narration.length > 0 && <Panel title="Narration previews">
+          <div className="panel-body stack">
+            {narration.filter(artifact => artifact.current).map(artifact => <NarrationPreview key={artifact.id} artifact={artifact} />)}
+            {narration.some(artifact => !artifact.current) && <details className="data-details" open={hasLinkedNarration || undefined}>
+              <summary>Earlier narration checkpoints</summary>
+              {narration.filter(artifact => !artifact.current).map(artifact => <NarrationPreview key={artifact.id} artifact={artifact} />)}
+            </details>}
+          </div>
+        </Panel>}
+        {value.spec && <Panel title="Saved script"><div className="panel-body stack">
+          {value.spec.hook && <p>{value.spec.hook}</p>}
+          {value.spec.scenes.map(scene => <article key={scene.id} className="evidence">
+            <strong>{scene.purpose}</strong> <small>{timestamp(scene.start_seconds)} to {timestamp(scene.end_seconds)}</small>
+            {scene.narration && <p>{scene.narration}</p>}
+          </article>)}
+          {value.brief && <details className="data-details"><summary>Saved director brief</summary>
+            <pre className="artifact-text">{value.brief}</pre>
+          </details>}
+        </div></Panel>}
         {value.reviews?.length ? <Panel title="Review history">
           <div className="panel-body stack">{value.reviews.map(review => <article className="evidence" key={review.id}>
             <div className="evidence-title"><ShieldCheck size={17} aria-hidden /><strong>{words(review.decision)}</strong>{review.revoked_at && <Status value="revoked" />}</div>

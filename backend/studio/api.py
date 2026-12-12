@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from sqlalchemy import func, select
 
 from .config import Config
-from .contracts import VERSION, CreateVideo, Error, Login, ReviewInput, utcnow
+from .contracts import VERSION, ContinueSession, CreateVideo, Error, Login, ReviewInput, utcnow
 from .db import (
     Artifact,
     AuthSession,
@@ -19,6 +19,7 @@ from .db import (
     JobEvent,
     LoginWindow,
     Review,
+    StageArtifact,
     Usage,
     User,
     Version,
@@ -27,7 +28,8 @@ from .db import (
     now,
     passwords,
 )
-from .storage import artifact_path
+from .manifest import inspect_archive
+from .storage import artifact_path, file_hash
 from .workflow import ACTIVE, FAILED, audit, decide, enqueue, scoped, transition
 
 BASE = "/api/v1"
@@ -49,7 +51,7 @@ def job_data(row):
     return fields(
         row,
         "id topic status config applied stage1_provider stage2_provider stage1_model stage2_model "
-        "created_at updated_at active_version_id error attempt remote_id",
+        "created_at updated_at active_version_id error attempt remote_id resume_status",
     ) | {
         "entry_mode": row.config["entry_mode"],
         "title": row.spec.get("title") if row.spec else None,
@@ -282,6 +284,8 @@ def create_app(config=None):
             versions = session.scalars(select(Version).where(Version.job_id == row.id).order_by(Version.number.desc()))
             reviews = session.scalars(select(Review).where(Review.job_id == row.id).order_by(Review.created_at.desc()))
             usage = session.scalars(select(Usage).where(Usage.job_id == row.id).order_by(Usage.id))
+            stage_artifacts = session.scalars(select(StageArtifact).where(StageArtifact.job_id == row.id)
+                .order_by(StageArtifact.created_at.desc(), StageArtifact.scene_id))
             return data(
                 request,
                 job_data(row)
@@ -290,6 +294,14 @@ def create_app(config=None):
                     "versions": [version_data(session, version) for version in versions],
                     "reviews": [review_data(item) for item in reviews],
                     "usage": [usage_data(item) for item in usage],
+                    "stage_artifacts": [
+                        fields(item, "id scene_id attempt_ref sha256 created_at") | {
+                            "kind": "narration", "bytes": item.size, "mime": "audio/wav",
+                            "current": item.attempt_ref == row.attempt_ref,
+                            "url": f"{BASE}/stage-artifacts/{item.id}",
+                        }
+                        for item in stage_artifacts
+                    ],
                 },
             )
 
@@ -341,15 +353,7 @@ def create_app(config=None):
     @app.get(f"{BASE}/artifacts/{{identifier}}")
     def file(identifier: str, actor: Actor, download: bool = False):
         with db(conf) as session:
-            query = (
-                select(Artifact)
-                .join(Version)
-                .join(Job)
-                .where(Artifact.id == identifier, Job.workspace_id == actor.workspace_id)
-            )
-            record = session.scalar(query)
-            if record is None:
-                raise Error("NOT_FOUND", "Artifact unavailable.", 404)
+            record = workspace_artifact(session, identifier, actor.workspace_id)
             path = artifact_path(conf, record.storage_key)
             if not path.is_file():
                 raise Error("ARTIFACT_MISSING", "Artifact missing from durable storage.", 404)
@@ -359,6 +363,57 @@ def create_app(config=None):
                 media_type=record.mime,
                 filename=record.filename,
                 content_disposition_type="inline" if inline else "attachment",
+            )
+
+    def workspace_artifact(session, identifier, workspace):
+        record = session.scalar(
+            select(Artifact).join(Version).join(Job).where(Artifact.id == identifier, Job.workspace_id == workspace)
+        )
+        if record is None:
+            raise Error("NOT_FOUND", "Artifact unavailable.", 404)
+        return record
+
+    @app.get(f"{BASE}/artifacts/{{identifier}}/text")
+    def text_artifact(request: Request, identifier: str, actor: Actor, member: str | None = None):
+        from pathlib import PurePosixPath
+
+        with db(conf) as session:
+            record = workspace_artifact(session, identifier, actor.workspace_id)
+            path = artifact_path(conf, record.storage_key)
+            if not path.is_file():
+                raise Error("ARTIFACT_MISSING", "Artifact missing from durable storage.", 404)
+            if path.stat().st_size != record.size or file_hash(path) != record.sha256:
+                raise Error("ARTIFACT_INVALID", "The stored artifact failed its integrity check.", 409)
+            if member is not None and record.kind in {"agent_project", "project"}:
+                suffix = PurePosixPath(member).suffix.lower()
+                if suffix not in {".html", ".css", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".py", ".json", ".md", ".txt"}:
+                    raise Error("NOT_FOUND", "This project file has no text preview.", 404)
+                content = inspect_archive(path.read_bytes()).get(member)
+            elif member is None and record.kind in {"research", "spec", "brief", "build_log", "render_log"}:
+                with path.open("rb") as stream:
+                    content = stream.read(256_001)
+            else:
+                content = None
+            if content is None:
+                raise Error("NOT_FOUND", "Text preview unavailable.", 404)
+            if len(content) > 256_000:
+                raise Error("ARTIFACT_TOO_LARGE", "Download this artifact to read the complete file.", 413)
+            return data(request, {"text": content.decode("utf-8", errors="replace")})
+
+    @app.get(f"{BASE}/stage-artifacts/{{identifier}}")
+    def stage_file(identifier: str, actor: Actor):
+        with db(conf) as session:
+            artifact = session.scalar(select(StageArtifact).join(Job).where(
+                StageArtifact.id == identifier, Job.workspace_id == actor.workspace_id,
+            ))
+            if artifact is None:
+                raise Error("NOT_FOUND", "Narration preview unavailable.", 404)
+            path = artifact_path(conf, f"{actor.workspace_id}/{artifact.id}")
+            if not path.is_file():
+                raise Error("ARTIFACT_MISSING", "Narration is missing from durable storage.", 404)
+            return FileResponse(
+                path, media_type="audio/wav", filename="narration.wav",
+                content_disposition_type="inline", headers={"Cache-Control": "private, no-store"},
             )
 
     @app.post(f"{BASE}/videos/{{identifier}}/cancel")
@@ -385,6 +440,41 @@ def create_app(config=None):
             row.error = None
             row.attempt += 1
             transition(session, row, row.resume_status, "An operator requested checkpoint recovery.", actor_id=actor.id)
+            return data(request, job_data(row))
+
+    @app.post(f"{BASE}/videos/{{identifier}}/continue", status_code=202)
+    def continue_session(request: Request, identifier: str, body: ContinueSession, actor: Actor):
+        from math import floor
+
+        claims(actor, "produce")
+        with db(conf, write=True) as session:
+            row = scoped(session, Job, identifier, actor.workspace_id)
+            if (
+                row.status != "failed" or row.resume_status != "generating"
+                or (row.error or {}).get("code") != "REMOTE_SESSION_BUDGET_EXCEEDED"
+                or row.stage2_provider != "openai_agents" or not row.remote_id
+                or (row.lease_owner and row.lease_until and row.lease_until > now())
+            ):
+                raise Error("CONTINUATION_UNAVAILABLE", "The job has no paused OpenAI session eligible for continuation.")
+            if session.get(Workspace, row.workspace_id).settings.get("paused"):
+                raise Error("STUDIO_PAUSED", "The workspace paused new paid work.")
+            total_cents = floor((row.reserved - row.applied.get("research_reserved", 0)) * 100)
+            reserved = row.applied.get("managed_reserved_cents", 0)
+            committed = row.applied.get("managed_attempt_committed_cents", row.applied.get("managed_budget_cents", 0))
+            if reserved + body.additional_cents > total_cents:
+                raise Error("QUOTA_EXCEEDED", "The requested increase exceeds the remaining approved job budget.")
+            limit = committed + body.additional_cents
+            row.applied = row.applied | {
+                "managed_reserved_cents": reserved + body.additional_cents,
+                "managed_attempt_committed_cents": limit,
+                "managed_budget_cents": limit,
+                "managed_pending_limit_cents": limit,
+                "managed_started_at": now(),
+            }
+            row.error = None
+            transition(session, row, "generating", "An operator authorized continuation of the saved coding session.",
+                       actor_id=actor.id, session_limit_cents=limit)
+            audit(session, row.workspace_id, actor.id, "video.session_budget_authorized", row.id, limit_cents=limit)
             return data(request, job_data(row))
 
     @app.post(f"{BASE}/videos/{{identifier}}/reviews")

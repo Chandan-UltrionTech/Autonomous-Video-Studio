@@ -1,5 +1,9 @@
 # CLOUD INTEGRATION & LAUNCH GATE — MANDATORY
 
+## Crucial correction — cloud agent code AUTHORSHIP must be proven
+A cloud session ID and MP4 can exist even if the cloud agent only wrote `composition.json` and a backend hardcoded renderer drew the video. That is NOT this product. For every cloud execution gate require **source ZIP with job-specific executable video code authored/modified by VIDEO CODING AGENT**, plus observed execution of this very project (in-cloud or isolated renderer) and real MP4. `quality/DYNAMIC_VIDEO_E2E_PROOF.md` DG-01…DG-10 adds mandatory verification. See `ROLE_GLOSSARY.md`. This section supersedes older “template primitives” or JSON-only interpretations.
+
+
 **Project:** Autonomous Video Studio  
 **Document status:** Binding implementation and acceptance requirements  
 **Checked against official platform documentation:** 2026-12-11  

@@ -1,29 +1,47 @@
 project: autonomous-video-studio
-spec_version: '1.0.0'
-baseline_date: '2026-12-11'
-overall_status: implementation_in_progress
-scope_policy: full_product_no_reduced_scope
-current_focus: durable_pipeline_and_live_integration
+spec_version: '2.0.0'
+spec_correction_date: '2026-12-11'
+product_upgrade:
+  checkpoint_date: '2026-12-12'
+  stage2_openai_session_controls: adapter_and_job_wiring_implemented
+  workspace_model_defaults: implemented_with_queue_snapshot_and_connections_ui
+  claude_managed_session_controls: implemented_and_tested_with_http_fixtures
+  narration_and_notifications: integrated_fixture_sqlite_and_postgres_migrations_verified
+  oauth_setup: implemented_with_callback_status_redirects
+  stage1_reasoning_registry: provider_specific_validation_and_dispatch_implemented
+  isolated_python_runtime: configured_image_required_live_engine_unavailable
+  preflight_and_presets: model_visibility_and_workspace_budget_checks_with_reusable_settings
+  openai_session_continuation: explicit_existing_job_budget_authorization
+  notification_preferences: durable_read_dismiss_and_category_controls
+  local_verification: 56_backend_and_4_browser_tests_passed_manual_and_autopilot_fixture_mp4s_inspected
+  next: verify_live_cloud_and_remaining_cost_and_artifact_workflows
+status: PARTIALLY_WORKING_BLOCKED_EXTERNAL
+required_runtime_stage2: dynamic_cloud_video_coding_agent_authors_executable_source
+current_focus: 'v2 Stage 2 code-generation & isolated source-executing renderer implemented and verified locally; live cloud DG proof blocked on OpenAI billing credits'
 credentials:
-  openai: environment_key_present_scope_check_in_progress
+  openai: environment_key_present_credit_balance_exhausted_429
   anthropic: missing
   gemini: missing
   youtube_oauth: missing
   instagram_meta: missing
   postiz: missing
-workstreams:
-  foundation: integrator
-  research_and_autopilot: integrator
-  cloud_production: providers
-  renderer: media
-  frontend: web
-  publishing_and_qa_ops: integrator
-runtime: windows_python_3_12_node_24_ffmpeg_8
-next_tasks:
-  - implement_database_api_workflow_and_publishing_guards
-  - verify_hybrid_media_and_managed_entitlement
-  - verify_ui_and_acceptance
+modules:
+  contracts_and_manifest_v2: implemented_and_unit_tested
+  stage1_creative_director_brief: implemented_and_verified_live_before_credit_exhaustion
+  genre_only_and_autopilot_discovery: implemented_and_verified_live
+  tts_broker_openai_and_fallback: implemented_and_verified_live_before_credit_exhaustion
+  stage2_openai_and_claude_adapters: implemented_and_tested_with_mock_http_and_live_session_creation
+  isolated_web_canvas_and_python_renderer: implemented_and_verified_with_playwright_chromium_ffmpeg
+  review_approval_and_revision_invalidation: implemented_and_tested
+  youtube_and_instagram_publishers: implemented_and_tested_with_mock_http
+  frontend_control_room: built_and_playwright_tested
 blocked_external:
+  - openai_api_billing_credit_balance_exhausted
   - anthropic_and_gemini_credentials
-  - social_oauth_and_designated_test_accounts
+  - youtube_and_instagram_oauth_test_accounts
+next_tasks:
+  - top_up_openai_billing_or_provision_anthropic_managed_agents_credentials
+  - rerun_tests_prove_dynamic_e2e_py_for_live_dg01_to_dg10_proof
+  - provision_youtube_or_instagram_oauth_test_channel_for_lg09_dg09
+  - run_isolated_python_container_on_authorized_render_worker
 last_verification: project/VERIFICATION.md

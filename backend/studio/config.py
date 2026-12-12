@@ -5,7 +5,7 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Config:
-    data_dir: Path = field(default_factory=lambda: Path(os.getenv("STUDIO_DATA_DIR", ".studio-data")).resolve())
+    data_dir: Path = field(default_factory=lambda: Path(os.getenv("STUDIO_DATA_DIR") or ".studio-data").resolve())
     database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", ""))
     public_base_url: str = field(
         default_factory=lambda: os.getenv("PUBLIC_BASE_URL", "http://127.0.0.1:5173").rstrip("/")

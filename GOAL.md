@@ -1,7 +1,11 @@
 # GOAL — The North Star
 
+## AUTHORITATIVE interpretation — VIDEO CODING AGENT owns video-specific source
+Read `ROLE_GLOSSARY.md` and `product/USER_JOURNEYS_AND_BOUNDARIES.md`. This product **automates the previously successful manual workflow**: CREATIVE AGENT produces a rich director prompt; selected VIDEO CODING AGENT (remote Codex/Claude) authors real executable video-specific animation/audio source and creates the project; hosted render or isolated RENDER WORKER **executes that source**; human approves real MP4 before publishing. A fixed motif/`composition.json` renderer is not the required Stage 2 and cannot be presented as proof. BUILDER AGENT develops this website only; it is not the per-video VIDEO CODING AGENT.
+
+
 ## Product promise
-**One website operates an AI video studio from idea to approved publication.** A creator chooses exactly how much control to keep: enter a subject/brief and choose providers, or switch on Autopilot and have the system discover promising topics, research them, write accurate stories and production briefs, generate animation/code/assets, render vertical videos, self-check the output, and route the finished video to a human. Only an explicit authorized approval can authorize release of a specific immutable video version to specific connected platforms.
+**One website operates an AI video studio from idea to approved publication.** A creator chooses exactly how much control to keep: enter a subject/brief and choose providers, or switch on Autopilot and have the system discover promising topics, research them, write accurate stories and production briefs, send the complete creative prompt to a VIDEO CODING AGENT that writes video-specific executable animation/audio code and assets, render that authored project into vertical videos, self-check the output, and route the finished video to a human. Only an explicit authorized approval can authorize release of a specific immutable video version to specific connected platforms.
 
 ## What the complete product looks and feels like
 A clean, professional production control room, **not a chatbot wrapper**. On opening the dashboard, the user immediately sees: Create Video, Autopilot switch/rules, live jobs by stage, preview/review queue, recently published media, connected provider status, and spend. Use restrained neutral surfaces and readable type; clearly separate source information, creative decisions, actual provider execution, video playback, and actions. Design for busy nontechnical managers and technical operators. Avoid excessive decorative gradients, pill overload, misleading ETA/progress, or giant configuration forms.
@@ -26,7 +30,7 @@ A clean, professional production control room, **not a chatbot wrapper**. On ope
 8. Demonstrable publication on a connected test account or documented platform-side blocker, never invented success.
 
 ## What this is not
-Not merely a prompt generator. Not simply stock B-roll with narration. Not a dashboard of inactive buttons. Not an unattended posting bot that can bypass human review. Not a promise that a cloud coding agent equals a GPU studio. Not unlimited 'any visual style' quality from day one; every declared style needs a validated template, QA and capability status.
+Not merely a prompt generator. Not simply stock B-roll with narration. Not a dashboard of inactive buttons. Not an unattended posting bot that can bypass human review. Not a promise that a cloud coding agent equals a GPU studio. Not unlimited 'any visual style' quality from day one; every advertised style needs validated actual agent-generated code, renderer support, QA and capability status. Templates are optional foundations, not a substitute for agent-authored video-specific code.
 
 ## Product success metrics
 - One-click submission -> final playable MP4 without human intervention.

@@ -15,7 +15,7 @@ PRESETS = {
         "concurrency": 2,
         "crf": 25,
         "source_budget": 4,
-        "max_output_tokens": 4500,
+        "max_output_tokens": 8000,
     },
     "balanced": {
         "width": 720,
@@ -24,7 +24,7 @@ PRESETS = {
         "concurrency": 2,
         "crf": 22,
         "source_budget": 6,
-        "max_output_tokens": 6500,
+        "max_output_tokens": 12000,
     },
     "studio": {
         "width": 1080,
@@ -33,10 +33,10 @@ PRESETS = {
         "concurrency": 4,
         "crf": 19,
         "source_budget": 9,
-        "max_output_tokens": 9000,
+        "max_output_tokens": 16000,
     },
 }
-STYLE_IDS = ("motion_graphics", "mascot", "doodle", "comics")
+STYLE_IDS = ("motion_graphics", "mascot", "doodle", "comics", "animated_documentary", "custom")
 PLATFORM_POLICY = "human-release-v1"
 
 
@@ -72,13 +72,33 @@ class Stage1(Strict):
     provider: Literal["auto", "openai", "anthropic", "gemini"] = "auto"
     model: str | None = Field(default=None, max_length=160)
     connection_id: str | None = None
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None = None
+    service_tier: Literal["auto", "default", "flex", "priority"] | None = None
+    source_budget: int | None = Field(default=None, ge=2, le=12)
 
 
 class Stage2(Strict):
     provider: Literal["auto", "openai_agents", "claude_managed", "codex_sdk", "claude_agent_sdk"] = "auto"
     model: str | None = Field(default=None, max_length=160)
     connection_id: str | None = None
+    reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] | None = None
     execution_mode: Literal["auto", "hybrid", "cloud", "self_hosted"] = "hybrid"
+
+
+class Stage1ModelPreference(Strict):
+    provider: Literal["openai", "anthropic", "gemini"]
+    model: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None = None
+
+
+class Stage2ModelPreference(Strict):
+    provider: Literal["openai_agents", "claude_managed"]
+    model: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+    reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] | None = None
+
+class ModelPreferences(Strict):
+    stage1: Stage1ModelPreference | None = None
+    stage2: Stage2ModelPreference | None = None
 
 
 class Stage3(Strict):
@@ -96,6 +116,7 @@ class RenderOptions(Strict):
     codec: Literal["h264"] = "h264"
     caption: bool = True
     narration: bool = True
+    music: Literal["auto", "original", "off"] = "auto"
 
 
 class Generation(Strict):
@@ -113,7 +134,9 @@ class CreateVideo(Strict):
     topic: str | None = Field(default=None, max_length=240)
     brief: str = Field(default="", max_length=5000)
     genre: str = Field(default="educational", max_length=80)
-    style_id: Literal["motion_graphics", "mascot", "doodle", "comics"] = "motion_graphics"
+    style_id: Literal[
+        "motion_graphics", "mascot", "doodle", "comics", "animated_documentary", "custom"
+    ] = "motion_graphics"
     audience: str = Field(default="General audience", max_length=240)
     language: str = Field(default="en", max_length=30)
     voice_id: str | None = Field(default=None, max_length=80)
@@ -129,10 +152,14 @@ class CreateVideo(Strict):
 
     @model_validator(mode="after")
     def valid_controls(self):
-        if self.entry_mode == "manual" and not self.topic:
-            raise ValueError("A topic is required for manual creation.")
-        if self.stage2.execution_mode not in ("hybrid", "auto"):
-            raise ValueError("Only the validated hybrid execution boundary is enabled.")
+        if self.entry_mode == "manual" and not (self.topic or self.brief or self.genre):
+            raise ValueError("Enter a topic, brief, or genre for manual creation.")
+        if self.stage2.execution_mode not in ("hybrid", "auto", "cloud"):
+            raise ValueError("Only managed cloud or isolated hybrid execution is enabled.")
+        if self.stage2.reasoning_effort is not None and (
+            self.stage2.provider not in ("openai_agents", "claude_managed") or not self.stage2.model
+        ):
+            raise ValueError("Select a managed provider and model explicitly to configure coding agent reasoning.")
         if self.brand_profile_id:
             raise ValueError("Brand profiles are unavailable.")
         render = self.applied()["render"]
@@ -144,11 +171,25 @@ class CreateVideo(Strict):
         preset = PRESETS[self.generation.preset]
         render = {key: preset[key] for key in ("width", "height", "fps", "concurrency", "crf")}
         render.update(self.generation.render.model_dump(exclude_none=True))
-        return {
+        result = {
             "render": render,
-            "source_budget": preset["source_budget"],
+            "source_budget": self.stage1.source_budget or preset["source_budget"],
             "max_output_tokens": preset["max_output_tokens"],
         }
+        if self.stage1.reasoning_effort:
+            result["reasoning_effort"] = self.stage1.reasoning_effort
+        if self.stage1.service_tier:
+            result["service_tier"] = self.stage1.service_tier
+        return result
+
+
+class ContinueSession(Strict):
+    additional_cents: int = Field(strict=True, gt=0, le=10_000)
+
+
+class ProductionPresetInput(Strict):
+    name: str = Field(min_length=1, max_length=80)
+    video: CreateVideo
 
 
 class ReleaseMetadata(Strict):
@@ -243,7 +284,19 @@ class Settings(Strict):
     paused: bool = False
     max_concurrent_jobs: int = Field(default=2, ge=1, le=8)
     max_daily_spend: float = Field(default=10, gt=0, le=1000)
+    session_budget_warning_percent: int = Field(default=80, ge=1, le=100)
     dual_approval: bool = False
+    model_preferences: ModelPreferences = Field(default_factory=ModelPreferences)
+    production_presets: dict[str, ProductionPresetInput] = Field(default_factory=dict)
+
+
+class NotificationPreferences(Strict):
+    failures: bool = True
+    approvals: bool = True
+    deliverables: bool = True
+    publishing: bool = True
+    budgeting: bool = True
+    toasts: bool = True
 
 
 class MemberInput(Strict):

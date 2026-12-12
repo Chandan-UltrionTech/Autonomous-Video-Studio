@@ -1,5 +1,9 @@
 # End-to-end test strategy and acceptance evidence
 
+## Priority proof that Stage 2 actually CODES video
+Execute `quality/DYNAMIC_VIDEO_E2E_PROOF.md` (DG-01..DG-10). The VIDEO CODING AGENT must produce **different executable scene implementations** for distinct prompts, and either cloud-hosted or hybrid sandbox must execute them for genuine MP4s. Cloud JSON-only composition + backend canned draw is a FAIL even if ffprobe passes.
+
+
 ## Test layers
 - Unit: Pydantic/schema, scoring, timeline math, status transitions, cost caps, provider capability routing, filenames/URLs, approval hashes.
 - Integration: provider test connection, structured research, remote managed session artifact retrieval, render command and FFprobe, OAuth callback with official sandbox/test account, object-store file access, queue worker restart and retries.
@@ -31,3 +35,6 @@ For each test: exact repo SHA, command/CI link, fixture/real key permission type
 
 ## Quality gates
 Typecheck/lint/security scans green, migrations verified, actual MP4 media probe checked, review invariants pass, API status honest, users able to download final project+manifest, OAuth secrets safe. Do not mark completed without integrated acceptance evidence.
+
+## Additional mandatory launch gates
+Run all LG-01..LG-14 defined in `CLOUD_INTEGRATION_AND_LAUNCH_GATE.md` and store proof in `project/VERIFICATION.md`. `WORKING_END_TO_END` is forbidden without real agent execution, real MP4, valid source artifacts, autoplay-disabled human approval, verified publication, and no bypass security findings.

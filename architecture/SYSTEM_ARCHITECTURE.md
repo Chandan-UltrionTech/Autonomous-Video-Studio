@@ -1,5 +1,9 @@
 # System Architecture and Core ADRs
 
+## Architecture correction: runtime cloud source authoring
+Every Stage 2 job calls a distinct VIDEO CODING AGENT cloud session, which authors **executable, per-video animation/audio source**. Render worker executes the exact source project, not a fixed declarative motif renderer. The BUILDER AGENT's responsibility ends at implementing this platform. Refer to `ROLE_GLOSSARY.md`, `contracts/VIDEO_PROJECT_ARTIFACT_CONTRACT.md` and `engineering/VIDEO_CODING_AGENT_EXECUTION.md`.
+
+
 ## Logical components
 ```mermaid
 flowchart TB
@@ -42,7 +46,7 @@ flowchart TB
 
 **ADR-008 Capability mapping:** The provider registry describes supported models/features, live health, status, costs, native speed tiers, artifact retrieval, cancellation, resumability, sandbox availability, video rendering ability, network access and limits. UI displays constraints; disabled options aren't fake.
 
-**ADR-009 Quality & style architecture:** styles implemented as versioned rendering templates with formal inputs, capabilities, character/voice/assets and validation tests. A 'custom' style may require agent-generated composition but is marked experimental until QA passes.
+**ADR-009 Quality & style architecture:** styles are **creative direction and optional code libraries** supplied to the VIDEO CODING AGENT, which must author/modify executable custom scenes for each job. A versioned code foundation may offer characters/voices/transitions, but can't replace code generation with fixed motifs. Validate agent-written source, project reproducibility and actual rendered output for every enabled style.
 
 **ADR-010 Data governance:** namespaced storage per tenant and job; secrets protected, retention/deletion supported, source and licensing provenance immutable, policy restrictions integrated.
 
@@ -50,8 +54,8 @@ flowchart TB
 1. `VideoRequested` from manual brief or `AutopilotCandidateSelected` with provenance.
 2. Validate auth/quota/provider access, reserve budget and create durable job.
 3. Trend gather (auto only), research and factual claim ledger, draft narrative/storyboard and schema-validated VideoSpec; sign spec version.
-4. Resolve production provider and capability settings, allocate remote sandbox/project template, submit agent session, collect events, retrieve artifacts.
-5. If cloud-rendered MP4 is valid, use; else hybrid render from artifact manifest in isolated worker; never accept arbitrary code on API host.
+4. Resolve production provider and capability settings, allocate remote sandbox/project template, submit agent session, collect events, retrieve **agent-authored executable source bundle, audio/assets and optional cloud-rendered MP4** artifacts.
+5. If cloud-rendered MP4 is valid, use; else hybrid render by **building and executing the agent-generated source project** in isolated worker; never accept arbitrary code on API host.
 6. Media QA and content/legal QA; automatic repair only bounded and auditable; move to review queue with warnings.
 7. Human reviews actual MP4 and evidence, approves exact artifact/metadata/targets, requests revision or rejects.
 8. Authorized publish request creates outbox event and idempotent publication records; connector validates media/metadata, uploads, polls processing, stores remote URL/status.

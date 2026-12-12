@@ -5,9 +5,11 @@ from sqlalchemy import select
 
 from .contracts import Error, digest
 from .db import Connection, Workspace, db, now
+from .instagram import _configuration as instagram_oauth_configuration
 from .providers import PROVIDERS, readiness
 from .storage import decrypt
 from .workflow import audit, scoped
+from .youtube import _configuration as youtube_oauth_configuration
 
 ENV_KEYS = {
     "openai": "OPENAI_API_KEY",
@@ -19,12 +21,6 @@ ENV_KEYS = {
 EXTRAS = [
     ("codex_sdk", "production", "Self-hosted Codex", "A dedicated isolated SDK worker is required."),
     ("claude_agent_sdk", "production", "Self-hosted Claude", "A dedicated isolated SDK worker is required."),
-    (
-        "instagram",
-        "publish",
-        "Instagram",
-        "Instagram publishing requires an eligible account and a configured connector.",
-    ),
     ("postiz", "publish", "Postiz", "The optional Postiz connector is unavailable."),
 ]
 
@@ -56,23 +52,39 @@ def capability_list(session, conf, workspace):
     for entry in PROVIDERS:
         provider = entry["provider_id"]
         item = saved.get(provider)
-        metadata = (
-            item.capabilities if item else readiness(provider, env_credentials(conf, session, workspace, provider))
+        environment = {} if item else env_credentials(conf, session, workspace, provider)
+        metadata = item.capabilities if item else readiness(provider, environment)
+        # A saved probe can predate the current adapter's capability contract.
+        result.append(
+            entry | metadata | {
+                "limits": metadata.get("limits", {}) | entry.get("limits", {}),
+                "connection_id": item.id if item else None,
+                "credential_source": "workspace" if item else "environment" if environment else None,
+            }
         )
-        result.append(entry | metadata | {"connection_id": item.id if item else None})
-    youtube_status = (
-        "untested"
-        if os.getenv("GOOGLE_OAUTH_CLIENT_ID") and os.getenv("GOOGLE_OAUTH_CLIENT_SECRET")
-        else "not_connected"
-    )
+    youtube_status, youtube_reason = _oauth_setup(conf, youtube_oauth_configuration)
     result.append(
         {
             "provider_id": "youtube",
             "stage": "publish",
             "label": "YouTube",
             "status": youtube_status,
-            "reason": "Connect and authorize a designated YouTube channel using Google OAuth.",
+            "reason": youtube_reason,
+            "documentation_url": "https://developers.google.com/youtube/data/guides/authentication",
             "supports": {"resumable_upload": True},
+            "last_verified_at": None,
+        }
+    )
+    instagram_status, instagram_reason = _oauth_setup(conf, instagram_oauth_configuration)
+    result.append(
+        {
+            "provider_id": "instagram",
+            "stage": "publish",
+            "label": "Instagram",
+            "status": instagram_status,
+            "reason": instagram_reason,
+            "documentation_url": "https://www.postman.com/meta/instagram/collection/6yqw8pt/instagram-api",
+            "supports": {"reels_publish": True},
             "last_verified_at": None,
         }
     )
@@ -91,24 +103,49 @@ def capability_list(session, conf, workspace):
     return result
 
 
+def _oauth_setup(conf, configure):
+    try:
+        configure(conf)
+    except Error as error:
+        return "not_connected", str(error)
+    return "untested", "The server is configured for OAuth. Authorize an account to verify access."
+
+
 @lru_cache(maxsize=1)
 def styles():
     from .media import renderer_status
+    from .media.sandbox_runner import dynamic_renderer_status
+    from .media.tts_broker import OPENAI_VOICES
 
     status = renderer_status()
+    dynamic = dynamic_renderer_status()
+    all_ready = bool(status["ready"] and dynamic["ready"])
+    voices = list(OPENAI_VOICES) + list(status.get("voice_ids", []))
+    dynamic_styles = [
+        ("motion_graphics", "Dynamic agent-authored motion graphics (web_canvas / python_frame)"),
+        ("mascot", "Dynamic agent-authored 2D mascot animation"),
+        ("doodle", "Dynamic agent-authored whiteboard / doodle animation"),
+        ("comics", "Dynamic agent-authored motion comics & panels"),
+        ("animated_documentary", "Dynamic agent-authored documentary graphics & maps"),
+        ("custom", "Custom scene-specific animation authored by VIDEO CODING AGENT"),
+    ]
     return [
         {
             "id": style,
             "label": style.replace("_", " ").title(),
-            "status": "ready" if status["ready"] else "unsupported",
-            "template_version": status["template_version"],
-            "license": "Original repository-owned template",
-            "voice_ids": status.get("voice_ids", []),
+            "status": "ready" if (all_ready if style not in {"animated_documentary", "custom"} else dynamic["web_canvas_ready"]) else "unsupported",
+            "template_version": "2.0.0",
+            "license": description,
+            "voice_ids": voices,
         }
-        for style in status["styles"]
+        for style, description in dynamic_styles
     ] + [
-        {"id": style, "label": style.replace("_", " ").title(), "status": "unsupported", "reason": why}
-        for style, why in status["unavailable_styles"].items()
+        {
+            "id": "complex_3d",
+            "label": "Complex 3D",
+            "status": "unsupported",
+            "reason": "A dedicated GPU 3D rendering runtime (Blender/WebGPU farm) is not provisioned.",
+        }
     ]
 
 

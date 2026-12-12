@@ -1,5 +1,9 @@
 # Security, privacy, trust and compliance
 
+## Execution security clarified
+VIDEO CODING AGENT outputs actual runnable code for each video; therefore treat downloaded source as untrusted and execute it only in a hardened, resource-limited build/render sandbox without provider publishing secrets. Security must protect execution **without** replacing it with a static declarative video renderer. Sandbox restrictive capabilities/dependencies, not creative scene motifs.
+
+
 ## Threat model
 Malicious trend/news page prompt injection; compromised LLM output; AI-generated code execution; arbitrary external repository; hostile SVG/audio/media payload; credential disclosure; cross-workspace reads; OAuth token theft; SSRF through media URLs; path traversal in downloaded artifacts; excess provider spending; duplicate publishing; unauthorized approval; malware in generated packages; platform policy breaches.
 

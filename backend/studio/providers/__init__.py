@@ -5,15 +5,28 @@ from datetime import UTC, datetime
 
 from .http import ProviderError
 from .production import (
+    CLAUDE_MODEL_EFFORTS,
     MANAGED,
+    OPENAI_DEFAULT_MODEL,
+    OPENAI_MODEL_EFFORTS,
     cancel,
     collect,
+    continue_openai_budget,
+    openai_session_settings,
     poll,
     probe_access,
     recover_submission,
     submit,
+    validate_managed_effort,
 )
-from .research import DEFAULT_MODELS, available_models, generate_spec
+from .research import (
+    DEFAULT_MODELS,
+    RESEARCH_EFFORTS,
+    available_models,
+    generate_spec,
+    probe_research_model,
+    research_model,
+)
 
 
 def _research_entry(provider_id, label, documentation_url, **extra):
@@ -31,6 +44,7 @@ def _research_entry(provider_id, label, documentation_url, **extra):
         "limits": {
             "default_model": DEFAULT_MODELS[provider_id],
             "max_output_tokens": 32768,
+            "model_reasoning_efforts": RESEARCH_EFFORTS[provider_id],
         },
     }
 
@@ -51,6 +65,8 @@ def _managed_entry(provider_id, label, documentation_url, **limits):
             "revision": True,
             "sandbox_render": False,
             "hybrid_render": True,
+            "source_code_generation": True,
+            "engines": ["web_canvas", "python_frame"],
             "stream_events": False,
             "poll_events": True,
             "model_selection": True,
@@ -82,12 +98,15 @@ PROVIDERS = [
         "OpenAI Agents API",
         "https://developers.openai.com/api/docs/guides/agents-api/overview",
         sandbox_sizes=["small", "medium", "large"],
+        default_model=OPENAI_DEFAULT_MODEL,
+        model_reasoning_efforts=OPENAI_MODEL_EFFORTS,
     ),
     _managed_entry(
         "claude_managed",
         "Claude Managed Agents",
         "https://platform.claude.com/docs/en/managed-agents/overview",
         sandbox_sizes=[],
+        model_reasoning_efforts=CLAUDE_MODEL_EFFORTS,
     ),
 ]
 _ENTRIES = {entry["provider_id"]: entry for entry in PROVIDERS}
@@ -163,9 +182,15 @@ __all__ = [
     "ProviderError",
     "cancel",
     "collect",
+    "continue_openai_budget",
     "generate_spec",
+    "openai_session_settings",
     "poll",
+    "probe_access",
+    "probe_research_model",
     "readiness",
     "recover_submission",
+    "research_model",
     "submit",
+    "validate_managed_effort",
 ]

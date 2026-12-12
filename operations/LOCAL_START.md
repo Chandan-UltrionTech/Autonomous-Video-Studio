@@ -1,5 +1,7 @@
 # Start Autonomous Video Studio locally
 
+See [Production guide](PRODUCT_GUIDE.md) for workspace model defaults, previews, notification controls, and the isolated Python runtime.
+
 Run commands from the repository root unless a command changes directories. The Compose profile uses PostgreSQL and persistent media. The Windows profile uses a local SQLite file on loopback.
 
 ## PostgreSQL with Docker Compose

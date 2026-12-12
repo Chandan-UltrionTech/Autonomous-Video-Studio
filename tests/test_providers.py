@@ -34,6 +34,26 @@ def test_disconnected_provider_does_not_request_network(sandbox_http):
     assert connection["last_verified_at"] is None
 
 
+def test_stage1_rejects_unverified_reasoning_before_request(sandbox_http):
+    sandbox_http(lambda _: pytest.fail("An unverified setting reached the provider"))
+    with pytest.raises(providers.ProviderError) as error:
+        providers.generate_spec("openai", KEY, "gpt-4o-mini", "Topic", SCHEMA, {"reasoning_effort": "high"})
+    assert error.value.code == "UNSUPPORTED_MODEL_SETTING"
+
+
+def test_gemini_flash_thinking_uses_token_budget_on_generate_content(sandbox_http):
+    def respond(request):
+        body = json.loads(request.content)
+        assert body["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 1024}
+        return httpx.Response(200, json={"candidates": [{
+            "finishReason": "STOP", "content": {"parts": [{"text": '{"title":"Story"}'}]},
+        }]})
+
+    sandbox_http(respond)
+    result = providers.generate_spec("gemini", KEY, "gemini-2.5-flash", "Topic", SCHEMA, {"reasoning_effort": "low"})
+    assert result["spec"]["title"] == "Story"
+
+
 @pytest.mark.parametrize(
     ("provider_id", "host", "path", "body_result", "usage"),
     [
@@ -141,6 +161,7 @@ def test_openai_creates_an_isolated_session_and_persists_correlation(sandbox_htt
         assert request.headers["OpenAI-Beta"] == "agents=v1"
         payload = json.loads(request.content)
         assert payload["environment"]["network"] == {"access": "disabled"}
+        assert payload["agent"]["model"] == "gpt-6-sol"
         assert payload["metadata"]["studio_ref"] == "attempt-5"
         assert payload["spend_control"] == {"limit": 25}
         assert KEY["api_key"] not in request.content.decode()
@@ -150,6 +171,60 @@ def test_openai_creates_an_isolated_session_and_persists_correlation(sandbox_htt
     result = providers.submit("openai_agents", KEY, "attempt-5", {"budget_cents": 25})
     assert result["remote_id"] == "sess_1"
     assert result["environment_id"] == "env_1"
+
+
+def test_openai_session_applies_explicit_model_and_reasoning(sandbox_http):
+    def respond(request):
+        agent = json.loads(request.content)["agent"]
+        assert agent["model"] == "gpt-6-astra"
+        assert agent["reasoning"] == {"effort": "low"}
+        return httpx.Response(200, json={"id": "sess_1", "agent": agent})
+
+    sandbox_http(respond)
+    result = providers.submit(
+        "openai_agents", KEY | {"model": "gpt-6-sol"}, "attempt-5",
+        {"budget_cents": 25, "reasoning_effort": "low"}, model="gpt-6-astra",
+    )
+    assert result["model"] == "gpt-6-astra"
+    assert result["reasoning_effort"] == "low"
+
+
+def test_openai_rejects_unsupported_effort_before_contacting_provider(sandbox_http):
+    sandbox_http(lambda _: pytest.fail("Unsupported effort must not reach the provider"))
+    with pytest.raises(providers.ProviderError) as error:
+        providers.submit(
+            "openai_agents", KEY, "attempt-5",
+            {"budget_cents": 25, "reasoning_effort": "none"}, model="gpt-6-astra",
+        )
+    assert error.value.code == "UNSUPPORTED_MODEL_SETTING"
+
+
+@pytest.mark.parametrize(
+    ("state", "turn_error", "expected"),
+    [
+        ("budget_reached", None, "REMOTE_SESSION_BUDGET_EXCEEDED"),
+        ("idle", "session_budget_exceeded", "REMOTE_SESSION_BUDGET_EXCEEDED"),
+        ("idle", "credit_balance_exhausted", "PAYMENT_REQUIRED"),
+        ("idle", "project_spend_limit_exceeded", "PROVIDER_SPEND_LIMIT_EXCEEDED"),
+        ("idle", "organization_usage_limit_exceeded", "PROVIDER_USAGE_LIMIT_EXCEEDED"),
+        ("idle", KEY["api_key"], "REMOTE_EXECUTION_FAILED"),
+    ],
+)
+def test_openai_poll_distinguishes_limits_without_leaking_errors(sandbox_http, state, turn_error, expected):
+    def respond(request):
+        if request.url.path.endswith("/turns"):
+            assert state != "budget_reached"
+            return httpx.Response(200, json={"data": [{"status": "failed", "error": {"code": turn_error}}]})
+        return httpx.Response(
+            200, json={"status": state, "spend_control": {"limit": 25, "consumed": 27}},
+        )
+
+    sandbox_http(respond)
+    result = providers.poll("openai_agents", KEY, "sess_1")
+    assert result["status"] == "failed"
+    assert result["error_code"] == expected
+    assert result["usage"]["provider_cost_usd"] == 0.27
+    assert KEY["api_key"] not in str(result)
 
 
 def test_ambiguous_openai_creation_never_retries_post_automatically(sandbox_http):
@@ -203,33 +278,43 @@ def test_openai_collect_checks_turn_scope_path_and_byte_count(sandbox_http):
                 },
             )
         if path.endswith("/artifacts"):
-            source_path = "/workspace/outputs/composition.json"
             rows = [
                 {
                     "id": "artifact_other",
-                    "path": source_path,
+                    "path": "/workspace/outputs/project.zip",
                     "turn_id": "turn_b",
                     "size_bytes": 2,
                 },
                 {
                     "id": "artifact_bad",
-                    "path": "/workspace/outputs/../../composition.json",
+                    "path": "/workspace/outputs/../../project.zip",
                     "turn_id": "turn_a",
                     "size_bytes": 2,
                 },
                 {
-                    "id": "artifact_valid",
-                    "path": source_path,
+                    "id": "artifact_zip",
+                    "path": "/workspace/outputs/project.zip",
+                    "turn_id": "turn_a",
+                    "size_bytes": 2,
+                },
+                {
+                    "id": "artifact_manifest",
+                    "path": "/workspace/outputs/production-manifest.json",
                     "turn_id": "turn_a",
                     "size_bytes": 2,
                 },
             ]
             return httpx.Response(200, json={"data": rows, "has_more": False})
-        assert path.endswith("/artifacts/artifact_valid/content")
+        if path.endswith("/artifact_zip/content"):
+            return httpx.Response(200, content=b"PK")
+        assert path.endswith("/artifacts/artifact_manifest/content")
         return httpx.Response(200, content=b"{}")
 
     sandbox_http(respond)
-    assert providers.collect("openai_agents", KEY, "sess_1") == {"composition.json": b"{}"}
+    assert providers.collect("openai_agents", KEY, "sess_1") == {
+        "project.zip": b"PK",
+        "production-manifest.json": b"{}",
+    }
 
 
 CLAUDE = {**KEY, "agent_id": "agent_1", "environment_id": "env_1"}
@@ -259,17 +344,16 @@ def test_claude_session_pins_only_stock_sandbox_tools_and_mounts_files(sandbox_h
         assert request.url.path == "/v1/sessions"
         body = json.loads(request.content)
         assert body["agent"]["version"] == 2
+        assert body["agent"]["model"] == {"id": "claude-sonnet-5-5", "effort": "medium"}
         assert body["agent"]["mcp_servers"] == []
         assert body["agent"]["skills"] == []
         assert body["vault_ids"] == []
         assert body["agent"]["tools"][0]["default_config"] == {"enabled": False}
-        assert body["resources"] == [
-            {
-                "type": "file",
-                "file_id": "file_1",
-                "mount_path": "/production-inputs.json",
-            }
-        ]
+        assert {
+            "type": "file",
+            "file_id": "file_1",
+            "mount_path": "/job-input/STARTER_RUNTIME.md",
+        } in body["resources"]
         assert body["initial_events"][0]["type"] == "user.message"
         assert body["budget"]["max_list_cost"] == {"amount": "25", "currency": "USD"}
         assert KEY["api_key"] not in request.content.decode()
@@ -279,9 +363,30 @@ def test_claude_session_pins_only_stock_sandbox_tools_and_mounts_files(sandbox_h
         )
 
     sandbox_http(respond)
-    session = providers.submit("claude_managed", CLAUDE, "attempt-1", {"budget_cents": 25})
+    session = providers.submit(
+        "claude_managed", CLAUDE, "attempt-1",
+        {"budget_cents": 25, "reasoning_effort": "medium"}, model="claude-sonnet-5-5",
+    )
     assert session["remote_id"] == "sesn_1"
     assert session["agent_version"] == 2
+    assert session["reasoning_effort"] == "medium"
+
+
+def test_claude_paused_session_reports_budget_category(sandbox_http):
+    def respond(request):
+        if request.url.path.endswith("/events"):
+            return httpx.Response(200, json={"data": [
+                {"type": "session.status_idle", "stop_reason": {"type": "budget_reached"}},
+            ]})
+        return httpx.Response(200, json={"status": "idle", "usage": {
+            "list_cost": {"amount": "27", "currency": "USD"},
+        }})
+
+    sandbox_http(respond)
+    snapshot = providers.poll("claude_managed", CLAUDE, "sesn_1")
+    assert snapshot["status"] == "failed"
+    assert snapshot["error_code"] == "REMOTE_SESSION_BUDGET_EXCEEDED"
+    assert snapshot["usage"]["provider_cost_usd"] == 0.27
 
 
 def test_claude_idle_without_terminal_event_is_not_completion(sandbox_http):
@@ -308,31 +413,43 @@ def test_claude_artifacts_require_matching_scope_and_exact_safe_basename(sandbox
                 {
                     "id": "file_0",
                     "scope": {"id": "sesn_1"},
-                    "filename": "../composition.json",
+                    "filename": "../project.zip",
                     "downloadable": True,
                     "size_bytes": 2,
                 },
                 {
                     "id": "file_2",
                     "scope": {"id": "sesn_2"},
-                    "filename": "composition.json",
+                    "filename": "project.zip",
                     "downloadable": True,
                     "size_bytes": 2,
                 },
                 {
                     "id": "file_3",
                     "scope": {"id": "sesn_1"},
-                    "filename": "composition.json",
+                    "filename": "project.zip",
+                    "downloadable": True,
+                    "size_bytes": 2,
+                },
+                {
+                    "id": "file_4",
+                    "scope": {"id": "sesn_1"},
+                    "filename": "production-manifest.json",
                     "downloadable": True,
                     "size_bytes": 2,
                 },
             ]
             return httpx.Response(200, json={"data": rows, "next_page": None})
-        assert request.url.path.endswith("/file_3/content")
+        if request.url.path.endswith("/file_3/content"):
+            return httpx.Response(200, content=b"PK")
+        assert request.url.path.endswith("/file_4/content")
         return httpx.Response(200, content=b"{}")
 
     sandbox_http(respond)
-    assert providers.collect("claude_managed", CLAUDE, "sesn_1") == {"composition.json": b"{}"}
+    assert providers.collect("claude_managed", CLAUDE, "sesn_1") == {
+        "project.zip": b"PK",
+        "production-manifest.json": b"{}",
+    }
 
 
 def test_reject_200_with_unreadable_create_response_as_ambiguous(sandbox_http):

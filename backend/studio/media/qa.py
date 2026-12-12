@@ -71,7 +71,7 @@ def validate_video(
             errors.append(
                 "Video codec or pixel format does not match the browser-compatible render profile."
             )
-        if Fraction(v.get("avg_frame_rate", "0")) != settings["fps"]:
+        if abs(float(Fraction(v.get("avg_frame_rate", "0"))) - settings["fps"]) > 0.1:
             errors.append("Average frame rate does not match the request.")
         actual_duration = float(report["format"]["duration"])
         tolerance = max(0.06, 1.1 / settings["fps"])

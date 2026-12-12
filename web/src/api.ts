@@ -14,6 +14,9 @@ export type Provider = {
   reason?: string
   models: (string | { id?: string; model_id?: string })[]
   supports?: Record<string, unknown>
+  limits?: { default_model?: string; model_reasoning_efforts?: Record<string, ResearchEffort[]> }
+  credential_source?: 'workspace' | 'environment' | null
+  documentation_url?: string
 }
 export type Connection = {
   id: string
@@ -24,6 +27,12 @@ export type Connection = {
 export type Account = { id: string; label?: string; name?: string; provider?: string; platform?: string; status: string; reason?: string }
 
 export type Preset = 'fast' | 'balanced' | 'studio'
+export type CodingEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export type ResearchEffort = CodingEffort | 'minimal'
+export type ModelPreferences = {
+  stage1: { provider: string; model: string; reasoning_effort: ResearchEffort | null } | null
+  stage2: { provider: string; model: string; reasoning_effort: CodingEffort | null } | null
+}
 export type CreateVideo = {
   schema_version?: '1.0.0'
   entry_mode: 'manual' | 'autonomous'
@@ -37,16 +46,25 @@ export type CreateVideo = {
   voice_id?: string
   target_duration_seconds: number
   aspect_ratio: '9:16'
-  stage1: { provider: string; model?: string; connection_id?: string }
-  stage2: { provider: string; model?: string; connection_id?: string; execution_mode: 'hybrid' }
+  stage1: { provider: string; model?: string; connection_id?: string; reasoning_effort?: ResearchEffort; service_tier?: 'auto' | 'default' | 'flex' | 'priority'; source_budget?: number }
+  stage2: { provider: string; model?: string; connection_id?: string; reasoning_effort?: CodingEffort; execution_mode: 'hybrid' | 'cloud' | 'auto' }
   stage3: { destination_account_ids: string[]; approval_required: true }
   generation: {
     preset: Preset; priority?: number; timeout_seconds?: number; max_iterations?: number; max_cost: number
-    render: { width: number; height: number; fps: number; codec: 'h264'; concurrency?: number; crf?: number; narration?: boolean; caption?: boolean }
+    render: { width: number; height: number; fps: number; codec: 'h264'; concurrency?: number; crf?: number; narration?: boolean; caption?: boolean; music?: 'auto' | 'original' | 'off' }
   }
 }
+export type ProductionPreset = { id: string; name: string; video: CreateVideo }
 
 export type Artifact = { id: string; kind: string; sha256: string; bytes: number; url?: string; mime?: string }
+export type StageArtifact = Artifact & { scene_id: string; attempt_ref: string; current: boolean; created_at: string }
+export type StudioNotification = {
+  id: number; job_id: string; title: string; message: string; kind: string; created_at: string
+  artifact_id?: string | null; read: boolean
+}
+export type NotificationPreferences = {
+  failures: boolean; approvals: boolean; deliverables: boolean; publishing: boolean; budgeting: boolean; toasts: boolean
+}
 export type Metadata = {
   title: string
   caption: string
@@ -92,7 +110,10 @@ export type Job = {
   reviews?: Review[]
   research?: unknown
   spec?: Spec | null
+  brief?: string | null
   remote_id?: string | null
+  resume_status?: string | null
+  stage_artifacts?: StageArtifact[]
   usage?: UsageRecord[]
 }
 export type UsageRecord = {
@@ -121,7 +142,7 @@ export class ApiError extends Error {
   }
 }
 
-type RequestOptions = { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; idempotencyKey?: string; signal?: AbortSignal }
+type RequestOptions = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; idempotencyKey?: string; signal?: AbortSignal }
 export async function request<T>(path: string, { method = 'GET', body, idempotencyKey, signal }: RequestOptions = {}): Promise<T> {
   const headers = new Headers({ Accept: 'application/json', 'X-Studio-Request': '1' })
   if (body !== undefined) headers.set('Content-Type', 'application/json')

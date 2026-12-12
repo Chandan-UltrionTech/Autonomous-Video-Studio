@@ -6,7 +6,7 @@
 - **Orchestration:** durable DB state machine and outbox, separate worker with lease/reconciliation and APScheduler for triggers; broker via Redis-backed worker framework if provisioned, else Postgres-backed durable queue. Avoid fragile FastAPI BackgroundTasks for hours-long workflows.
 - **Stage 1:** OpenAI Responses API, Anthropic Messages API, Gemini API adapters; Pydantic JSON-schema validation, search/RSS/YouTube source connectors with rate limiting and citations.
 - **Stage 2:** OpenAI Agents API managed harness, Claude Managed Agents API (beta capability check), optional self-hosted Codex/Claude SDK. Adapters isolate vendor specifics.
-- **Rendering:** proven project template, Node.js + Remotion (license check) for React/motion animation, FFmpeg/ffprobe for media mux/QA, server-side TTS connectors. Optional other template engines through renderer adapter.
+- **Rendering:** a VIDEO CODING AGENT writes/modifies executable per-video source in a supported runtime (e.g. Remotion/React with validated license, or another tested animation engine). Managed sandbox may execute it; isolated RENDER WORKER runs agent-authored source when needed. FFmpeg/ffprobe handle mux/QA, TTS/audio APIs provide assets. Templates are optional accelerators and cannot replace code generation.
 - **Assets:** Blob/S3-compatible object store + signed URLs, Postgres metadata; optional voice provider Azure Speech or ElevenLabs; licensed asset library.
 - **Publishing:** YouTube Data API OAuth resumable upload, Meta Instagram content publishing for eligible accounts, optional Postiz REST connector.
 - **Dev tooling:** pnpm, uv/pip, Docker Compose, pytest, Vitest, Playwright, Ruff, mypy/pyright, ESLint, Prettier, CI, Sentry/OpenTelemetry.

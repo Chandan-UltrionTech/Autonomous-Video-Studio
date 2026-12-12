@@ -53,6 +53,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254))
     password_hash: Mapped[str] = mapped_column(String(250))
     roles: Mapped[list] = mapped_column(JSON)
+    notification_preferences: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
 
 
 class AuthSession(Base):
@@ -115,6 +116,25 @@ class JobEvent(Base):
     status: Mapped[str] = mapped_column(String(40))
     message: Mapped[str] = mapped_column(String(240))
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class NotificationRead(Base):
+    __tablename__ = "notification_reads"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("job_events.id"), primary_key=True)
+    dismissed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+
+
+class StageArtifact(Base):
+    __tablename__ = "stage_artifacts"
+    __table_args__ = (UniqueConstraint("job_id", "attempt_ref", "scene_id"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), index=True)
+    attempt_ref: Mapped[str] = mapped_column(String(120))
+    scene_id: Mapped[str] = mapped_column(String(80))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[str] = mapped_column(String(40), default=now)
 
 

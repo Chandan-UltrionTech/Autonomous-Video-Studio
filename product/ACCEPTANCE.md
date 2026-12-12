@@ -1,9 +1,13 @@
 # Complete Product Acceptance and Traceability
 
+## Cloud-authored code acceptance (highest priority)
+`quality/DYNAMIC_VIDEO_E2E_PROOF.md` defines additional **DG-01 through DG-10** gates. Valid MP4s alone do **not** prove Stage 2 if the VIDEO CODING AGENT authored only JSON composition. Require genuine provider session + agent-authored scene-specific executable source + actual rendering of that source + preview + revision. Missing actual credentials mean `BLOCKED_EXTERNAL`, not PASS.
+
+
 ## Release gate: do not declare complete unless each applicable row has evidence
 | ID | Scenario | Concrete verification |
 |---|---|---|
-| AC-01 | Manual generation real | Enter topic, choose explicit Stage 1+Stage 2 providers, worker produces real playable 9:16 MP4 and persisted project files without manual IDE use. |
+| AC-01 | Manual generation real | Enter topic; selected VIDEO CODING AGENT writes actual prompt-specific executable source and audio implementation; generated project renders playable 9:16 MP4 from **that code** without manual IDE use. Store verified source and logs. |
 | AC-02 | Autonomous no prompt | Scheduled/triggered discovery with blank topic creates a source-backed video job and approval-ready video. |
 | AC-03 | Stage 1 switch | Select two authorized LLM providers; both produce schema-valid independent research/spec outputs; errors surfaced, no silent fallback. |
 | AC-04 | Stage 2 switch | OpenAI Agents and Claude Managed adapter both pass sandbox session/file retrieval tests if accounts support them; unavailable access displayed honestly. |
@@ -32,3 +36,9 @@ Each row needs code commit, command/test ID, observed result, log/screenshot/ref
 - Every job has persistent idempotency key; every publication has `(artifact_sha256, destination_account, destination_platform)` uniqueness within intended release/version.
 - A job never reaches `awaiting_review` without a verified playable artifact and stored QA report.
 - 'Auto' selections are recorded as **actual** provider IDs/model versions, not just label Auto.
+
+## Mandatory cloud execution launch evidence
+`CLOUD_INTEGRATION_AND_LAUNCH_GATE.md` in the repository root is binding. LG-01 through LG-14 must be executed and recorded with actual outputs. In particular, signed-in consumer Codex Cloud or Claude Code web access is **not** evidence of managed API entitlement; a generated source project is **not** evidence of playable MP4; successful API configuration is **not** evidence of authorized social publishing. Report `BLOCKED_EXTERNAL` and `PARTIALLY_WORKING` honestly.
+
+## Mandatory non-regression for clarified purpose
+Run DG-01…DG-10. No acceptance row marked PASS for legacy `composition.json`-only output; prior 12-second sample videos are historical progress, not proof of corrected code-driven Stage 2. Presence of `video.mp4` and a cloud session ID is necessary but insufficient.

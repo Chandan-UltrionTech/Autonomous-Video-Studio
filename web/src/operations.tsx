@@ -2,9 +2,9 @@ import { ArrowUpRight, Plug, RefreshCw, Save } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { request, safeExternal } from './api'
-import type { Account, Connection, Identity, Provider, Publication, UsageResponse } from './api'
+import type { Account, CodingEffort, Connection, Identity, ModelPreferences, Provider, Publication, ResearchEffort, UsageResponse } from './api'
 import { amount, can, DataDetails, dateTime, Empty, ErrorNotice, Field, fieldNumber, fieldText, Heading, Loading, Panel, recordedCost, Status, useAction, useResource, words } from './ui'
 
 function ConnectionEditor({ provider, close }: { provider: Provider; close: () => void }) {
@@ -16,7 +16,7 @@ function ConnectionEditor({ provider, close }: { provider: Provider; close: () =
     const formElement = event.currentTarget
     const fields = new FormData(formElement)
     const credentials: Record<string, string> = {}
-    for (const field of ['api_key', 'agent_id', 'environment_id', 'model']) {
+    for (const field of ['api_key', 'agent_id', 'environment_id']) {
       const value = fieldText(fields, field)
       if (value) credentials[field] = value
     }
@@ -36,20 +36,88 @@ function ConnectionEditor({ provider, close }: { provider: Provider; close: () =
   }
   return <form className="stack connection-editor" onSubmit={submit}>
     <Field label="API key"><input type="password" name="api_key" autoComplete="off" required /></Field>
-    {['openai_agents', 'claude_managed'].includes(provider.provider_id) && <div className="form-grid">
+    {provider.provider_id === 'claude_managed' && <div className="form-grid">
       <Field label="Agent ID"><input name="agent_id" autoComplete="off" /></Field>
       <Field label="Environment ID"><input name="environment_id" autoComplete="off" /></Field>
     </div>}
-    <Field label="Default model ID"><input name="model" autoComplete="off" /></Field>
     <ErrorNotice error={error} />
     <div className="actions"><button className="button primary compact" disabled={pending}>{pending ? 'Saving…' : 'Save connection'}</button>
       <button type="button" className="button compact" onClick={close}>Close</button></div>
   </form>
 }
 
+function ModelPreferenceFields({ stage, providers, value }: {
+  stage: 'stage1' | 'stage2'; providers: Provider[]; value: ModelPreferences['stage1'] | ModelPreferences['stage2']
+}) {
+  const [provider, setProvider] = useState(value?.provider ?? '')
+  const [model, setModel] = useState(value?.model ?? '')
+  const available = providers.filter(item => item.stage === (stage === 'stage1' ? 'research' : 'production')
+    && item.status.toLowerCase() !== 'unsupported')
+  const selected = available.find(item => item.provider_id === provider)
+  const effortByModel = selected?.limits?.model_reasoning_efforts ?? {}
+  const models = new Set(Object.keys(effortByModel))
+  for (const item of selected?.models ?? []) {
+    const id = typeof item === 'string' ? item : item.id ?? item.model_id
+    if (id) models.add(id)
+  }
+  return <div className="stack">
+    <Field label={stage === 'stage1' ? 'Research and story default' : 'Video coding default'}>
+      <select name={stage} value={provider} onChange={event => { setProvider(event.target.value); setModel('') }}>
+        <option value="">Use automatic routing</option>
+        {available.map(item => <option key={item.provider_id} value={item.provider_id}>{item.label}</option>)}
+      </select>
+    </Field>
+    {provider && <Field label="Model ID" hint="Choose a listed model or enter the exact ID from your provider account.">
+      <input name={`${stage}_model`} value={model} onChange={event => setModel(event.target.value)}
+        list={`${stage}_preference_models`} maxLength={128} required />
+      <datalist id={`${stage}_preference_models`}>{[...models].map(id => <option key={id} value={id} />)}</datalist>
+    </Field>}
+    {effortByModel[model]?.length > 0 && <Field key={model}
+      label={stage === 'stage2' ? 'Coding agent reasoning effort' : 'Research and story reasoning effort'}>
+      <select name={`${stage}_effort`} defaultValue={value?.model === model ? value.reasoning_effort ?? '' : ''}>
+        <option value="">Provider default</option>
+        {effortByModel[model].map(effort => <option key={effort} value={effort}>{words(effort)}</option>)}
+      </select>
+    </Field>}
+  </div>
+}
+
+function WorkspaceModels({ value, providers }: { value: ModelPreferences; providers: Provider[] }) {
+  const save = useAction((body: ModelPreferences) => request('/model-preferences', { method: 'PUT', body }))
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    const stage1 = fieldText(fields, 'stage1')
+    const stage2 = fieldText(fields, 'stage2')
+    save.mutate({
+      stage1: stage1 ? {
+        provider: stage1, model: fieldText(fields, 'stage1_model'),
+        reasoning_effort: (fieldText(fields, 'stage1_effort') || null) as ResearchEffort | null,
+      } : null,
+      stage2: stage2 ? {
+        provider: stage2, model: fieldText(fields, 'stage2_model'),
+        reasoning_effort: (fieldText(fields, 'stage2_effort') || null) as CodingEffort | null,
+      } : null,
+    })
+  }
+  return <Panel title="Workspace model defaults">
+    <form className="panel-body stack" onSubmit={submit}>
+      <p className="muted">These defaults apply when you create a job or Autopilot submits one. A job can override the defaults.</p>
+      <div className="form-grid">
+        <ModelPreferenceFields stage="stage1" providers={providers} value={value.stage1} />
+        <ModelPreferenceFields stage="stage2" providers={providers} value={value.stage2} />
+      </div>
+      <ErrorNotice error={save.error} />
+      {save.isSuccess && <p role="status">Model defaults saved.</p>}
+      <div className="actions"><button className="button primary compact" disabled={save.isPending}>Save model defaults</button></div>
+    </form>
+  </Panel>
+}
+
 export function ConnectionsPage() {
   const providers = useResource<Provider[]>('/providers')
   const connections = useResource<Connection[]>('/connections')
+  const modelPreferences = useResource<ModelPreferences>('/model-preferences')
   const [editing, setEditing] = useState('')
   const [disconnecting, setDisconnecting] = useState('')
   const action = useAction(({ id, operation }: { id: string; operation: 'test' | 'disconnect' }) =>
@@ -59,20 +127,26 @@ export function ConnectionsPage() {
     <Heading title="Connections" description="Verify model access, managed agents, and provider capabilities." />
     {(providers.isPending || connections.isPending) && <Loading />}
     <ErrorNotice error={providers.error || connections.error || action.error} />
+    <ErrorNotice error={modelPreferences.error} />
+    {modelPreferences.data && providers.data && <WorkspaceModels value={modelPreferences.data} providers={providers.data} />}
     {providers.data?.length === 0 && <Empty title="No provider registrations" />}
     <div className="connection-grid">
       {providers.data?.map(provider => {
         const connection = connections.data?.find(item => item.provider_id === provider.provider_id)
+        const publisher = provider.stage === 'publish'
+        const documentation = safeExternal(provider.documentation_url)
         return <Panel title={provider.label} key={provider.provider_id} actions={<Status value={connection?.status ?? provider.status} />}>
           <div className="panel-body stack">
             <p className="muted">{words(String(provider.stage))}{provider.reason && ` · ${provider.reason}`}</p>
-            {provider.models?.length > 0 && <div className="inline-list"><strong>Models</strong>
-              {provider.models.map(model => typeof model === 'string' ? model : model.id ?? model.model_id).filter(Boolean).join(', ')}
-            </div>}
+            {provider.credential_source === 'environment' && <small>Uses workspace-scoped environment credentials</small>}
+            {provider.models?.length > 0 && <small>{provider.models.length} models listed by the last probe</small>}
+            {provider.limits?.default_model && <small>Application default: {provider.limits.default_model}</small>}
             {connection?.last_verified_at && <small>Last checked {dateTime(connection.last_verified_at)}</small>}
             <DataDetails title="Provider capabilities" value={provider.supports} />
+            {documentation && <a href={documentation} target="_blank" rel="noreferrer">Provider setup documentation</a>}
+            {publisher && provider.status !== 'unsupported' && <Link to="/publishing">Publishing account setup</Link>}
             {editing === provider.provider_id ? <ConnectionEditor provider={provider} close={() => setEditing('')} /> : <div className="actions">
-              {provider.status.toLowerCase() !== 'unsupported' && <button type="button" className="button compact" onClick={() => setEditing(provider.provider_id)}><Plug size={15} aria-hidden />{connection ? 'Update credentials' : 'Connect'}</button>}
+              {!publisher && provider.status.toLowerCase() !== 'unsupported' && <button type="button" className="button compact" onClick={() => setEditing(provider.provider_id)}><Plug size={15} aria-hidden />{connection ? 'Update credentials' : 'Connect'}</button>}
               {connection && <>
                 <button type="button" className="button compact" disabled={action.isPending} onClick={() => action.mutate({ id: connection.id, operation: 'test' })}><RefreshCw size={14} aria-hidden />Test connection</button>
                 <button type="button" className="button compact danger" onClick={() => setDisconnecting(connection.id)}>Disconnect</button>
@@ -92,22 +166,67 @@ export function ConnectionsPage() {
 }
 
 export function PublishingPage({ user }: { user: Identity }) {
+  const [params] = useSearchParams()
+  const oauthPlatform = params.get('oauth_platform')
+  const oauthError = params.get('oauth_error')
+  const platformLabel = oauthPlatform === 'youtube' ? 'YouTube' : oauthPlatform === 'instagram' ? 'Instagram' : null
+  const providerList = useResource<Provider[]>('/providers')
   const accounts = useResource<Account[]>('/publish-accounts')
   const publications = useResource<Publication[]>('/publications', { poll: 5000 })
   const action = useAction((id: string) => request(`/publications/${encodeURIComponent(id)}/retry`, { method: 'POST' }))
   const [disconnecting, setDisconnecting] = useState('')
-  const connect = useAction(async () => {
-    const result = await request<{ authorization_url: string }>('/publish-accounts/youtube/connect', { method: 'POST' })
+  const connect = useAction(async (platform: 'youtube' | 'instagram') => {
+    const result = await request<{ authorization_url: string }>(`/publish-accounts/${platform}/connect`, { method: 'POST' })
     const url = new URL(result.authorization_url)
-    if (url.origin !== 'https://accounts.google.com') throw new Error('Studio received an invalid YouTube authorization URL.')
+    const expectedOrigin = platform === 'youtube' ? 'https://accounts.google.com' : 'https://www.instagram.com'
+    if (url.origin !== expectedOrigin) throw new Error(`Studio received an invalid ${words(platform)} authorization URL.`)
     window.location.assign(url.href)
   })
   const disconnect = useAction((id: string) => request(`/publish-accounts/${encodeURIComponent(id)}`, { method: 'DELETE' }), () => setDisconnecting(''))
   const canPublish = can(user, 'publisher')
+  const issueMessages: Record<string, string> = {
+    YOUTUBE_CHANNEL_REQUIRED: 'Choose a Google account with access to exactly one YouTube channel.',
+    YOUTUBE_PERMISSION_REQUIRED: 'Authorize both YouTube read and upload access, including offline access.',
+    YOUTUBE_OAUTH_STATE: 'The YouTube authorization was canceled or expired. Start again in this browser.',
+    INSTAGRAM_ACCOUNT_INELIGIBLE: 'Sign in to an eligible Instagram Business or Creator account.',
+    INSTAGRAM_PERMISSION_REQUIRED: 'Authorize both basic account access and content publishing.',
+    INSTAGRAM_OAUTH_STATE: 'The Instagram authorization was canceled or expired. Start again in this browser.',
+  }
   return <>
     <Heading title="Publishing" description="Inspect scheduled and confirmed deliveries to approved accounts." />
     <div className="stack">
-      <Panel title="Destination accounts" actions={can(user) && <button type="button" className="button compact" disabled={connect.isPending} onClick={() => connect.mutate()}><Plug size={15} aria-hidden />Connect YouTube</button>}>
+      {platformLabel && oauthError && <div className="notice danger" role="alert">
+        {issueMessages[oauthError] ?? `${platformLabel} could not authorize the destination. Check the app setup and try again.`}
+      </div>}
+      {platformLabel && params.get('oauth_result') === 'authorized' &&
+        <p className="notice good" role="status">Check the destination account listed below to confirm the channel you authorized.</p>}
+      {can(user) && <Panel title="Publishing setup"><div className="panel-body stack">
+        <ErrorNotice error={providerList.error} />
+        <details className="data-details"><summary>YouTube setup</summary>
+          <ol>
+            <li>Enable YouTube Data API v3, configure the consent screen, and create a Web application OAuth client in Google Cloud.</li>
+            <li>Register the app’s public URL with <code>/api/v1/publish-accounts/youtube/callback</code> appended. Set <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> on the backend.</li>
+            <li>Use Connect YouTube and grant upload and read access for the intended channel.</li>
+          </ol>
+          <a href="https://developers.google.com/youtube/data/guides/authentication" target="_blank" rel="noreferrer">YouTube authorization guide</a>
+          {providerList.data?.find(item => item.provider_id === 'youtube')?.reason &&
+            <p>{providerList.data.find(item => item.provider_id === 'youtube')?.reason}</p>}
+        </details>
+        <details className="data-details"><summary>Instagram setup</summary>
+          <ol>
+            <li>Use an Instagram Business or Creator account and configure Instagram Login in the Meta app dashboard. Add eligible test accounts or obtain the required permissions for your deployment.</li>
+            <li>Register the app’s public HTTPS URL with <code>/api/v1/publish-accounts/instagram/callback</code> appended. Set <code>INSTAGRAM_APP_ID</code> and <code>INSTAGRAM_APP_SECRET</code> on the backend.</li>
+            <li>Use Connect Instagram and grant basic account access and content publishing permissions.</li>
+          </ol>
+          <a href="https://www.postman.com/meta/instagram/collection/6yqw8pt/instagram-api" target="_blank" rel="noreferrer">Meta Instagram API reference</a>
+          {providerList.data?.find(item => item.provider_id === 'instagram')?.reason &&
+            <p>{providerList.data.find(item => item.provider_id === 'instagram')?.reason}</p>}
+        </details>
+      </div></Panel>}
+      <Panel title="Destination accounts" actions={can(user) && <div className="actions">
+        <button type="button" className="button compact" disabled={connect.isPending} onClick={() => connect.mutate('youtube')}><Plug size={15} aria-hidden />Connect YouTube</button>
+        <button type="button" className="button compact" disabled={connect.isPending} onClick={() => connect.mutate('instagram')}><Plug size={15} aria-hidden />Connect Instagram</button>
+      </div>}>
         {accounts.isPending && <Loading />}
         <ErrorNotice error={accounts.error || connect.error || disconnect.error} />
         {accounts.data && (accounts.data.length ? <div className="panel-body stack">
@@ -147,7 +266,7 @@ export function PublishingPage({ user }: { user: Identity }) {
   </>
 }
 
-type Settings = { paused: boolean; max_concurrent_jobs: number; max_daily_spend: number; dual_approval: boolean }
+type Settings = { paused: boolean; max_concurrent_jobs: number; max_daily_spend: number; dual_approval: boolean; session_budget_warning_percent?: number }
 type Audit = { id: string; created_at?: string; action?: string; actor_id?: string; details?: unknown }
 
 function AddWorkspaceMember() {
@@ -204,6 +323,7 @@ function WorkspaceSettings({ value }: { value: Settings }) {
     action.mutate({
       paused: values.has('paused'), dual_approval: values.has('dual_approval'),
       max_concurrent_jobs: fieldNumber(values, 'max_concurrent_jobs'), max_daily_spend: fieldNumber(values, 'max_daily_spend'),
+      session_budget_warning_percent: fieldNumber(values, 'session_budget_warning_percent'),
     })
   }
   return <div className="panel-body stack">
@@ -212,6 +332,8 @@ function WorkspaceSettings({ value }: { value: Settings }) {
       <label className="check"><input name="dual_approval" type="checkbox" defaultChecked={value.dual_approval} />Require two authorized reviewers</label>
       <Field label="Maximum parallel jobs"><input name="max_concurrent_jobs" type="number" min={1} max={8} defaultValue={value.max_concurrent_jobs} required /></Field>
       <Field label="Daily spend limit (USD)"><input name="max_daily_spend" type="number" min={0.01} max={1000} step="0.01" defaultValue={value.max_daily_spend} required /></Field>
+      <Field label="Coding session budget warning (%)"><input name="session_budget_warning_percent" type="number"
+        min={1} max={100} defaultValue={value.session_budget_warning_percent ?? 80} required /></Field>
       <ErrorNotice error={action.error} />
       {action.isSuccess && <div className="notice good" role="status">Workspace settings saved.</div>}
       <div className="actions"><button className="button primary" disabled={action.isPending}><Save size={16} aria-hidden />Save settings</button></div>

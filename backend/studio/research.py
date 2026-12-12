@@ -283,3 +283,63 @@ def nasa_candidates(max_age, min_sources):
             except (Error, ValueError):
                 continue
     return results
+
+
+GENRE_QUERIES = {
+    "mystery": "unsolved historical mystery phenomenon",
+    "science": "surprising bioluminescence or physics discovery",
+    "history": "forgotten historical invention or expedition",
+    "educational": "how everyday natural phenomena work",
+    "comics": "famous detective mystery railway history",
+    "technology": "breakthrough engineering invention",
+    "nature": "extraordinary animal adaptation biology",
+}
+
+
+def genre_topic_candidates(genre: str, region: str, audience: str, budget: int = 4) -> list[dict]:
+    """Discover real, source-backed topics matching a genre when the user omits a topic (Journey B)."""
+    clean_genre = clean(genre, 80) or "educational"
+    seed = GENRE_QUERIES.get(clean_genre.casefold(), clean_genre)
+    wiki_hits = []
+    try:
+        wiki_hits = wikipedia(seed, min(max(budget, 4), 8))
+    except Error:
+        wiki_hits = []
+    candidates = []
+    genre_tokens = words(clean_genre)
+    for hit in wiki_hits[:5]:
+        topic_title = hit["title"]
+        try:
+            ref_dossier = dossier(topic_title, max(2, min(budget, 4)), initial=[hit])
+        except Error:
+            continue
+        score = 50 + len(ref_dossier["sources"]) * 8 + (10 if genre_tokens & words(hit["excerpt"]) else 0)
+        candidates.append(
+            {
+                "topic": topic_title,
+                "sources": ref_dossier["sources"],
+                "published_at": utcnow().isoformat(),
+                "region": region,
+                "signal": f"genre_discovery:{clean_genre.lower()}",
+                "search_count_floor": None,
+                "origin": TRUSTED_ENDPOINTS["wikipedia"],
+                "score": score,
+                "selection_reason": (
+                    f"Selected via source-backed genre discovery for '{clean_genre}' "
+                    f"({len(ref_dossier['sources'])} verified references)."
+                ),
+                "fingerprint": digest(sorted(words(topic_title))),
+                "observed_at": utcnow().isoformat(),
+            }
+        )
+    if not candidates:
+        try:
+            for item in trend_candidates(region, 168, 2)[:5]:
+                item["score"] = 40 + len(item["sources"]) * 6
+                item["selection_reason"] = f"Fallback regional trend candidate for genre '{clean_genre}'."
+                item["fingerprint"] = digest(sorted(words(item["topic"])))
+                item["observed_at"] = utcnow().isoformat()
+                candidates.append(item)
+        except Error:
+            pass
+    return sorted(candidates, key=lambda row: row["score"], reverse=True)

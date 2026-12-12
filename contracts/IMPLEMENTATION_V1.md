@@ -1,9 +1,0 @@
-# Runtime contract 1.0.0
-
-All application endpoints use /api/v1 and return the envelope in OPENAPI_ENDPOINTS.md. Browser sessions use an HttpOnly SameSite=Strict cookie and unsafe methods require X-Studio-Request: 1. The OAuth callback uses a one-use nonce with an encrypted PKCE verifier. Only protected endpoint responses reveal workspace data, and no response returns secret contents.
-
-CreateVideoRequest in CONTRACTS.md is canonical. Target portrait sizes are 720×1280 and 1080×1920, supported frame rates are 24 and 30, delivery codec is h264. Presets resolve before enqueue and are persisted. Explicit unsupported modes produce a typed failure. Production providers receive VideoSpec, research excerpts, director brief and the versioned renderer composition schema. The hybrid worker only interprets the allowlisted declarative composition format. Agent-supplied source is retained as an opaque download when available.
-
-Review POST accepts decision (approve, reject, revision), asset_version_id, artifact_sha256, comments, confirmation, and for approval the exact metadata object with title, caption, privacy, account_ids, audience/disclosure flags and optional publication time. The server computes the metadata digest from canonical JSON and includes the target IDs, publication policy and schedule. Publication POST uses job_id, account_id and the approved scheduled_at. No metadata override is accepted.
-
-Endpoints added to the semantic blueprint: POST /auth/logout, GET /publish-accounts, POST /publish-accounts/youtube/connect, DELETE /publish-accounts/{id}, GET/PATCH /settings, GET /templates. GET /videos/{id}/events defaults to JSON replay after a monotonic numeric cursor; request text/event-stream for SSE. Per-artifact media URLs are workspace-authenticated and carry immutable artifact IDs.

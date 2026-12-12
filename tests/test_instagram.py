@@ -10,11 +10,20 @@ from backend.studio import instagram, youtube
 from backend.studio.config import Config
 from backend.studio.contracts import Error, ReleaseMetadata, digest
 from backend.studio.db import (
-    Account, Artifact, Job, Publication, Review, User, Version, Workspace,
-    create_schema, db, now, uid,
+    Account,
+    Artifact,
+    Job,
+    Publication,
+    Review,
+    User,
+    Version,
+    Workspace,
+    create_schema,
+    db,
+    now,
+    uid,
 )
 from backend.studio.storage import artifact_path, encrypt
-
 
 ACCOUNT = "17841400008460056"
 CONTAINER = "18043221627380751"

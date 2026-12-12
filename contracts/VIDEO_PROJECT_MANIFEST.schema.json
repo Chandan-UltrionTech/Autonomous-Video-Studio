@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autonomous-video-studio.local/schemas/video-project-manifest-2.0.0.json",
+  "title": "AVS cloud-authored video project manifest",
+  "type": "object",
+  "required": ["schema_version", "job_id", "attempt_id", "video_spec_sha256", "director_brief_sha256", "provider_id", "provider_model_id", "remote_session_id", "runtime", "generated_source_files", "assets", "requested_settings", "applied_settings", "render_mode", "status", "source_artifact_sha256"],
+  "properties": {
+    "schema_version": {"const": "2.0.0"},
+    "job_id": {"type": "string", "format": "uuid"},
+    "attempt_id": {"type": "string", "format": "uuid"},
+    "video_spec_sha256": {"$ref": "#/$defs/hash"},
+    "director_brief_sha256": {"$ref": "#/$defs/hash"},
+    "provider_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "provider_model_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "remote_session_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "version", "render_command", "working_directory", "output"],
+      "properties": {
+        "engine": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1},
+        "render_command": {"type": "string", "minLength": 1},
+        "working_directory": {"type": "string", "minLength": 1},
+        "output": {"type": "string", "minLength": 1}
+      }
+    },
+    "generated_source_files": {"type": "array", "minItems": 1, "maxItems": 5000, "items": {"type": "object", "additionalProperties": false, "required": ["path", "sha256", "purpose"], "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/hash"}, "purpose": {"type": "string", "minLength": 1}}}},
+    "assets": {"type": "array", "maxItems": 10000, "items": {"type": "object", "required": ["path", "sha256", "kind", "license", "origin"], "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/hash"}, "kind": {"type": "string"}, "license": {"type": "string"}, "origin": {"type": "string"}}, "additionalProperties": false}},
+    "requested_settings": {"type": "object"},
+    "applied_settings": {"type": "object"},
+    "render_mode": {"enum": ["managed_cloud", "hybrid"]},
+    "status": {"enum": ["project_ready", "rendered", "failed"]},
+    "rendered_mp4_sha256": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+    "source_artifact_sha256": {"$ref": "#/$defs/hash"}
+  },
+  "additionalProperties": false,
+  "$defs": {"hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

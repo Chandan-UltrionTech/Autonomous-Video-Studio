@@ -64,6 +64,7 @@ def _response_error(status: int, content: bytes, ambiguous: bool) -> ProviderErr
         body = None
     error = body.get("error") if isinstance(body, dict) else None
     code = error.get("code") if isinstance(error, dict) else None
+    err_type = error.get("type") if isinstance(error, dict) else None
     if status == 401:
         return ProviderError(
             "The provider rejected its configured credential (HTTP 401).",
@@ -79,10 +80,16 @@ def _response_error(status: int, content: bytes, ambiguous: bool) -> ProviderErr
             "The provider endpoint, model or configured resource was unavailable (HTTP 404).",
             "REMOTE_SESSION_LOST",
         )
-    if status == 402 or (status == 429 and code == "insufficient_quota"):
+    if status == 402 or (
+        status == 429
+        and (
+            err_type == "insufficient_quota"
+            or code in {"insufficient_quota", "credit_balance_exhausted", "usage_limit_exceeded", "billing_hard_limit_reached"}
+        )
+    ):
         return ProviderError(
-            "The provider account has no available quota or billing capacity.",
-            "QUOTA_EXCEEDED",
+            "The provider account has no available billing credits or quota capacity.",
+            "PAYMENT_REQUIRED",
         )
     if status == 429:
         return ProviderError("The provider rate limit was reached (HTTP 429).", "RATE_LIMITED", True)

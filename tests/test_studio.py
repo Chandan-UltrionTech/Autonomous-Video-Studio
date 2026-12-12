@@ -3,11 +3,12 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from studio.api import create_app
 from studio.config import Config
-from studio.db import bootstrap, create_schema
+from studio.db import Job, JobEvent, StageArtifact, bootstrap, create_schema, db
+from studio.storage import store_file
 
 
-def test_authenticated_job_creation_replays_and_is_tenant_scoped(tmp_path):
-    config = Config(database_url=f"sqlite:///{tmp_path / 'test.db'}", data_dir=tmp_path)
+def test_authenticated_job_creation_replays_and_is_tenant_scoped(tmp_path, monkeypatch):
+    config = Config(database_url=f"sqlite:///{tmp_path / 'test.db'}", data_dir=tmp_path, permit_http=True)
     create_schema(config)
     bootstrap(config, "Studio A", "producer@example.com", "A very long test password")
     bootstrap(config, "Studio B", "another@example.com", "A different test password")
@@ -39,3 +40,60 @@ def test_authenticated_job_creation_replays_and_is_tenant_scoped(tmp_path):
         assert b.get(f"/api/v1/videos/{job_id}").status_code == 404
         assert a.get(f"/api/v1/videos/{job_id}/events").json()["data"][0]["status"] == "queued"
         assert b.get("/api/v1/videos").json()["data"] == []
+        monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_ID", "isolated-test")
+        monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_SECRET", "isolated-test")
+        monkeypatch.delenv("GOOGLE_OAUTH_REDIRECT_URI", raising=False)
+        callback = a.get("/api/v1/publish-accounts/youtube/callback", follow_redirects=False)
+        assert callback.status_code == 303
+        assert "oauth_error=YOUTUBE_OAUTH_STATE" in callback.headers["location"]
+
+        updated = a.put("/api/v1/model-preferences", headers=headers, json={
+            "stage2": {"provider": "openai_agents", "model": "gpt-6-sol", "reasoning_effort": "low"},
+        })
+        assert updated.status_code == 200, updated.text
+        assert b.get("/api/v1/model-preferences").json()["data"]["stage2"] is None
+        default_job = a.post("/api/v1/videos", headers=headers | {"Idempotency-Key": str(uuid4())}, json=job)
+        assert default_job.status_code == 202, default_job.text
+        saved = a.get("/api/v1/videos/" + default_job.json()["data"]["job_id"]).json()["data"]
+        assert saved["config"]["stage2"]["provider"] == "auto"
+        assert saved["applied"]["model_selection"]["stage2"] == {
+            "provider": "openai_agents", "model": "gpt-6-sol", "reasoning_effort": "low",
+            "connection_id": None, "execution_mode": "hybrid",
+        }
+        override = job | {"stage2": {"provider": "openai_agents", "model": "gpt-6-astra"}}
+        overridden = a.post("/api/v1/videos", headers=headers | {"Idempotency-Key": str(uuid4())}, json=override)
+        assert overridden.status_code == 202, overridden.text
+        saved = a.get("/api/v1/videos/" + overridden.json()["data"]["job_id"]).json()["data"]
+        selection = saved["applied"]["model_selection"]["stage2"]
+        assert selection["model"] == "gpt-6-astra"
+        assert selection.get("reasoning_effort") is None
+        preflight = a.post("/api/v1/videos/preflight", headers=headers, json=job)
+        assert preflight.status_code == 503
+        assert preflight.json()["error"]["code"] == "AUTH_REQUIRED"
+        assert len(a.get("/api/v1/videos").json()["data"]) == 3
+        preset = a.post("/api/v1/production-presets", headers=headers, json={"name": "Science explainer", "video": job})
+        assert preset.status_code == 201, preset.text
+        saved_preset = preset.json()["data"]
+        assert saved_preset["video"]["topic"] is None
+        assert saved_preset["video"]["stage1"]["provider"] == "openai"
+        assert b.get("/api/v1/production-presets").json()["data"] == []
+        with db(config, write=True) as session:
+            row = session.get(Job, job_id)
+            artifact_id = str(uuid4())
+            wav = tmp_path / "fixture.wav"
+            wav.write_bytes(b"RIFF")
+            checksum, size = store_file(config, f"{row.workspace_id}/{artifact_id}", wav)
+            session.add(StageArtifact(
+                id=artifact_id, job_id=row.id, attempt_ref=str(uuid4()), scene_id="scene-1",
+                sha256=checksum, size=size,
+            ))
+            notice = JobEvent(
+                job_id=row.id, status="generating", message="Narration is available to play.",
+                details={"notification_kind": "narration_ready", "artifact_id": artifact_id},
+            )
+            session.add(notice)
+            session.flush()
+        assert a.get(f"/api/v1/stage-artifacts/{artifact_id}").content == b"RIFF"
+        assert b.get(f"/api/v1/stage-artifacts/{artifact_id}").status_code == 404
+        assert b.put(f"/api/v1/notifications/{notice.id}/read", headers=headers).status_code == 404
+        assert b.get("/api/v1/notifications").json()["data"] == []
