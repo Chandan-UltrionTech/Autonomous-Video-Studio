@@ -5,6 +5,7 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/studio-venv \
 WORKDIR /build
 RUN pip install --no-cache-dir 'uv==0.6.17'
 COPY pyproject.toml uv.lock ./
+COPY contracts/ ./contracts/
 COPY backend/ ./backend/
 RUN uv sync --frozen --no-dev --no-editable --no-python-downloads
 
@@ -14,7 +15,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 studio \
     && useradd --uid 10001 --gid studio --no-create-home --home-dir /nonexistent studio \
-    && install -d -m 0750 -o studio -g studio /var/lib/studio
+    && install -d -m 0750 -o studio -g studio /var/lib/studio \
+    && install -d -m 0700 -o studio -g studio /run/avs-render
 COPY --from=dependencies /opt/studio-venv /opt/studio-venv
 WORKDIR /app
 COPY alembic.ini ./

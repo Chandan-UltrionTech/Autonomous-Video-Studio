@@ -60,3 +60,241 @@ Workspace defaults are snapshotted into `applied.model_selection` at enqueue for
 Stage 1 also advertises per-model effort choices. OpenAI Responses receives `reasoning.effort`, Claude Messages receives `output_config.effort`, and Gemini uses `thinkingLevel` for supported Gemini 3 models or a token budget for Gemini 2.5 Flash. For Gemini 2.5 Flash, Studio maps none/low/medium/high to 0/1024/4096/8192 thinking tokens. Unknown model capabilities leave the provider default available.
 
 Stage 2 failures distinguish `REMOTE_SESSION_BUDGET_EXCEEDED`, `PROVIDER_SPEND_LIMIT_EXCEEDED`, `PROVIDER_USAGE_LIMIT_EXCEEDED`, and `PAYMENT_REQUIRED`. The job retains its remote session reference and available provider-reported usage under `applied.managed_terminal_usage`. No budget is raised automatically.
+## Creative projects
+
+The additive v1 project contract supports authenticated `GET /api/v1/projects`, `GET /api/v1/projects/{id}`, and producer-authorized `POST /api/v1/projects`. Create requests use `schema_version: "1.0.0"` and an `Idempotency-Key`. A project stores its name, brief, audience, language, style, supported output formats, and optional USD budget in cents.
+
+`POST /api/v1/videos` accepts an optional `project_id`. Explicit video settings take precedence over project defaults. Omitting the project creates a dedicated one in the same transaction as the job. `GET /api/v1/videos?project_id={id}` lists the project's jobs. Other workspace IDs return the same missing-resource error as an unknown ID.
+
+The optional project limit caps cumulative admitted job reservations. Provider usage and actual charges are tracked by the existing job usage records. Legacy jobs are assigned one project each. Their IDs, version IDs, approval bindings, and publication records retain their original meaning.
+
+### Project reference images
+
+`GET /api/v1/projects/{id}/media` returns references and upload availability. Producers can `POST` raw PNG, JPEG or WebP bytes (up to 8 MiB) to the same URL with `role` and `rights` query fields and a percent-encoded UTF-8 label in `X-Studio-Reference-Label`. Rights are `inspiration_only` or `authorized_reuse`. Direct reuse requires the latter. Upload requires the configured isolated media inspector and accepts still images up to 12 megapixels. It stores an oriented PNG with metadata removed and retains the original SHA-256 in provenance. The asset checksum describes the served bytes.
+
+Repeating the same source and role returns the existing reference when the original authorization matches. New media uses an opaque ID and authorization-bound preview URL at `GET /api/v1/projects/{id}/media/{asset_id}`. Preview supports ranges and requires signed-in workspace membership.
+
+Producers can `POST /api/v1/projects/{id}/media/catalog/search` with `catalog_id`, `query`, and optional `limit`. The supported catalogs are `wikimedia_commons` and `openverse`. To import a result, `POST /api/v1/projects/{id}/media/catalog/acquire` with its catalog ID, external ID, source URL, download URL, license, attribution, and a project label. An optional `expected_sha256` pins the original download. AVS re-fetches the exact catalog record before downloading and returns HTTP 409 when the submitted license, URLs, or attribution differ. The acquired reference retains both original and normalized hashes and the verified catalog provenance.
+
+Catalog references acquired before upstream verification must be reimported and selected again for new coding runs. Existing reference IDs and completed video versions remain available as historical records.
+
+With a project selected, a video request may include up to eight unique `reference_asset_ids` from that project. Queue admission snapshots measured dimensions and colors. The creative agent receives those observations for visual inspiration with its existing scene and director brief request. Image bytes and asset labels stay out of that request. Direct image reuse is reserved for a separate production workflow.
+
+### Creative plan review
+
+Set `generation.review_creative_plan` to pause after a validated scene plan and director brief. The job exposes `creative_plan` and its current ID and SHA-256. Producers send `POST /api/v1/videos/{id}/creative-plan/review` with `plan_id`, `plan_sha256`, and an `approve` or `regenerate` decision. A regeneration can include feedback and consumes the existing job budget. Stale decisions return a conflict. Plan approval schedules creation of source code. Publication still requires approval of an exact final video and release binding.
+### Voice auditions
+
+The template catalog's `voice_previews` lists local system voices eligible for English audition. Authenticated `GET /api/v1/voices/{voice_id}/preview?language=en` returns a short cached WAV using the configured local speech engine and a fixed sample. It accepts the existing system voice IDs and English language variants. Cloud speech voices are selectable where configured and do not trigger paid audition calls.
+
+## Multi-provider speech & audio production (2026-12-12)
+
+| Verb | Endpoint | Permission | Meaning |
+|---|---|---|---|
+| GET | `/speech/providers` | viewer | speech providers, capability declarations, and layered verification status |
+| GET | `/speech/providers/{id}/models` | viewer | accessible or documented speech models for a provider |
+| GET | `/speech/voices` | viewer | search/filter discovered voices across connected providers and local engine |
+| POST | `/speech/validate` | viewer | validate `(provider_id, model_id, voice_id, voice_config)` compatibility |
+| POST | `/speech/audition` | viewer | generate/fetch voice audition (`confirm_paid_preview: true` required for paid dynamic samples) |
+| GET | `/speech/pricing` | viewer | verified speech pricing catalog and source links |
+| POST | `/speech/estimate` | viewer | pre-job narration cost preview |
+| GET/PUT | `/speech/defaults` | viewer/admin | workspace default narrator `voice_config` and `speaker_cast` |
+| GET/PUT | `/speech/favorites` | viewer/producer | workspace saved favorite voices |
+| GET | `/speech/custom-voices` | viewer | workspace custom voices (voice design & consent-verified clones) |
+| POST | `/speech/custom-voices/design` | producer | create a synthetic voice via provider voice design |
+| POST | `/speech/custom-voices/clone` | admin | create a consent-verified voice clone (requires `allow_voice_cloning: true`) |
+| POST | `/speech/custom-voices/{id}/revoke` | admin | revoke consent and block future synthesis with the custom voice |
+| DELETE | `/speech/custom-voices/{id}` | admin | mark custom voice deleted and attempt remote provider deletion |
+| PATCH | `/projects/{id}` | producer | update project settings including default narrator `voice_config` and `speaker_cast` |
+| POST | `/videos/{id}/narration/regenerate` | producer | targeted scene/speaker/full narration regeneration with immutable `StageArtifact` versioning and render-only downstream update |
+
+For a LangGraph version with separate audio stems, narration regeneration preserves the current video stream and schedules an audio mix and caption update. The next version identifies its base version and requires human review. Versions whose source supplies an inseparable final mix return `UNSUPPORTED_CAPABILITY`.
+
+### Usage ledger
+
+`GET /api/v1/usage` retains its administrator scope and paginated `records` response. Filter by `project_id`, `job_id`, `stage`, `provider`, `model`, `attempt_ref`, `job_status`, `basis`, UTC calendar dates `from_date` and `before_date` (exclusive), and `q`. `offset`, `limit`, and `sort` control the page. `group_by` supports stage, provider, model, day, outcome and current job status.
+
+`summary` covers every filtered row independent of pagination. Provider reports, observed usage-derived amounts, estimates, and unavailable charges are shown separately. Missing amounts stay null and count toward unavailable records. `reservation` covers the full selected project or workspace, independent of the usage date and provider filters. `format=csv` downloads all filtered rows with no raw provider metadata. Legacy records without attempt lineage remain unassigned.
+### Time-based references
+
+Producers can request a temporary speech draft with `POST /api/v1/projects/{id}/media/{asset_id}/speech-draft` for normalized WAV references. The API host needs FFmpeg, the Whisper CLI and a cached checkpoint at `STUDIO_WHISPER_MODEL` (default `~/.cache/whisper/medium.en.pt`, English). A missing runtime returns 503. The draft includes the asset digest, model name, transcript, estimated words per minute and gaps between recognized segments. Saving reviewed guidance is a separate action.
+
+The same upload endpoint accepts `kind=video` for H.264 MP4 and `kind=audio` for WAV or MP3. Uploads are capped at 8 MiB and 30 seconds for time-based media. The approved Linux sandbox image needs FFmpeg and FFprobe in addition to the existing image codecs. AVS publishes normalized MP4 or WAV previews through the project media endpoint. The recorded observations distinguish measured properties from approximate visual-change detections. Audio references are inspiration or authorized source assets. They do not grant voice-cloning consent.
+### Reference interpretation and scene targeting
+
+`GET /api/v1/projects/{id}/media/{asset_id}/interpretations` lists the saved revisions of a reference interpretation. A producer can append one with `POST`, supplying the `expected_revision`, a note and an accepted or rejected decision. Queued jobs preserve their selected interpretation version.
+
+During creative-plan review, `regenerate` accepts optional `reference_assignments` containing existing `scene_id` and `asset_ids` from the job's selected references. Regeneration preserves scene IDs and cuts when assignments are present. The provider receives the assigned observed data and accepted notes for those scenes. Approval applies to the resulting draft ID and checksum.
+
+## Self-managed coding, direct video generation, hybrid timelines & AI editor (2026-12-12)
+
+| Verb | Endpoint | Permission | Meaning |
+|---|---|---|---|
+| POST | `/projects/{id}/media/{asset_id}/interpretations/auto` | producer | generate conservative semantic analysis draft separated from measured facts |
+| GET | `/video-generation/providers` | viewer | direct video generation providers (`gemini_omni`, `veo`, `runway`) and model capabilities |
+| GET | `/video-generation/operations` | viewer | list durable direct video generation operations |
+| POST | `/video-generation/operations` | producer | prepare/submit a capability-validated direct video generation operation |
+| POST | `/video-generation/operations/{id}/authorize` | producer | authorize estimated budget and submit operation |
+| POST | `/video-generation/operations/{id}/poll` | viewer | poll external operation, ingest output to durable storage, validate MP4, reconcile usage |
+| POST | `/video-generation/operations/{id}/cancel` | producer | cancel an in-flight video generation operation |
+| GET | `/video-generation/operations/{id}/media` | viewer | stream validated MP4 generated by the operation |
+| GET | `/projects/{id}/timelines` | viewer | list immutable canonical hybrid timeline revisions (`1.0.0`) |
+| GET | `/timelines/{id}` | viewer | inspect timeline revision JSON, dependencies, and render status |
+| POST | `/timelines` | producer | create a timeline revision from a document or source `job_id` |
+| POST | `/timelines/{id}/render` | producer | deterministically compile timeline (Playwright + FFmpeg) into validated MP4 & VTT |
+| POST | `/timelines/{id}/restore` | producer | create and render a new immutable version restoring an earlier timeline revision |
+| GET | `/timelines/{id}/video` | viewer | stream or download compiled timeline MP4 |
+| GET | `/timelines/{id}/captions` | viewer | serve compiled WebVTT captions |
+| GET | `/projects/{id}/edits` | viewer | list AI agent edit sessions and execution logs |
+| POST | `/timelines/{id}/edit/plan` | producer | translate natural-language edit instruction into a validated, costed edit plan |
+| POST | `/edit-sessions/{id}/execute` | producer | execute edit plan with optimistic concurrency and render a new immutable timeline version |
+## V3 additive creator contracts
+
+Video creation and preflight accept optional `reference_vision` and `skill_ids` in the v1 request. Omitted values retain the prior request fingerprint. Preflight describes each selected reference's eligible representation. Completed creative and coding dispatches expose `applied.reference_delivery` (version 1.0.0) with media hashes, roles, rights, scene assignments and representation. Normalized image bytes never appear in job responses or dispatch manifests.
+
+- `GET /skills` lists the AVS-installed, instruction-only registry for producers. `applied.skills_manifest` (version 1.0.0) snapshots selected packages at admission and records when guidance was supplied. It records delivery evidence, with no assertion of model adherence.
+- Edit-session responses expose `planner_mode` (`basic`, `model`, or `unknown` for older records) and optional `planner_model`. The edit-plan schema remains at 1.0.0. Provider errors for explicitly requested model plans are reported to the operator. Basic planning uses `use_llm: false`.
+- Timeline responses expose `thumbnail_url` when a rendered JPEG exists. The authorized `GET /timelines/{id}/thumbnail` route uses the same workspace scope as video and captions.
+
+### LangGraph creative plan resumption
+
+`POST /api/v1/videos/{id}/production-run/resume` accepts the same `CreativePlanReview` body as `/creative-plan/review`, including the current `plan_id` and `plan_sha256`. It persists a decision and returns `{job, production_run}`. The queue worker claims the job and resumes the checkpoint.
+
+`POST /api/v1/videos/{id}/scenes/{scene_id}/regenerate` accepts a `reason` and an optional `expected_base_version_id`. A mismatched base returns `VERSION_STALE`. Only a current version produced by the completed scene run is eligible. A submitted revision revokes existing approvals and creates a new version after rendering and QA.
+
+`POST /api/v1/timelines/{id}/edit/graph` accepts `preview_only` to return the validated `edit`, `execution_route` and `invalidated_nodes` with `revision: null`. Apply the saved plan with `/edit-sessions/{id}/execute`, the expected base revision ID and explicit confirmation for paid execution. Direct graph execution also requires explicit confirmation when the edit has a cost.
+
+When generative edit execution is still in progress, the execute endpoint returns HTTP 202 with `edit.status: "executing"` and `revision: null`. The production worker resumes the saved edit and polls its existing video operation. The editor's project edit list reflects progress. Final application checks the base again and returns the same immutable version on replay.
+
+Direct video-generation operations are scoped to the `video_generation` domain. Other operation IDs are absent from its list and return `NOT_FOUND` on its item routes. Job details expose `coding_continuation` when a paused managed session is eligible. For scene coding, send the selected `operation_id` with `additional_cents` to `POST /videos/{id}/continue`. The lease-owning worker checks the saved remote scene before applying the operator's budget authorization.
+
+LangGraph reference artifacts at schema version 1.1.0 may use the `sampled_video_frames` analysis basis for MP4 references on supported creative vision models. Selection requires `execution.reference_video_frames: true`. Existing still-image consent does not imply video-frame consent. Delivery records list the timestamps and identify a contact sheet of sampled frames. The coding path continues to receive text and assignment context.
+
+## Multi-Platform Delivery, Cost Intelligence, User Skills & Concurrency (2026-12-13)
+
+| Verb | Endpoint | Permission | Meaning |
+|---|---|---|---|
+| GET | `/platform-profiles` | viewer | versioned server-owned official platform profiles (IG Reels, YT Shorts up to 3m, YT Standard 16:9, TikTok/LinkedIn export-only) |
+| POST | `/production-quotes` | producer | create immutable pre-generation `ProductionQuote` (low/expected/conservative + shared vs incremental + unknown tariff disclosure) |
+| POST | `/production-quotes/{id}/authorize` | producer | atomically reserve workspace & project budget against a valid quote under narrow row lock |
+
+Production quotes issued with `plan_schema_version: avs.production-plan/1` bind
+the effective production inputs and the integer micro-USD ceiling. The optional
+`ceiling_usd` must agree with `generation.max_cost`. Submit both `quote_id` and
+`quote_hash` with the same production inputs. The authenticated quote owner may
+authorize inline during job creation or place a hold first using the authorize
+endpoint. Each authorization funds one job. An identical video idempotency key
+returns that job. A new key cannot reuse a consumed quote. Expired, changed, and
+historical unversioned quotes require recalculation. Direct video requests and
+scheduled rules continue to reserve their submitted spending ceiling atomically.
+Review requests that trigger paid revision work require production permission.
+Quoted jobs require an explicit `additional_budget_usd` on a review revision.
+
+Personal skill packages use owner-scoped slugs. Team packages use workspace
+slugs and require an administrator for writes. The audited administrator
+`GET /skills/security-review` exposes the pending and flagged versions for
+security review, including personal submissions. It confers review access only.
+`POST /skills/{package_id}/versions/{version_id}/security-review` requires the
+exact package SHA-256, a reason, and an `approved`, `rejected`, or `revoked`
+decision. Flagged versions must be corrected in a new version before approval.
+Only approved, active, instruction-only versions can enter production.
+
+`GET /jobs/{id}/deliveries` and its video alias only read the current plan,
+variants, and materialization status. `POST /jobs/{id}/deliveries/recover`
+queues preparation of missing outputs for the active immutable source version.
+The production worker claims the operation and finalizes it after rendering
+outside the database write transaction.
+
+Publication retry checks and resumes an existing provider receipt or verifies
+a known remote post. An ambiguous operation without a usable receipt requires
+channel reconciliation. Metadata and target changes are blocked while a
+release can still affect the remote account.
+| GET | `/jobs/{id}/deliveries`, `/videos/{id}/deliveries` | viewer | inspect `OutputPlan`, `DeliverySet` manifests, and per-target `DeliveryVariant` items |
+| GET | `/deliveries/{id}/media`, `/cover`, `/captions` | viewer | stream or download validated variant MP4 (`video/mp4`), JPEG cover, or WebVTT captions |
+| PATCH | `/deliveries/{id}/metadata` | producer | edit target title/caption/privacy and automatically revoke only stale target approvals |
+| POST | `/deliveries/{id}/approve` | reviewer | bind exact `media_sha256`, `metadata_sha256`, `account_id`, and `scheduled_at` to a single target |
+| POST | `/delivery-sets/{id}/approve` | reviewer | batch-approve all QA-passed eligible targets in a `DeliverySet` |
+| POST | `/deliveries/{id}/publish` | publisher | queue idempotent per-account `Publication` + `OutboxMessage` |
+| POST | `/deliveries/{id}/retry-publish` | publisher | safely retry a failed target without duplicating already-published destinations |
+| GET | `/usage/forecast` | viewer | historical spend, timezone-aware period KPIs, active holds, cost/video, reuse savings, and projections |
+| POST | `/usage/scenarios` | viewer | interactive monthly/daily cost scenario simulation across targets, duration, models, reasoning, and retries |
+| GET | `/skills/library` | producer | unified view of built-in skills, personal `My Skills`, shared `Team Library`, and project assignments |
+| POST | `/skills` | producer | author or version an instruction-only Markdown skill |
+| POST | `/skills/import` | producer | import raw `.zip` or `SKILL.md` (strict ZIP-slip/symlink/bomb/injection scanner; `instruction_only` default) |
+| GET | `/skills/{id}/download` | producer | export byte-identical stored archive/markdown matching `package_sha256` |
+| POST | `/skills/{id}/test` | producer | $0 dry-run role/provider compatibility and rendered prompt preview |
+| POST | `/skills/{id}/rollback`, PATCH `/skills/{id}` | producer | roll back active version or enable/disable/archive while keeping pinned job hashes intact |
+| PUT | `/projects/{id}/skill-assignments` | producer | bind workspace/personal skills to specialist roles on a project |
+| GET | `/operations/capacity` | viewer | live workspace/global active job concurrency, queue positions, render slots, provider sessions, and budget exposure |
+
+## Creative Control Room UX Redesign Contracts (2026-12-15)
+
+| Verb | Endpoint | Permission | Meaning |
+|---|---|---|---|
+| GET | `/home/summary` | viewer | workspace counts (`creating`, `needs_review`, `needs_attention`, `ready`, `published`), active work, urgency-sorted `needs_action`, recent videos/projects, selected-workflow readiness summary, Autopilot status, and admin-only today spend |
+| GET | `/providers/readiness` | viewer | selected research AI, video coding engine, optional voice, and optional publishing channel readiness without failing creation on unconfigured optional channels |
+| PATCH | `/projects/{id}/name` | producer | non-destructive project rename preserving brief, style defaults, references, and budget cap (`name_manual: true`) |
+| PATCH | `/videos/{id}/title` | producer | independent video `display_title` rename (`display_title_manual: true`) preserving original creative `topic`, spec, versions, and SHA-256 approval locks |
+| GET | `/videos/{id}/progress` | viewer | durable `JobProgressView` separating `worker.healthy` heartbeat, `stream` connectivity, `last_meaningful_event`, honest `units`, server `elapsed_seconds`, empirical `estimate` (null until `>=5` comparable completed workspace runs), and `action_required` |
+| POST | `/drafts`, GET `/drafts/{id}` | producer | workspace- and user-scoped temporary draft container (with TTL expiration) for attaching Create-flow references without manual pre-project setup |
+| POST/DELETE | `/drafts/{id}/media[/{asset_id}]` | producer | upload/delete inspected image, video, or audio draft references before atomic promotion/binding at `POST /videos` enqueue |
+| GET/POST | `/settings/members` | admin | list workspace members safely (no secrets/hashes) or invite/create workspace accounts with RBAC roles |
+
+Extended list projections on `GET /videos`, `/library`, `/reviews/queue`, and `GET /projects` accept `q` across `display_title`, `topic`, and authorized `Project.name`, `status_group`, `review_type` (`plan` / `final`), `sort`, `limit`, and `offset`, returning batch-loaded `thumbnail_url` / counts and envelope `meta` pagination (`{total, limit, offset, has_more}`) without per-card detail N+1 queries.
+# Standalone idea discovery (schema 1.0)
+
+`POST /api/v1/autopilot/discover` requires producer access and an `Idempotency-Key`.
+The JSON request supports `rule_id` for a saved rule, or `region`, `audience`,
+`categories`, `exclusions`, `max_age_hours`, and `min_sources` for a standalone search.
+A rule request uses the saved configuration snapshot. The response is HTTP 202.
+`GET /api/v1/autopilot/discover/{id}` returns the same operation shape to its requester.
+The response contains `schema_version`, `id`, `status`, `candidates`, `generated_at`,
+and `error`. Status is queued, running, completed, failed, or cancelled.
+`POST /api/v1/autopilot/discover/{id}/cancel` cancels an active operation for
+its requester. An in-flight public read can finish, but its result is discarded.
+An empty completed
+list means no source-backed candidates met the constraints. The worker uses the
+existing public sources and ranking pipeline. This operation creates no video or paid model request.
+Each candidate has a content-derived `candidate_id`. A manual `POST /videos`
+or production quote may carry `discovery_selection: {operation_id, candidate_id}`.
+The requester and topic must match the recorded discovery result. AVS snapshots
+its source records into the video job and verifies them during normal research.
+
+### Skill folder transport (schema 1.0)
+
+`POST /api/v1/skills/import` also accepts a JSON `folder_files` array of
+`{path, content_base64}` entries, with paths relative to the selected skill
+folder. Supply exactly one representation per request. Folder imports are
+limited to 250 files and a 2 MB ZIP-equivalent payload. The normalized package
+uses the same immutable hash and administrator review as uploaded archives.
+
+### Standalone paid prompt evaluation
+
+`POST /api/v1/intelligence/operations` accepts `schema_version: "1.0"`, `operation_type: "prompt_evaluation"`, `prompt`, `expected_behavior`, optional `project_id`, `ceiling_micro_usd`, and `authorize_spend: true`. The producer must supply an `Idempotency-Key`. The server reserves the explicit ceiling against tenant and project limits before queuing. The initial adapter uses a pinned OpenAI model with a fixed output limit.
+
+`GET /api/v1/intelligence/operations/{id}` returns the actor-scoped result, reservation, estimate, observed cost basis and billable event. `POST /api/v1/intelligence/operations/{id}/cancel` releases undispatched holds. A dispatched request can still incur cost after cancellation. An ambiguous or unmetered result remains reserved until an administrator reconciles the billable event through the invoice endpoint.
+
+The same paid contract accepts `operation_type: "skill_evaluation"` with
+`skill_package_id` and `skill_version_id` instead of `prompt`. Evaluation
+uses the exact saved instructions and grants no execution or approval.
+`operation_type: "reference_analysis"` requires `project_id`, `reference_asset_id`
+and `authorize_reference_pixels: true`. The uploader or a workspace administrator
+can authorize supported image or sampled video delivery. The result distinguishes
+pixel observations from measured audio characteristics and inference. Explicit
+`POST /intelligence/operations/{id}/apply-reference` attaches a completed result
+as accepted interpretation for future jobs. Application is idempotent.
+`operation_type: "idea_development"` consumes `idea_selection` from a completed
+source-backed discovery operation, with `idea_genre`, `idea_language`, and
+`idea_audience`. The authorized synthesis returns a locally verified citation
+list, hook and director brief. It does not create a video job.
+
+### Public repository skill import
+
+`POST /api/v1/skills/import-source` queues `{source, scope}` with an
+`Idempotency-Key`. Supported sources are public GitHub repository URLs,
+URLs to a skill folder at a full commit SHA, and
+`npx skills add <owner>/<repository> --skill <slug>` commands. The worker
+never executes the command. It pins an upstream commit, reads a bounded
+archive, and submits a single selected package to the normal skill review.
+`GET /api/v1/skills/import-source/{id}` returns the requester-scoped outcome
+with commit provenance. Repositories with multiple skills require a selection.

@@ -14,17 +14,20 @@ import wave
 from array import array
 from pathlib import Path
 
-from ..contracts import Error
+from ..contracts import Error, digest
 from ..manifest import extract_entries, inspect_archive, validate_project_bundle
 from . import ENCODER_PRESETS, FILE_NAMES, _settings, _write_json
 from .audio import SAMPLE_RATE, child_env, run_local
 from .composition import caption_cues, validate_timeline, vtt_time
 from .project_python import python_sandbox_ready, run_project_python
 from .qa import validate_video
+from .render_socket import execute, socket_path, socket_status
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RUNNER_SCRIPT = Path(__file__).resolve().with_name("web_render_runner.mjs")
-PLAYWRIGHT_ENTRY = REPO_ROOT / "web" / "node_modules" / "playwright" / "index.mjs"
+PLAYWRIGHT_ENTRY = Path(os.environ["STUDIO_PLAYWRIGHT_ENTRY"]).resolve() if os.getenv("STUDIO_PLAYWRIGHT_ENTRY") else (
+    REPO_ROOT / "web" / "node_modules" / "playwright" / "index.mjs"
+)
 
 
 def _hash(path: Path) -> str:
@@ -35,14 +38,29 @@ def _hash(path: Path) -> str:
 def dynamic_renderer_status() -> dict:
     ffmpeg = shutil.which("ffmpeg")
     ffprobe = shutil.which("ffprobe")
+    if socket_path():
+        status = socket_status()
+        web = bool(ffmpeg and ffprobe and status.get("web_canvas") is True)
+        python = bool(ffmpeg and ffprobe and status.get("python_frame") is True)
+        return {
+            "ready": web and python,
+            "web_canvas_ready": web,
+            "python_frame_ready": python,
+            "node": None,
+            "playwright": web,
+            "execution_boundary": "render_socket_v1",
+        }
     node = shutil.which("node")
-    playwright_ready = PLAYWRIGHT_ENTRY.is_file()
+    playwright_ready = PLAYWRIGHT_ENTRY.is_file() and RUNNER_SCRIPT.is_file()
+    python_ready = bool(ffmpeg and ffprobe and python_sandbox_ready())
+    browser_ready = bool(ffmpeg and ffprobe and node and playwright_ready)
     return {
-        "ready": bool(ffmpeg and ffprobe),
-        "web_canvas_ready": bool(ffmpeg and ffprobe and node and playwright_ready),
-        "python_frame_ready": bool(ffmpeg and ffprobe and python_sandbox_ready()),
+        "ready": browser_ready or python_ready,
+        "web_canvas_ready": browser_ready,
+        "python_frame_ready": python_ready,
         "node": node,
         "playwright": playwright_ready,
+        "execution_boundary": "development",
     }
 
 
@@ -52,6 +70,8 @@ def _mix_audio_timeline(
     project_dir: Path,
     work_dir: Path,
     settings: dict,
+    *,
+    run_audio_script: bool = True,
 ) -> tuple[Path | None, list[float | None], dict, list[str]]:
     """Build final 48kHz audio track from brokered narration stems + agent-authored music/SFX."""
     duration = float(spec["duration_target_seconds"])
@@ -69,7 +89,7 @@ def _mix_audio_timeline(
     if not audio_script.is_file():
         audio_script = project_dir / "audio_gen.py"
     has_authored_stems = direct_mix.is_file() or (music_wav.is_file() and sfx_wav.is_file())
-    if audio_script.is_file() and not has_authored_stems:
+    if run_audio_script and audio_script.is_file() and not has_authored_stems:
         (project_dir / "audio").mkdir(parents=True, exist_ok=True)
         run_project_python(
             project_dir, audio_script,
@@ -87,6 +107,10 @@ def _mix_audio_timeline(
                 "-v",
                 "error",
                 "-y",
+                "-protocol_whitelist",
+                "file",
+                "-f",
+                "wav",
                 "-i",
                 str(direct_mix),
                 "-af",
@@ -127,6 +151,10 @@ def _mix_audio_timeline(
                 "-v",
                 "error",
                 "-y",
+                "-protocol_whitelist",
+                "file",
+                "-f",
+                "wav",
                 "-i",
                 str(path),
                 "-ar",
@@ -151,7 +179,9 @@ def _mix_audio_timeline(
     scene_timings: dict[str, float] = {}
 
     for asset in narration_assets:
-        stem_path = project_dir / asset["path"]
+        stem_path = (project_dir / asset["path"]).resolve()
+        if not stem_path.is_relative_to(project_dir.resolve()):
+            raise Error("ARTIFACT_INVALID", "The narration inventory contains an invalid stem path.", 422)
         if not stem_path.is_file():
             continue
         samples = read_pcm_mono(stem_path)
@@ -232,8 +262,6 @@ def _render_web_canvas(
     work_dir: Path,
     on_progress=None,
 ) -> Path:
-    if not PLAYWRIGHT_ENTRY.is_file() or not shutil.which("node"):
-        raise Error("RUNTIME_NOT_READY", "Playwright and Node are required for web_canvas rendering.", 503)
     entry = "index.html"
     if not (project_dir / entry).is_file():
         raise Error("SOURCE_UNVERIFIED", "web_canvas project is missing index.html at project root.", 422)
@@ -241,6 +269,26 @@ def _render_web_canvas(
     out_video = work_dir / FILE_NAMES["video"]
     out_thumb = work_dir / FILE_NAMES["thumbnail"]
     out_log = work_dir / "render-log.txt"
+    timeout_sec = max(120, min(1800, round(duration * 12)))
+    if socket_path():
+        execute(
+            project_dir, {path.name: path for path in (out_video, out_thumb)},
+            profile="web_canvas", timeout=timeout_sec, audio=audio_path,
+            settings={
+                "width": settings["width"], "height": settings["height"], "fps": settings["fps"],
+                "duration": duration, "crf": settings["crf"], "concurrency": settings["concurrency"],
+                "preset": ENCODER_PRESETS[settings["preset"]],
+            },
+        )
+        if not out_video.is_file() or not out_thumb.is_file():
+            raise Error("RENDER_FAILED", "The isolated browser did not return the requested media.", 422)
+        out_log.write_text("The isolated Chromium runtime returned the requested media.\n", encoding="utf-8")
+        if on_progress:
+            total = max(1, round(duration * settings["fps"]))
+            on_progress(total, total)
+        return out_video
+    if not PLAYWRIGHT_ENTRY.is_file() or not RUNNER_SCRIPT.is_file() or not shutil.which("node"):
+        raise Error("RUNTIME_NOT_READY", "Playwright and Node are required for web_canvas rendering.", 503)
     cmd = [
         shutil.which("node"),
         str(RUNNER_SCRIPT),
@@ -279,7 +327,6 @@ def _render_web_canvas(
         if os.getenv(env_key):
             runner_env[env_key] = os.environ[env_key]
 
-    timeout_sec = max(120, min(1800, round(duration * 12)))
     with subprocess.Popen(
         cmd,
         cwd=str(project_dir),
@@ -349,6 +396,14 @@ def _render_python_frame(
     )
     if not raw_video.is_file():
         raise Error("SOURCE_UNVERIFIED", "Generated Python did not return a video file.", 422)
+    probe = run_local(
+        ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mov",
+         "-select_streams", "v:0", "-show_entries", "stream=width,height",
+         "-of", "csv=p=0", str(raw_video)],
+        timeout=25,
+    )
+    if probe.returncode or probe.stdout.strip() != f"{settings['width']},{settings['height']}".encode():
+        raise Error("RENDER_FAILED", "Generated Python must render at the requested dimensions.", 422)
     out_log.write_text("The isolated Python runtime returned the requested video file.\n", encoding="utf-8")
 
     ff_args = [
@@ -358,14 +413,16 @@ def _render_python_frame(
         "-v",
         "error",
         "-y",
+        "-protocol_whitelist",
+        "file",
+        "-f",
+        "mov",
         "-i",
         str(raw_video),
     ]
     if audio_path and audio_path.is_file():
         ff_args += ["-i", str(audio_path), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "160k"]
     ff_args += [
-        "-vf",
-        f"scale={settings['width']}:{settings['height']}:flags=lanczos",
         "-r",
         str(settings["fps"]),
         "-c:v",
@@ -402,6 +459,9 @@ def render_authored_project(
     asset_inventory: dict | None = None,
     stems_dir: Path | None = None,
     cloud_mp4_bytes: bytes | None = None,
+    preserved_visuals: tuple[Path, Path] | None = None,
+    base_audio_project: Path | None = None,
+    authored_spec: dict | None = None,
     on_progress=None,
 ) -> dict:
     """Validate and execute a cloud-authored v2.0.0 video project inside an isolated temporary sandbox."""
@@ -429,8 +489,8 @@ def render_authored_project(
         extract_entries(entries, project_dir)
         # Ensure project always has fresh video_spec.json & settings.json inside sandbox
         if not (project_dir / "video_spec.json").is_file():
-            _write_json(project_dir / "video_spec.json", spec)
-        if not (project_dir / "settings.json").is_file():
+            _write_json(project_dir / "video_spec.json", authored_spec or spec)
+        if preserved_visuals or not (project_dir / "settings.json").is_file():
             _write_json(project_dir / "settings.json", settings)
         # Copy brokered narration stems into project_dir/assets/audio/
         if stems_dir and stems_dir.is_dir():
@@ -438,6 +498,13 @@ def render_authored_project(
             dest_audio.mkdir(parents=True, exist_ok=True)
             for wav_file in stems_dir.glob("*.wav"):
                 shutil.copy2(wav_file, dest_audio / wav_file.name)
+        if base_audio_project:
+            base_entries = inspect_archive(base_audio_project.read_bytes())
+            for filename in ("audio/music.wav", "audio/sfx.wav"):
+                if filename in base_entries:
+                    target = project_dir / filename
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(base_entries[filename])
 
         used_cloud_mp4 = False
         timings = [a.get("duration_seconds") for a in inventory.get("assets", [])] or [None] * len(spec["scenes"])
@@ -476,9 +543,23 @@ def render_authored_project(
 
         if not used_cloud_mp4:
             audio_path, timings, audio_info, warnings = _mix_audio_timeline(
-                spec, inventory, project_dir, work_dir, settings
+                spec, inventory, project_dir, work_dir, settings, run_audio_script=not preserved_visuals
             )
-            if engine == "web_canvas":
+            if preserved_visuals:
+                video, thumbnail = preserved_visuals
+                if audio_path is None or audio_info["mode"] == "project_final_mix":
+                    raise Error("UNSUPPORTED_CAPABILITY", "This project cannot remix narration independently.", 422)
+                mux = run_local(
+                    ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video), "-i", str(audio_path),
+                     "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+                     "-movflags", "+faststart", str(work_dir / FILE_NAMES["video"])],
+                    timeout=90,
+                )
+                if mux.returncode:
+                    raise Error("RENDER_FAILED", "The revised narration could not be muxed with the base video.", 422)
+                shutil.copyfile(thumbnail, work_dir / FILE_NAMES["thumbnail"])
+                (work_dir / "render-log.txt").write_text("Copied the base video stream and remixed audio.\n", "utf-8")
+            elif engine == "web_canvas":
                 _render_web_canvas(project_dir, manifest, settings, duration, audio_path, work_dir, on_progress)
             elif engine == "python_frame":
                 _render_python_frame(project_dir, manifest, settings, duration, audio_path, work_dir)
@@ -492,6 +573,9 @@ def render_authored_project(
         )
         (work_dir / FILE_NAMES["captions"]).write_text(f"WEBVTT\n\n{vtt_body}\n", encoding="utf-8")
 
+        inv = asset_inventory or {}
+        if (inv.get("audio_qa") or {}).get("warnings"):
+            warnings.extend(w for w in inv["audio_qa"]["warnings"] if w not in warnings)
         qa = validate_video(
             work_dir / FILE_NAMES["video"],
             settings,
@@ -504,13 +588,22 @@ def render_authored_project(
         qa["generated_source_files"] = [item["path"] for item in manifest["generated_source_files"]]
         qa["render_mode"] = "managed_cloud" if used_cloud_mp4 else "hybrid"
         qa["engine"] = engine
-        qa["audio_info"] = audio_info
+        qa["audio_info"] = audio_info | {
+            "stem_qa": inv.get("audio_qa"),
+            "voice_config": inv.get("voice_config_snapshot"),
+            "speaker_cast": inv.get("speaker_cast_snapshot"),
+        }
         qa["human_checks"] = [
             "Review claim substantiation, visual scene fidelity, audio mix, caption safe-zones, and rights."
         ]
         _write_json(work_dir / FILE_NAMES["qa"], qa)
 
         # Save reproducible self-contained project.zip including mounted stems + inventory
+        if preserved_visuals:
+            _write_json(project_dir / "audio_revision_spec.json", spec)
+            _write_json(project_dir / "audio_revision_inventory.json", inventory)
+        if inv.get("licensed_assets"):
+            _write_json(project_dir / "authorized_asset_inventory.json", inv["licensed_assets"])
         self_contained_zip = work_dir / FILE_NAMES["project"]
         shutil.make_archive(str(self_contained_zip.with_suffix("")), "zip", root_dir=project_dir)
 
@@ -518,14 +611,22 @@ def render_authored_project(
             "schema_version": "2.0.0",
             "engine": engine,
             "render_mode": qa["render_mode"],
+            "execution_boundary": (
+                "managed_provider" if used_cloud_mp4 else "media_remux" if preserved_visuals
+                else "render_socket_v1" if socket_path() else "development"
+            ),
             "remote_session_id": manifest["remote_session_id"],
             "provider_id": manifest["provider_id"],
             "provider_model_id": manifest["provider_model_id"],
             "settings": settings,
             "audio": audio_info,
             "generated_source_files": manifest["generated_source_files"],
+            "assets": manifest.get("assets", []),
+            **({"licensed_assets": inv["licensed_assets"]} if inv.get("licensed_assets") else {}),
             "render_elapsed_seconds": round(time.monotonic() - started, 3),
             "files": {},
+            **({"source_video_spec_sha256": manifest["video_spec_sha256"], "video_spec_sha256": digest(spec),
+                "visual_stream_reused": True} if preserved_visuals else {}),
         }
 
         copied: dict[str, Path] = {}
@@ -621,6 +722,9 @@ def rerender_authored_project(
         )
     ]
     inventory = {"assets": narration_assets, "tts_provider": "archived_stems"}
+    if "audio_revision_spec.json" in entries and "audio_revision_inventory.json" in entries:
+        spec = json.loads(entries["audio_revision_spec.json"].decode("utf-8"))
+        inventory = json.loads(entries["audio_revision_inventory.json"].decode("utf-8"))
     return render_authored_project(
         spec,
         synthetic_manifest,

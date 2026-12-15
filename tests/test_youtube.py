@@ -214,12 +214,16 @@ def test_upload_persists_receipt_before_bytes_and_verifies_processing(context, o
             return httpx.Response(200, json={"items": [{"id": CHANNEL, "snippet": {"title": "Fixture"}}]})
         if request.method == "POST":
             assert request.url.params["uploadType"] == "resumable"
+            with db(cfg, write=True) as db_session:
+                db_session.add(Workspace(slug="during-youtube-init", name="Concurrent fixture"))
             return httpx.Response(200, headers={"location": UPLOAD})
         if request.method == "PUT":
             content_range = request.headers["content-range"]
             if content_range.startswith("bytes */"):
                 return httpx.Response(308, headers={"range": "bytes=0-9"})
             media_requests.append(request.content)
+            with db(cfg, write=True) as db_session:
+                db_session.add(Workspace(slug="during-youtube-chunk", name="Concurrent fixture"))
             assert request.content == MEDIA[10:]
             assert content_range == f"bytes 10-{len(MEDIA) - 1}/{len(MEDIA)}"
             return httpx.Response(201, json={"id": VIDEO_ID})
@@ -373,3 +377,16 @@ def test_publisher_rejects_non_google_receipt(context, outgoing):
         assert item.status == "needs_reconciliation"
         assert item.encrypted_upload is None
         assert "evil.example" not in item.error
+
+def test_youtube_validates_the_exact_bounded_chunk(tmp_path, monkeypatch):
+    monkeypatch.setattr(youtube, "CHUNK_BYTES", 256 * 1024)
+    original = bytes(range(256)) * 5000
+    path = tmp_path / "approved.mp4"
+    path.write_bytes(original)
+    expected = hashlib.sha256(original).hexdigest()
+    offset = 400_000
+    assert youtube._verified_chunk(path, expected, offset, len(original)) == original[offset:offset + youtube.CHUNK_BYTES]
+    path.write_bytes(b"x" + original[1:])
+    with pytest.raises(Error) as stale:
+        youtube._verified_chunk(path, expected, offset, len(original))
+    assert stale.value.code == "APPROVAL_STALE"

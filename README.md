@@ -11,6 +11,8 @@ This repository specification describes a provider-agnostic, autonomous video cr
 
 ## Running the project
 
+To share a workspace snapshot, run `python compress.py` from the checkout root or launch `compress.bat` on Windows. The archive includes matching working-tree files under the script’s existing exclusions, including unstaged source.
+
 ### 1. Prerequisites
 - Python `>=3.12,<3.15` (with virtual environment at `.venv`)
 - Node.js + npm (for `web/` Vite React UI and `web_canvas` Playwright renderer)
@@ -40,13 +42,7 @@ Run once (with `.env` loaded into the shell, or `STUDIO_DATA_DIR=.studio-data` b
 ```
 `bootstrap` prints your workspace slug (e.g. `studio`) after prompting interactively for the admin password.
 
-**Local `.studio-data/studio.db` admin credentials (current local dev instance):**
-- **URL:** `http://127.0.0.1:5173/`
-- **Workspace:** `studio`
-- **Email:** `admin@studio.local`
-- **Password:** `OH-wvtv_WJJke_BUBoVtqg`
-
-*(Local development credentials only — change or remove before pushing `README.md` to a shared/public repository.)*
+Use the workspace slug and credentials you set during bootstrap. Store the password in your password manager.
 
 ### 4. Start all 4 local services (PowerShell — one terminal each)
 Load non-empty `.env` variables in each terminal, then start each process:
@@ -89,12 +85,16 @@ npm --prefix web run dev -- --host 127.0.0.1 --port "${STUDIO_WEB_PORT:-5173}" -
 
 </details>
 
-### 5. Docker Compose (optional full container stack)
+### 5. Docker Compose deployment
 ```powershell
-docker compose up --build -d
+docker compose up --build -d --wait
+Invoke-RestMethod http://127.0.0.1:5173/api/v1/health/render
 docker compose exec api python -m studio bootstrap --name Studio --email admin@studio.local
 ```
-Requires `STUDIO_DB_PASSWORD` (32+ hex chars) and `STUDIO_ENCRYPTION_KEY` in `.env`.
+Set `STUDIO_DB_PASSWORD` (32+ hex chars) and `STUDIO_ENCRYPTION_KEY` in `.env`.
+Compose builds separate production and renderer images. Use a Linux Docker
+engine supporting unprivileged user namespaces and check render readiness
+before accepting creative jobs. See [the operator runbook](operations/RUNBOOK.md).
 
 ### 6. Verification & tests
 ```powershell

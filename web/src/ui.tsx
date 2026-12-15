@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Film, LoaderCircle } from 'lucide-react'
-import { useRef } from 'react'
+import { cloneElement, isValidElement, useId, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { createIdempotencyKey, errorMessage, request } from './api'
@@ -30,10 +30,14 @@ export function useResource<T>(path: string, options: { enabled?: boolean; poll?
   })
 }
 
-export function useAction<T, V>(action: (value: V) => Promise<T>, onSuccess?: (value: T) => void) {
+export function useAction<T, V>(
+  action: (value: V) => Promise<T>, onSuccess?: (value: T) => void,
+  feedback?: { pending: string; success: string },
+) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: action,
+    meta: feedback ? { actionFeedback: feedback } : undefined,
     onSuccess: value => {
       void client.invalidateQueries({ queryKey: ['studio'] })
       onSuccess?.(value)
@@ -67,9 +71,9 @@ export function Panel({ title, children, actions, className = '' }: { title: str
 export function Status({ value }: { value: string }) {
   const status = value.toLowerCase()
   let tone = 'neutral'
-  if (['ready', 'published', 'approved', 'pass', 'enabled', 'online', 'connected'].includes(status)) tone = 'good'
-  if (isActive(status)) tone = 'working'
-  if (['awaiting_review', 'scheduled', 'permission_required', 'needs_review', 'paused'].includes(status)) tone = 'attention'
+  if (['ready', 'published', 'approved', 'pass', 'enabled', 'online', 'connected', 'completed'].includes(status)) tone = 'good'
+  if (isActive(status) || status === 'running') tone = 'working'
+  if (['awaiting_review', 'awaiting_plan_review', 'scheduled', 'permission_required', 'needs_review', 'paused'].includes(status)) tone = 'attention'
   if (isBlocked(status) || status === 'temporarily_failed') tone = 'danger'
   return <span className={`status ${tone}`}><span aria-hidden="true" />{words(status)}</span>
 }
@@ -99,7 +103,16 @@ export function DataDetails({ title, value }: { title: string; value: unknown })
   return <details className="data-details"><summary>{title}</summary><pre>{JSON.stringify(value, null, 2)}</pre></details>
 }
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>
+  const labelId = useId()
+  const hintId = `${labelId}-hint`
+  const control = isValidElement<{ 'aria-labelledby'?: string; 'aria-describedby'?: string }>(children)
+    && typeof children.type === 'string' && ['input', 'textarea', 'select'].includes(children.type)
+    ? cloneElement(children, {
+      'aria-labelledby': children.props['aria-labelledby'] ?? labelId,
+      'aria-describedby': [children.props['aria-describedby'], hint && hintId].filter(Boolean).join(' ') || undefined,
+    })
+    : children
+  return <label className="field"><span id={labelId}>{label}</span>{control}{hint && <small id={hintId}>{hint}</small>}</label>
 }
 export function fieldText(form: FormData, key: string) {
   return String(form.get(key) ?? '').trim()

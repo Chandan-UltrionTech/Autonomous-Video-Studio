@@ -32,10 +32,19 @@ def test_authenticated_job_creation_replays_and_is_tenant_scoped(tmp_path, monke
             )
             assert response.status_code == 200, response.text
         response = a.post("/api/v1/videos", headers=headers, json=job)
+        templates = a.get("/api/v1/templates")
+        assert templates.status_code == 200, templates.text
+        mascot = next(row for row in templates.json()["data"] if row["id"] == "mascot")
+        assert "marin" in mascot["voice_ids"] and "onyx" not in mascot["voice_ids"]
+        assert a.get("/api/v1/voices/marin/preview").status_code == 404
         assert response.status_code == 202, response.text
         job_id = response.json()["data"]["job_id"]
+        project_id = response.json()["data"]["project_id"]
         replay = a.post("/api/v1/videos", headers=headers, json=job)
         assert replay.json()["data"]["job_id"] == job_id
+        assert replay.json()["data"]["project_id"] == project_id
+        assert a.get(f"/api/v1/projects/{project_id}").json()["data"]["name"] == job["topic"]
+        assert b.get(f"/api/v1/projects/{project_id}").status_code == 404
         assert a.post("/api/v1/videos", headers=headers, json={"topic": "Different topic"}).status_code == 409
         assert b.get(f"/api/v1/videos/{job_id}").status_code == 404
         assert a.get(f"/api/v1/videos/{job_id}/events").json()["data"][0]["status"] == "queued"
@@ -97,3 +106,48 @@ def test_authenticated_job_creation_replays_and_is_tenant_scoped(tmp_path, monke
         assert b.get(f"/api/v1/stage-artifacts/{artifact_id}").status_code == 404
         assert b.put(f"/api/v1/notifications/{notice.id}/read", headers=headers).status_code == 404
         assert b.get("/api/v1/notifications").json()["data"] == []
+
+
+def test_creative_project_defaults_reservations_and_workspace_scope(tmp_path):
+    conf = Config(data_dir=tmp_path, permit_http=True)
+    create_schema(conf)
+    app = create_app(conf)
+    headers = {"X-Studio-Request": "1"}
+    login = {"email": "producer@example.test", "password": "A dedicated test password"}
+    for name in ("Primary", "Other"):
+        bootstrap(conf, name, login["email"], login["password"])
+    with TestClient(app) as first, TestClient(app) as second:
+        for person, workspace in ((first, "primary"), (second, "other")):
+            assert person.post("/api/v1/auth/login", headers=headers, json=login | {"workspace": workspace}).is_success
+        project_input = {
+            "name": "Explainers", "brief": "Use diagram reveals.", "style_id": "doodle", "budget_cents": 400
+        }
+        project_headers = headers | {"Idempotency-Key": "project-creation"}
+        created = first.post("/api/v1/projects", headers=project_headers, json=project_input)
+        assert created.status_code == 201, created.text
+        project_id = created.json()["data"]["id"]
+        replay = first.post("/api/v1/projects", headers=project_headers, json=project_input)
+        assert replay.json()["data"]["id"] == project_id
+        conflict = first.post("/api/v1/projects", headers=project_headers, json=project_input | {"name": "New name"})
+        assert conflict.status_code == 409, conflict.text
+
+        video = {"project_id": project_id, "topic": "Water cycle", "generation": {"max_cost": 2}}
+        endpoint = "/api/v1/videos"
+        filtered = f"{endpoint}?project_id={project_id}"
+        assert second.get(filtered).status_code == 404
+        assert second.get("/api/v1/projects").json()["data"] == []
+        assert second.post(endpoint, headers=headers | {"Idempotency-Key": "steal"}, json=video).status_code == 404
+        for key, controls in (("infer-style", {}), ("override", {"style_id": "mascot"})):
+            queued = first.post(endpoint, headers=headers | {"Idempotency-Key": key}, json=video | controls)
+            assert queued.status_code == 202, queued.text
+            assert queued.json()["data"]["project_id"] == project_id
+        idempotency = first.post(
+            endpoint, headers=headers | {"Idempotency-Key": "infer-style"}, json=video | {"style_id": "motion_graphics"}
+        )
+        assert idempotency.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
+        quota = first.post(endpoint, headers=headers | {"Idempotency-Key": "over-budget"}, json=video)
+        assert quota.json()["error"]["code"] == "PROJECT_BUDGET_EXCEEDED"
+        jobs = first.get(filtered).json()["data"]
+        assert len(jobs) == 2
+        assert {item["config"]["style_id"] for item in jobs} == {"doodle", "mascot"}
+        assert {item["config"]["brief"] for item in jobs} == {project_input["brief"]}

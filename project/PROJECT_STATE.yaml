@@ -1,6 +1,312 @@
 project: autonomous-video-studio
 spec_version: '2.0.0'
 spec_correction_date: '2026-12-11'
+qa_final_assembly_recovery:
+  checkpoint_date: '2026-12-15'
+  incident_job_id: f3c8148c-bec5-49c3-ac49-b4b8b6f415a3
+  root_cause: final_assembly_updated_immutable_version_provenance_after_insert
+  fix: assign_timeline_id_before_version_insert_and_commit_the_timeline_in_the_same_transaction
+  copied_checkpoint_replay: awaiting_review_with_original_mp4_hash
+  local_job_status: awaiting_review
+  delivery_status: completed_export_only
+  mp4_sha256: 53601d1b195546f5024ae033e807e5e50573d22f6e97cf9e1a835d2b2a1e94fd
+  regression_suite: 12_passed_2_postgresql_skipped
+creative_intelligence_v2_followup:
+  checkpoint_date: '2026-12-15'
+  status: PARTIALLY_VERIFIED
+  completed:
+    - canonical_catalog_metadata_verification_and_project_import_ui
+    - audio_reference_consent_ui_for_acoustic_observations
+    - admin_rollout_controls_ui_and_partial_update_preservation
+    - docker_reference_and_disposable_postgres_verification
+    - offline_wav_speech_draft_and_cadence
+    - eight_local_fixture_renders_full_decode_and_sampled_review
+  verification_limits:
+    - api_host_whisper_deployment_unverified
+    - docker_unavailable_for_fresh_pilot_check
+  deferred_live:
+    - managed_manual_and_autopilot
+    - live_cost_reconciliation_and_blind_comparison
+    - approved_oauth_publication
+  pilot_job_id: 4575628b-bed3-4640-afa5-32eb81572387
+  pilot_worker: exited_zero_restarts
+  paid_calls_this_followup: 0
+creative_intelligence_v2_workstream_5:
+  checkpoint_date: '2026-12-15'
+  status: LOCAL_VERIFIED_EXTERNAL_DEFERRED
+  scope: local_release_evidence_and_pilot_pause_safety
+  pilot_job_id_untouched: 4575628b-bed3-4640-afa5-32eb81572387
+  active_workers: 0
+  verification:
+    - ruff_check: 0_errors
+    - alembic_check: no_new_upgrade_operations
+    - backend_migrations_benchmarks_langgraph_recovery: 30_passed_2_pg_skipped
+    - backend_lifecycle_security_research_timeline: 40_passed_2_pg_skipped
+    - frontend_vitest_unit: 22_passed
+    - frontend_build: clean_1_75s
+    - frontend_playwright_e2e: 13_passed
+    - local_benchmark_and_playback_inspection: 8_cases_pass_ffprobe_h264_aac_decode_ok
+  deferred_external_gates:
+    - live_managed_manual_and_autopilot_runs
+    - blind_live_creative_comparison
+    - live_spend_reconciliation
+    - approved_live_social_publication
+creative_intelligence_v2_workstream_4:
+  checkpoint_date: '2026-12-15'
+  status: LOCAL_VERIFIED
+  scope: specialist_skills_and_workflow_completions
+  modules:
+    - backend/studio/contracts.py
+    - backend/studio/workflow.py
+    - backend/studio/paid_intelligence.py
+    - backend/studio/agents/contracts.py
+    - backend/studio/agents/specialists/director.py
+    - backend/studio/agents/specialists/screenwriter.py
+    - backend/studio/agents/specialists/audio_director.py
+    - backend/studio/agents/registry.py
+    - backend/studio/agents/runtime.py
+    - backend/studio/agents/context.py
+    - backend/studio/skills_service.py
+    - backend/studio/timeline.py
+    - backend/studio/agents/graphs/production.py
+    - tests/test_workstream4_specialist_skills_workflow.py
+  verification:
+    - ruff_check: 0_errors
+    - pytest_workstream4_and_skills: 13_passed
+  remaining_gaps:
+    - workstream_5_local_release_evidence
+creative_intelligence_v2_workstream_3:
+  checkpoint_date: '2026-12-15'
+  status: LOCAL_VERIFIED
+  scope: deeper_audiovisual_reference_analysis_and_director_guidance
+  modules:
+    - backend/studio/media/inspect_reference_av.py
+    - backend/studio/reference_media.py
+    - backend/studio/reference_intelligence.py
+    - backend/studio/paid_intelligence.py
+    - backend/studio/projects.py
+    - backend/studio/agents/specialists/director.py
+    - tests/test_paid_intelligence.py
+  verification:
+    - ruff_check: 0_errors
+    - pytest_paid_intelligence_and_references: 10_passed_4_docker_skipped
+  remaining_gaps:
+    - workstream_4_specialist_skills_and_workflow_items
+    - workstream_5_local_release_evidence
+creative_intelligence_v2_workstream_2:
+  checkpoint_date: '2026-12-15'
+  status: LOCAL_VERIFIED
+  scope: preview_coverage_and_bounded_repair_routing
+  modules:
+    - backend/studio/media/qa.py
+    - backend/studio/agents/services/preview_render.py
+    - backend/studio/agents/services/scene_scheduler.py
+    - backend/studio/agents/specialists/critic.py
+    - backend/studio/agents/specialists/video_coder.py
+    - backend/studio/agents/graphs/production.py
+    - backend/studio/projections.py
+    - tests/test_preview_and_repair_routing.py
+  verification:
+    - ruff_check: 0_errors
+    - pytest_preview_and_repair: 4_passed
+  remaining_gaps:
+    - workstream_3_deeper_audiovisual_reference_analysis
+    - workstream_4_specialist_skills_and_workflow_items
+    - workstream_5_local_release_evidence
+creative_intelligence_v2_workstream_1:
+  checkpoint_date: '2026-12-15'
+  status: LOCAL_VERIFIED
+  scope: licensed_catalog_sourcing_and_stage2_provenance
+  modules:
+    - backend/studio/licensed_catalog.py
+    - backend/studio/reference_routes.py
+    - backend/studio/projects.py
+    - backend/studio/agents/services/licensed_assets.py
+    - contracts/VIDEO_PROJECT_MANIFEST.schema.json
+    - backend/studio/agents/specialists/video_coder.py
+    - backend/studio/media/sandbox_runner.py
+    - backend/studio/creative_qa.py
+    - backend/studio/agents/graphs/production.py
+    - backend/studio/worker.py
+  verification:
+    - ruff_check: 0_errors
+    - pytest_licensed_and_references: 6_passed_4_docker_skipped
+  remaining_gaps:
+    - workstream_2_preview_coverage_and_repair_routing
+    - workstream_3_deeper_audiovisual_reference_analysis
+    - workstream_4_specialist_skills_and_workflow_items
+    - workstream_5_local_release_evidence
+worker_checkpoint_reliability:
+  checkpoint_date: '2026-12-15'
+  status: LOCAL_VERIFIED
+  incident_job_id: 2d330973-c675-491a-b939-19222f9fefb8
+  root_cause: stale_background_worker_6376_from_2026_12_14_running_pre_0018_code_against_migrated_db_and_missing_internal_error_diagnostics
+  fixes:
+    - terminated_stale_worker_pids_6376_12236
+    - worker_schema_drift_and_source_mtime_guards
+    - worker_exception_traceback_logging_and_redacted_diagnostics
+    - transient_sqlite_lock_retry_and_wal_busy_timeout
+    - pre_invoke_langgraph_error_capture_and_ui_diagnostics_panel_error_field
+  verification:
+    - ruff_check: 0_errors
+    - alembic_check: no_new_upgrade_operations
+    - backend_targeted_pytest: 14_passed_2_pg_skipped
+    - frontend_vitest_unit: 22_passed
+    - frontend_typecheck_and_vite_build: clean_2_38s
+product_branding:
+  checkpoint_date: '2026-12-15'
+  status: LOCAL_VERIFIED
+  canonical_svg: web/public/logo.svg
+  generator: web/scripts/generate-brand-assets.mjs
+  frontend_unit_tests: 21_passed
+  frontend_browser_tests: 10_passed
+  screenshots: test-results/branding
+research_evidence_gate:
+  checkpoint_date: '2026-12-14'
+  status: RUNTIME_SCOPE_CORRECTION_LOCAL_VERIFIED
+  graph_contract: '1.2.0'
+  evidence_ledger_contract: '1.2.0'
+  live_avs_job: not_started
+  prior_full_postgres_18_suite: 159_passed_zero_skipped_before_runtime_scope_correction
+  retrieval_providers: existing_sources_only
+  post_correction_targeted_tests: 14_passed
+stage1_fact_check_remediation:
+  checkpoint_date: '2026-12-14'
+  status: LOCAL_VERIFIED
+  incident_node: fact_check
+  reproduced_defect: OpenAI strict output omitted string length constraints
+  historical_validation_field: unavailable
+  focused_tests: 39_passed
+  full_postgres_18_suite: 155_passed_zero_skipped
+  handoff_proof: fixture_coding_session_received_spec_and_brief_and_local_renderer_created_mp4
+  live_provider_proof: swiggy_retry_passed_fact_check_managed_source_render_and_human_review
+  live_job_id: 37842f0e-4623-4986-9add-3c678d38cb6c
+  live_review_version: 4e0000e5-b286-42a3-8809-c71508d4f4ba
+  saved_fact_check_recovery: versioned_openai_wire_contract_preserves_prior_operation_and_checkpoint
+production_readiness_upgrade:
+  checkpoint_date: '2026-12-13'
+  status: LOCAL_VERIFIED_EXTERNAL_GATES_OPEN
+  current_checkpoint: checkpoint_8_full_local_validation_and_handoff_complete
+  current_schema_head: '0011_production_readiness'
+  target_schema_head: '0011_production_readiness'
+  baseline_fixes:
+    - restored_fail_closed_compress_py_5_of_5_passing
+  implemented_modules:
+    - backend/studio/db.py
+    - migrations/versions/0011_production_readiness.py
+    - backend/studio/platform_profiles.py
+    - backend/studio/contracts.py
+    - backend/studio/capacity.py
+    - backend/studio/finance.py
+    - backend/studio/delivery.py
+    - backend/studio/media/qa.py
+    - backend/studio/workflow.py
+    - backend/studio/worker.py
+    - backend/studio/youtube.py
+    - backend/studio/instagram.py
+    - backend/studio/timeline.py
+    - backend/studio/platform_routes.py
+    - backend/studio/skills_service.py
+    - backend/studio/skills_routes.py
+    - backend/studio/skills_registry.py
+    - backend/studio/agents/registry.py
+    - backend/studio/agents/runtime.py
+    - backend/studio/agents/specialists/video_coder.py
+    - backend/studio/agents/graphs/production.py
+    - backend/studio/agents/services/run_manager.py
+    - web/src/api.ts
+    - web/src/styles.css
+    - web/src/production.tsx
+    - web/src/review.tsx
+    - web/src/usage.tsx
+    - web/src/skills.tsx
+    - web/src/operations.tsx
+    - contracts/OPENAPI_ENDPOINTS.md
+    - operations/RUNBOOK.md
+    - project/CEO_DEMO_GUIDE.md
+  verification_final:
+    - ruff_check: 0_errors
+    - frontend_typecheck_and_vite_build: clean_503ms
+    - playwright_suite: 22_passed_0_failed_32_3s
+    - backend_pytest_with_postgres18: 113_passed_4_skipped_docker_0_failed_432s
+  external_gates:
+    - authorized_paid_managed_provider_end_to_end_run (BLOCKED_EXTERNAL)
+    - authorized_youtube_and_instagram_live_oauth_publishing_proof (BLOCKED_EXTERNAL)
+    - linux_docker_daemon_for_4_reference_container_tests (BLOCKED_EXTERNAL)
+  adr: architecture/PRODUCTION_READINESS_ADR.md
+  next_checkpoint: execute_live_external_gates_under_owner_authorization
+langgraph_multi_agent_upgrade:
+  checkpoint_date: '2026-12-13'
+  status: INTEGRATION_HARDENING_LIVE_EXTERNAL_GATES_OPEN
+  current_checkpoint: verified_audio_only_graph_revision_and_recoverable_edits
+  current_schema_head: '0010_multi_agent_langgraph'
+  migration_verified: sqlite_and_postgresql_18_verified_through_0010_plus_PostgresSaver
+  orchestration_engine: opt_in_langgraph_v1_with_legacy_snapshot_compatibility
+  specialists_implemented:
+    - director
+    - researcher
+    - fact_checker
+    - reference_continuity
+    - screenwriter
+    - storyboard
+    - audio_director
+    - video_coder
+    - critic
+    - revision_coordinator
+  checkpointers: SqliteSaver_and_PostgresSaver_deterministic_thread_id
+  scene_production: SceneTask_dependency_fingerprints_bounded_parallel_and_selective_regeneration
+  editing_graph: EditingGraph_wrapping_editor_service_and_immutable_TimelineRevision
+  verification: 110_backend_passed_with_postgres18_and_docker_19_playwright_passed_ruff_and_vite_clean
+  final_focused_verification: 16_backend_passed_for_graph_recovery_edit_planning_and_sampled_video_reference_delivery
+  edit_execution_verification: 8_focused_backend_passed_and_separate_ambiguous_self_managed_dispatch_case_passed
+  narration_revision_verification: targeted_stem_and_captions_updated_with_identical_encoded_video_no_new_coding_run
+  real_browser_verification: edge_playback_and_version_switch_against_built_frontend_and_real_fastapi_fixture_artifacts
+  local_proof_index: .studio-data/closure-evidence-2026-12-13/evidence.json
+  implementation_report: project/LANGGRAPH_IMPLEMENTATION_REPORT.md
+  architecture_doc: architecture/LANGGRAPH_MULTI_AGENT.md
+final_completion_delivery:
+  checkpoint_date: '2026-12-12'
+  status: LOCALLY_VALIDATED_AND_CEO_DEMO_READY
+  current_schema_head: '0009_studio_completion'
+  migration_verified: sqlite_and_postgresql_18_verified_through_0009
+  coding_driver: unified_CodingAgentDriver_with_managed_and_self_managed_openai
+  direct_video_generation: gemini_omni_veo_runway_capability_gated_durable_ProviderOperation
+  canonical_hybrid_timeline: frame_exact_schema_1_0_0_and_deterministic_ffmpeg_playwright_compiler
+  ai_agent_video_editor: nl_planning_cheapest_routing_optimistic_concurrency_version_restore
+  references_and_qa: semantic_interpretation_auto_draft_and_creative_qa_repair_suggestions
+  notifications_and_cost: multi_event_toast_queue_opt_in_sound_quiet_mode_and_project_settlement
+  ceo_demo: seed_ceo_demo_playable_hybrid_and_edited_mp4s_with_CEO_DEMO_GUIDE_md
+  external_gates:
+    - rotate_historical_local_admin_password_under_owner_authorization
+    - docker_linux_daemon_for_isolated_python_container_smoke
+    - authorized_live_provider_credentials_and_spend_for_stage1_stage2_speech_video_gen
+    - authorized_youtube_and_instagram_oauth_test_channels
+remaining_gaps_continuation:
+  checkpoint_date: '2026-12-12'
+  matrix: project/REMAINING_GAPS.md
+  administrator_password: historical_exposure_still_matches_one_local_account_rotation_requires_owner
+  archive_export: fail_closed_completeness_preflight
+  migration_baseline: sqlite_and_postgresql_verified_through_0007
+  still_image_container: docker_api_upload_and_private_preview_verified
+  current_schema_head: '0008_usage_reporting'
+  accounting: workspace_and_project_ledger_aggregation_filters_csv_and_managed_charge_reconciliation
+  references: real_docker_image_video_audio_ingest_and_versioned_interpretations_scene_assignments
+  live_metadata_smoke: dry_run_verified_live_execution_requires_authorization
+  verification: 88_backend_with_postgresql_and_docker_13_browser_build_and_lint_passed
+  next: controlled_self_managed_backend_and_direct_generation_operation_lifecycle
+production_platform_upgrade:
+  checkpoint_date: '2026-12-12'
+  source_export: source_only_working_tree_policy_implemented
+  narration_migration: realtime_adapter_and_legacy_provenance_implemented_live_unverified
+  baseline_media: two_existing_fixture_mp4s_reprobed_and_fully_decoded
+  creative_benchmark: eight_repeatable_cases_one_fixture_style_available
+  projects: workspace_scoped_routes_ui_queue_defaults_and_reservations
+  project_migration: sqlite_and_postgresql_backfill_and_immutability_verified
+  reference_images: private_normalized_images_and_palette_context_implemented_container_run_unverified
+  creative_plan: optional_exact_draft_review_and_budgeted_regeneration
+  style_previews: six_local_clips_verified_with_browser_playback
+  voice_auditions: local_english_system_wav_with_cloud_auditions_unavailable
+  next: broader_reference_media_and_scene_assignments_then_direct_video_providers
 product_upgrade:
   checkpoint_date: '2026-12-12'
   stage2_openai_session_controls: adapter_and_job_wiring_implemented
@@ -15,9 +321,21 @@ product_upgrade:
   notification_preferences: durable_read_dismiss_and_category_controls
   local_verification: 56_backend_and_4_browser_tests_passed_manual_and_autopilot_fixture_mp4s_inspected
   next: verify_live_cloud_and_remaining_cost_and_artifact_workflows
+voice_audio_platform_upgrade:
+  checkpoint_date: '2026-12-12'
+  schema_migration: 0007_voice_audio_platform_sqlite_verified
+  unified_speech_contracts: provider_model_voice_config_separated_and_capability_gated
+  cloud_speech_adapters: openai_realtime_elevenlabs_gemini_tts_azure_cartesia_deepgram_fixture_verified
+  self_hosted_speech: kokoro_fastapi_allowlist_ssrf_guarded_and_local_system_fallback
+  voice_browser_and_auditions: discovery_filters_favorites_free_and_paid_gated_auditions
+  audio_direction_and_casting: project_defaults_job_snapshot_multi_speaker_and_pronunciations
+  custom_voices: consent_verified_cloning_voice_design_and_revocation_safety
+  cost_qa_and_regeneration: speech_pricing_deterministic_audio_qa_and_targeted_scene_regeneration
+  local_verification: 79_backend_and_11_browser_tests_passed_ruff_and_vite_build_clean
+  live_speech_status: fixture_verified_awaiting_authorized_live_provider_credentials
 status: PARTIALLY_WORKING_BLOCKED_EXTERNAL
 required_runtime_stage2: dynamic_cloud_video_coding_agent_authors_executable_source
-current_focus: 'v2 Stage 2 code-generation & isolated source-executing renderer implemented and verified locally; live cloud DG proof blocked on OpenAI billing credits'
+current_focus: 'LangGraph production, scoped revisions and edit recovery verified locally. Live provider and publishing gates remain open.'
 credentials:
   openai: environment_key_present_credit_balance_exhausted_429
   anthropic: missing
@@ -45,3 +363,246 @@ next_tasks:
   - provision_youtube_or_instagram_oauth_test_channel_for_lg09_dg09
   - run_isolated_python_container_on_authorized_render_worker
 last_verification: project/VERIFICATION.md
+v3_execution:
+  status: locally_verified_live_launch_blocked
+  checkpoint: F_demo_and_release_evidence
+  frontend_baseline: build_and_15_fixture_tests_passed
+  frontend_final: build_and_17_browser_fixtures_passed
+  backend_final: 99_passed_1_skip_postgresql_case_passed_separately
+  artifact_proof: isolated_reference_upload_and_real_browser_edit_local
+  skill_and_vision_proof: fixture_verified
+  evidence: project/V3_VERIFICATION.md
+  walkthrough: project/CEO_DEMO_GUIDE_V3.md
+
+production_hardening_remediation:
+  phase: local_verification_recorded
+  backend_full: '119 passed, 0 skipped'
+  browser_full: '22 passed'
+  postgres_ledger_restore: LOCAL_VERIFIED
+  compose_renderer: FAILED
+  next_task: qualify_isolated_deployed_renderer_and_authorized_live_journeys
+  quote_plan_schema: avs.production-plan/1
+  schema_head: 0013_publication_snapshot
+  integration_status: PARTIAL
+  public_launch: NOT_READY
+  live_gates: BLOCKED_EXTERNAL
+  checkout: existing_dirty_main
+  report: project/PRODUCTION_HARDENING_REPORT.md
+
+final_production_completion:
+  checkpoint: final_local_release_validation
+  release: READY_FOR_INTERNAL_TESTING
+  deployed_workflows: '11 passed with fixture providers'
+  readiness_recovery: renderer_503_control_plane_200_then_both_healthy
+  report: project/FINAL_PRODUCTION_REPORT.md
+  baseline_browser: '22 passed'
+  deployed_fixtures: three_narrated_source_authored_mp4s
+  coordination_backup: LOCAL_VERIFIED
+  compose_renderer: LOCAL_VERIFIED
+  public_launch: BLOCKED_EXTERNAL
+  protected_zip_scripts:
+    compress_py: 4E65AB90BFA76D5DA54D5B5CC54D6738111BD2D99F8F887E2D0FE212428CF70C
+    compress_bat: 7A8B85282EB1CF4ECB8167B3ED4AD5F6C02C5A95B84692DCB4EB27E38917AD58
+
+phase_a_checkpoint_1:
+  updated_at: "2026-12-14T03:07:00Z"
+  status: "LOCAL_VERIFIED"
+  completed:
+    - "4.1 Speech TX boundaries refactored: Claim -> Authorize -> Persist Intent -> Execute Outside TX -> Validate -> Finalize -> Reconcile via durable_speech_dispatch across speech_checkpoint.py, tts_broker.py, speech_service.py, and worker.py."
+    - "4.2 Cumulative speech budget protection enforced across scenes/speakers/providers (including all_gemini and OpenAIRealtimeSpeech), restart stem reuse, and overage reconciliation."
+    - "4.3 Durable external-operation identity verified for speech, coding attempts, and failure recovery."
+    - "4.4 Crash-safe artifact GC (backend/studio/artifact_gc.py) with dry_run, active lease checks, grace window, two-pass quarantine + auto-restore + safe delete, CLI gc-artifacts, and POST /api/v1/operations/artifacts/gc."
+    - "4.5-4.6 PostgreSQL 18 LangGraph E2E + 12-point failure injection matrix + isolated PG migration DB fix in tests/test_migrations.py."
+  verification_command: "STUDIO_TEST_POSTGRES_DSN=postgresql+psycopg://postgres@127.0.0.1:55441/postgres uv run --no-sync python -m pytest tests/test_phase_a_reliability.py tests/test_migrations.py tests/test_concurrency_and_finance.py tests/test_e2e_workflow.py tests/test_production_recovery_matrix.py tests/test_multiplatform_delivery.py -q --tb=short"
+  verification_result: "18 passed in 110.35s; ruff check backend tests migrations -> All checks passed!"
+  protected_hashes_verified:
+    compress_py: "4E65AB90BFA76D5DA54D5B5CC54D6738111BD2D99F8F887E2D0FE212428CF70C"
+    compress_bat: "7A8B85282EB1CF4ECB8167B3ED4AD5F6C02C5A95B84692DCB4EB27E38917AD58"
+  next_action: "Checkpoint 2 (Phase B): Versioned capability registry + durable ProviderOperation coding lifecycle"
+
+phase_b_checkpoint_2:
+  updated_at: "2026-12-14T03:14:00Z"
+  status: "LOCAL_VERIFIED"
+  live_cloud_coding_status: "BLOCKED_EXTERNAL"
+  completed:
+    - "5.2 Versioned capability registry (CAPABILITY_REGISTRY_VERSION=2026-12-14.1) in backend/studio/providers/capability_registry.py + /api/v1/providers + agents/capabilities.py recording all 13 required fields including entitlement_status and verification status."
+    - "5.2 Fail-closed model/effort validation in validate_managed_effort, validate_self_managed_settings, and validate_agent_model_capability (rejects unregistered models even with reasoning_effort=None)."
+    - "5.3 Durable ProviderOperation(domain='coding_session') lifecycle in Worker.generate with start_execution intent, unknown ambiguity fencing, recover_submission reconciliation, and observed cost settlement."
+    - "5.4 Archive & v2.0.0 manifest validation verified against traversal/missing schemas."
+  verification_command: "uv run --no-sync python -m pytest tests/test_phase_b_coding_lifecycle.py tests/test_providers.py tests/test_self_managed_coding.py tests/test_studio.py -q --tb=short"
+  verification_result: "36 passed in 23.26s; ruff check backend tests migrations -> All checks passed!"
+  external_blocker: "OpenAI billing credit balance exhausted (429) and Anthropic API/agent IDs unconfigured; live managed coding proof marked BLOCKED_EXTERNAL."
+  next_action: "Checkpoint 3 (Phases C & D): Full-length benchmark suite (Mascot 45s, Doodle 45s, Documentary 60s), human reviewer scorecard, scene-level provenance, audio mixing & captions QA"
+
+phase_cd_checkpoint_3:
+  updated_at: "2026-12-14T03:26:00Z"
+  status: "LOCAL_VERIFIED"
+  live_managed_benchmark_status: "BLOCKED_EXTERNAL"
+  completed:
+    - "6.1 Updated BENCHMARK_CASES in backend/studio/benchmark.py to full-length targets: Case A mascot (45s), Case B doodle (45s), Case C animated_documentary (60s)."
+    - "6.2 Added 14-dimension CreativeScorecard + ReviewInput/Review persistence (migration 0014_review_scorecard, db.py, contracts.py, workflow.py, api.py)."
+    - "6.3 Implemented build_scene_provenance in backend/studio/creative_qa.py tracing every scene end-to-end across Research -> Storyboard -> Source Code -> Audio Stems -> Rendered Frames -> QA; wired into Worker.qa and LangGraph final_assembly_node."
+    - "6.5 Verified compliant 1080x1920 @ 30fps (IG Reels, YT Shorts) and 1920x1080 @ 30fps (YT Standard) renders and explicit rejection of 12fps Reels fixtures."
+    - "7.1-7.3 Validated full-length narration inventories, speech-active ducking, EBU R128 loudness mixing, and synchronized captions."
+  verified_benchmarks:
+    mascot_45s_1080x1920_30fps: "2ed6be2b209d14720eff3024d0646303d510fe3e17759a70f9599b1b0f24e1c7"
+    doodle_45s_1080x1920_30fps: "5985deddaae3b5ee549ff0385a0d63e8ec9f8ad0bb935fdc43f6718ed26fd6b5"
+    animated_documentary_60s_1920x1080_30fps: "b18dd48a9b7258093475c3adb75bd7dde9991148349bcf7af3b43f0f10bd6b18"
+  verification_command: "uv run --no-sync python -m pytest tests/test_phase_c_d_benchmarks.py -s -q --tb=short"
+  verification_result: "3 passed in 280.77s; test_migrations (with 0014_review_scorecard) -> passed SQLite & PostgreSQL 18"
+  next_action: "Checkpoint 4 (Phase E): Live research optional Firecrawl adapter, 10-factor topic evaluation, windowed dedup + follow-up detection, Autopilot E2E proof"
+
+phase_e_checkpoint_4:
+  updated_at: "2026-12-14T03:29:00Z"
+  status: "LOCAL_VERIFIED"
+  live_autopilot_status: "BLOCKED_EXTERNAL"
+  completed:
+    - "8.2 Added optional bounded Firecrawl live web-research adapter (firecrawl_search in research.py) integrated into dossier() when FIRECRAWL_API_KEY is configured, with SSRF public_link filtering, sanitization, and tool cost accounting."
+    - "8.3 Upgraded autopilot.rank_candidate to 10-factor evaluation with weak-evidence, stale-source, and sensitive-topic rejection even on high trend volume."
+    - "8.4 Implemented configurable dedup_window_hours + select_novel_topic in autopilot.py and Worker.discover permitting legitimate follow-up developments (>6h newer + distinct evidence_hash) while suppressing duplicates."
+    - "8.5 Wired enqueue_rule (both schedule() and POST /autopilot/rules/{id}/trigger) to pass conf=conf and create canonical ProductionQuote + BudgetReservation identically to manual jobs."
+  verification_command: "uv run --no-sync python -m pytest tests/test_phase_e_autopilot.py tests/test_research_policy.py -q --tb=short"
+  verification_result: "7 passed in 10.68s; ruff check backend tests migrations -> All checks passed!"
+  external_blocker: "Live scheduled cloud coding execution blocked on OpenAI credits / Anthropic credentials."
+  next_action: "Checkpoint 5 (Phase F): Publishing state machine, Instagram Option B media audit + Option A notes, bidirectional partial-failure retry tests (YT/IG)"
+
+phase_f_checkpoint_5:
+  updated_at: "2026-12-14T03:38:00Z"
+  status: "LOCAL_VERIFIED"
+  live_publishing_status: "BLOCKED_EXTERNAL"
+  completed:
+    - "9.1-9.4 Verified YouTube resumable upload, Instagram Option B scoped HTTPS video_url retrieval with expiry/token checks and added 'publication_media.retrieved' audit logging in instagram.py."
+    - "9.5 Proved bidirectional partial-failure isolation in tests/test_phase_f_publishing.py: (1) IG succeeds + YT fails -> retries ONLY YT without touching IG; (2) YT succeeds + IG fails -> retries ONLY IG without touching YT."
+  verification_command: "uv run --no-sync python -m pytest tests/test_phase_f_publishing.py tests/test_youtube.py tests/test_instagram.py tests/test_release_policy.py tests/test_multiplatform_delivery.py -q --tb=short"
+  verification_result: "18 passed in 64.67s; ruff check backend tests migrations -> All checks passed!"
+  external_blocker: "Live YouTube/Instagram OAuth account credentials & test channels unconfigured/unauthorized."
+  next_action: "Checkpoint 6 (Phase G): Compare legacy vs langgraph_v1 on PostgreSQL, preserve historical compatibility, qualify default switch"
+
+phase_g_checkpoint_6:
+  updated_at: "2026-12-14T03:48:00Z"
+  status: "LOCAL_VERIFIED"
+  default_workflow_engine: "langgraph_v1"
+  completed:
+    - "10.3 Executed head-to-head PostgreSQL 18 comparison between legacy (13.547s, qa_passed=True, 2 sources, 0 retries) and langgraph_v1 (10.468s, qa_passed=True, 2 sources, ProductionRun completed, 0 retries)."
+    - "10.4 Switched ExecutionFeatures.workflow_engine and Settings.default_workflow_engine to 'langgraph_v1' for new jobs while preserving historical legacy jobs and explicit execution.workflow_engine='legacy' compatibility."
+  verification_command: "STUDIO_TEST_POSTGRES_DSN=postgresql+psycopg://postgres@127.0.0.1:55441/postgres uv run --no-sync python -m pytest tests/test_phase_g_langgraph_default.py -s -q --tb=short"
+  verification_result: "2 passed in 31.28s; full e2e/concurrency/finance/studio/voice/analytics regression passed when legacy fixtures declare execution.workflow_engine='legacy'."
+  next_action: "Checkpoint 7 (Phases H, I, J): Delayed usage/invoice reconciliation without double-counting, in-flight PG+media restore verification, load & security qualification"
+
+phase_hij_checkpoint_7:
+  updated_at: "2026-12-14T03:50:00Z"
+  status: "LOCAL_VERIFIED"
+  completed:
+    - "11.1-11.2 Added reconcile_invoice_adjustment + classify_financial_precision in backend/studio/finance.py and POST /api/v1/operations/billable-events/{event_id}/reconcile in platform_routes.py with invoice_reconciled rank=5 and idempotent delta reconciliation."
+    - "12.1-12.4 Verified PostgreSQL 18 pg_dump/psql + media restore with in-flight ambiguous coding & uncertain publication: media SHA-256 preserved, GC dry-run protected 100% referenced objects, worker blocked blind resubmit with REMOTE_SUBMISSION_UNKNOWN."
+    - "13.1-13.3 + 15 Verified 2-concurrent (wall=5.297s) and 4-concurrent (wall=8.032s) authored Web Canvas renders, seccomp profile/non-root Dockerfile checks, archive traversal rejection, and Chromium egress blocking."
+  verification_command: "STUDIO_TEST_POSTGRES_DSN=postgresql+psycopg://postgres@127.0.0.1:55441/postgres uv run --no-sync python -m pytest tests/test_phase_h_i_j_ops.py tests/test_usage_analytics.py -s -q --tb=short"
+  verification_result: "5 passed in 24.51s; ruff check backend tests migrations -> All checks passed!"
+  next_action: "Checkpoint 8 (Phase K): Real-backend Playwright creator E2E against live FastAPI + real rendered MP4"
+
+ux_redesign_complete_local_verified:
+  checkpoint_date: "2026-12-15"
+  status: "UX_REDESIGN_COMPLETE_LOCAL_VERIFIED"
+  current_schema_head: "0016_ux_redesign_foundations"
+  migrations_verified:
+    - "0015_ux_redesign_display_title.py"
+    - "0016_ux_redesign_foundations.py"
+  backend_additions:
+    - "backend/studio/projections.py (truthful JobProgressView, home summary, workflow readiness, central error taxonomy)"
+    - "backend/studio/reference_routes.py (draft session upload/get/media delete lifecycle)"
+    - "backend/studio/routes.py (non-destructive PATCH /projects/{id}/name, /settings/members, /notifications enhancements)"
+    - "backend/studio/api.py (PATCH /videos/{id}/title, GET /videos/{id}/progress, GET /home/summary, GET /providers/readiness, enriched GET /videos + /library + /reviews/queue)"
+  frontend_architecture:
+    shell: "web/src/app/{AppShell.tsx,AppRoutes.tsx,providers.tsx}"
+    design_system: "web/src/design-system/{tokens.css,icons.ts,components/*,patterns/*}"
+    shared_lib: "web/src/lib/{api-client.ts,cn.ts,error-messages.ts,event-stream.ts,permissions.ts,query-keys.ts,status-presentation.ts,time.ts,validation.ts}"
+    features:
+      - "home/HomePage.tsx"
+      - "videos/MyVideosPage.tsx"
+      - "projects/{ProjectsPage.tsx,ProjectDetailPage.tsx}"
+      - "create-video/{types.ts,CreateVideoContext.tsx,DraftReferencesPanel.tsx,CreateVideoPage.tsx}"
+      - "production/VideoProductionPage.tsx (preserves HybridEditorPanel core)"
+      - "review/{NeedsReviewPage.tsx,CreativePlanReviewPanel.tsx,CreativeScorecardSection.tsx,DeliveryVariantsPanel.tsx,FinalReviewWorkspace.tsx}"
+      - "publishing/{PublishingPage.tsx,PublisherComposer.tsx,publishing-types.ts}"
+      - "connections/{ConnectionsPage.tsx,ProviderSetupSheet.tsx,connections-types.ts}"
+      - "usage/UsagePage.tsx"
+      - "settings/SettingsPage.tsx"
+      - "autopilot/AutopilotPage.tsx"
+      - "skills/SkillsPage.tsx"
+      - "notifications/NotificationsPage.tsx"
+      - "auth/LoginPage.tsx"
+  verification_results:
+    ruff_check: "All checks passed! (backend tests migrations)"
+    alembic_check: "0016_ux_redesign_foundations (head) -> No new upgrade operations detected."
+    vitest_unit: "10 files passed, 21 passed in 9.92s"
+    tsc_and_vite_build: "tsc --noEmit 0 errors; vite build 1.10s"
+    playwright_e2e_and_axe: "7 passed in 55.6s (incl. @axe-core/playwright WCAG 2.2 AA, 24 screenshots desktop 1440px & mobile 390px, zero pill radii, overflow <=2px across 320..1920px)"
+    real_backend_browser_e2e_pg18: "tests/test_phase_k_real_browser_e2e.py -> 1 passed in 35.36s (1080x1920 6s MP4, mobileScrollWidth=390)"
+    full_backend_postgres_18: "160 passed, 4 skipped (docker reference container tests) in 892.74s"
+  external_gates_open:
+    - "Live paid external AI provider end-to-end execution (BLOCKED_EXTERNAL without authorized live spending/keys)"
+    - "Live YouTube/Instagram OAuth channel publishing verification (BLOCKED_EXTERNAL without connected test channels)"
+    - "Linux Docker daemon reference container tests (4 skipped locally)"
+
+creative_intelligence_v2:
+  status: PARTIAL_LOCAL_VERIFICATION
+  schema_head: "0017_intelligence_operations"
+  implemented:
+    - "Worker-backed public-source discovery, API cancellation, and exact candidate evidence handoff from both active pages"
+    - "Markdown, ZIP, and folder skill import with administrator security review and bounded read-only coding resources"
+    - "Role-specific structured specialist system instructions and final-context budget estimates"
+    - "Flexible first-draft timings, multi-shot scenes, and explicit manual fiction routing"
+    - "Adaptive isolated reference sampling and timestamped shot sampling for creative critique"
+  verification:
+    - "SQLite and disposable PostgreSQL 18 migration and schema checks passed"
+    - "Live local API/worker discovery completed with four public-source-backed candidates"
+    - "Local worker, fixture-provider and isolated-render tests documented in VERIFICATION.md"
+  external_verification: "Paid benchmark requires a defined spend authorization and managed provider entitlements. Publication requires approved test destinations and exact-version human approval."
+  remaining: "See Creative Intelligence V2 tracker in CURRENT_WORK.md."
+
+creative_intelligence_v2_continuation:
+  status: PARTIAL_LOCAL_VERIFICATION
+  schema_head: "0018_intelligence_finance"
+  delivered:
+    - "Standalone prompt, skill and reference operations share reservations, dispatch fencing, cancellation and invoice reconciliation"
+    - "Durable public GitHub and skills-command import pins a commit and submits the package for security review"
+    - "Consented reference analysis can be applied to the next creative brief, with deterministic local audio observations"
+    - "Full-project Studio hybrid validates and stores an immutable preview before final rendering"
+    - "Creative findings link actual sampled frames to timestamps and actionable repairs"
+  live_preflight: "OpenAI research and managed coding read-only GET checks passed. No paid operation sent in this checkpoint."
+
+creative_intelligence_v2_live_pilot:
+  status: BLOCKED_EXTERNAL
+  job_id: "4575628b-bed3-4640-afa5-32eb81572387"
+  authorization: "One manual managed attempt, AVS ceiling 0.95 USD, provider overrun limitation explicitly acknowledged"
+  error: "PAYMENT_REQUIRED on the first OpenAI creative director request"
+  observed_charge_micro_usd: 0
+  released_reservation_micro_usd: 950000
+  managed_session_created: false
+  mp4_created: false
+  worker: "stopped; dedicated pilot stack data retained"
+  evidence: ".studio-data/creative-v2-pilot-2026-12-15"
+
+creative_intelligence_v2_local_followup:
+  status: PARTIAL_LOCAL_VERIFICATION
+  schema_head: "0018_intelligence_finance"
+  pilot_worker: "stopped"
+  paid_calls: 0
+  delivered:
+    - "Versioned specialist request context manifest and technical projection"
+    - "Discovery cancellation on Create Video and Autopilot"
+    - "Sandboxed reference edit measurements and project media display"
+
+creative_v2_graph_registry:
+  status: LOCAL_VERIFIED
+  graph_version: '2.0.0'
+
+creative_v2_licensed_inputs:
+  status: LOCAL_VERIFIED
+  scope: 'Normalized reusable project PNGs in managed LangGraph coding'
+
+creative_v2_preview_repair_followup:
+  status: LOCAL_VERIFIED
+  pilot_worker: stopped
+  paid_calls: 0
+  implemented: 'Studio scene-parallel preview, preserved asset provenance and scoped repair planning'

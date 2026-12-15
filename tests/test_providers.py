@@ -1,3 +1,4 @@
+import base64
 import json
 
 import httpx
@@ -112,24 +113,32 @@ def test_stage1_uses_the_selected_provider_and_records_resolved_model(
     body_result,
     usage,
 ):
+    instructions = "Evaluate the supplied evidence as an editorial fact checker."
+
     def respond(request):
         assert (request.url.host, request.url.path) == (host, path)
         payload = json.loads(request.content)
         if provider_id == "openai":
+            assert payload["instructions"] == instructions
             assert payload["text"]["format"]["strict"] is True
             assert payload["max_output_tokens"] == 2048
             assert payload["store"] is False
         elif provider_id == "anthropic":
+            assert payload["system"] == instructions
             assert payload["output_config"]["format"]["type"] == "json_schema"
             assert payload["max_tokens"] == 2048
         else:
+            assert payload["systemInstruction"]["parts"] == [{"text": instructions}]
             assert payload["generationConfig"]["responseMimeType"] == "application/json"
             assert request.headers["x-goog-api-key"] == KEY["api_key"]
             assert KEY["api_key"] not in str(request.url)
         return httpx.Response(200, json=body_result)
 
     sandbox_http(respond)
-    result = providers.generate_spec(provider_id, KEY, "test-model", "A topic", SCHEMA, {"max_output_tokens": 2048})
+    result = providers.generate_spec(
+        provider_id, KEY, "test-model", "A topic", SCHEMA,
+        {"max_output_tokens": 2048, "system_instructions": instructions},
+    )
     assert result["spec"] == {"title": "Story"}
     assert result["model"] == "test-model-version"
     assert result["usage"] == usage
@@ -153,6 +162,28 @@ def test_stage1_enforces_original_schema(sandbox_http):
     with pytest.raises(providers.ProviderError) as error:
         providers.generate_spec("openai", KEY, "test-model", "A topic", SCHEMA, {})
     assert error.value.code == "SPEC_INVALID"
+    assert "[\"title\"]" in str(error.value)
+    assert "minLength=2" in str(error.value)
+
+
+def test_structured_output_error_hides_untrusted_map_keys_and_values(sandbox_http):
+    schema = {
+        "type": "object",
+        "properties": {"notes": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 3}}},
+        "required": ["notes"],
+    }
+    sandbox_http(lambda _: httpx.Response(200, json={
+        "status": "completed",
+        "output": [{"type": "message", "content": [{
+            "type": "output_text", "text": '{"notes":[{"key":"private-key","value":"private-value"}]}',
+        }]}],
+    }))
+    with pytest.raises(providers.ProviderError) as error:
+        providers.generate_spec("openai", KEY, "gpt-5.4-mini", "Topic", schema, {})
+    assert error.value.code == "SPEC_INVALID"
+    assert '["notes","*"]' in str(error.value)
+    assert "maxLength=3" in str(error.value)
+    assert "private" not in str(error.value)
 
 
 def test_openai_creates_an_isolated_session_and_persists_correlation(sandbox_http):
@@ -164,11 +195,23 @@ def test_openai_creates_an_isolated_session_and_persists_correlation(sandbox_htt
         assert payload["agent"]["model"] == "gpt-6-sol"
         assert payload["metadata"]["studio_ref"] == "attempt-5"
         assert payload["spend_control"] == {"limit": 25}
+        skill_file = next(file for file in payload["environment"]["files"] if file["path"].endswith("/skill_guidance.json"))
+        skill_payload = json.loads(base64.b64decode(skill_file["data"]))
+        assert skill_payload["delivery"] == "instruction_only"
+        assert skill_payload["skills"][0]["guidance"] == "Leave room for the title."
+        assert skill_payload["read_only_resources"]["1" * 64]["files"] == {"references/notes.md": "Use high contrast."}
+        assert "Leave room for the title." not in payload["agent"]["instructions"]
         assert KEY["api_key"] not in request.content.decode()
         return httpx.Response(200, json={"id": "sess_1", "environment": {"id": "env_1"}})
 
     sandbox_http(respond)
-    result = providers.submit("openai_agents", KEY, "attempt-5", {"budget_cents": 25})
+    result = providers.submit("openai_agents", KEY, "attempt-5", {
+        "budget_cents": 25,
+        "skills_manifest": {"skills": [
+            {"id": "quiet-title", "version": "1.0.0", "sha256": "1" * 64, "guidance": "Leave room for the title."},
+        ]},
+        "skill_resources": {"1" * 64: {"files": {"references/notes.md": "Use high contrast."}, "withheld": []}},
+    })
     assert result["remote_id"] == "sess_1"
     assert result["environment_id"] == "env_1"
 

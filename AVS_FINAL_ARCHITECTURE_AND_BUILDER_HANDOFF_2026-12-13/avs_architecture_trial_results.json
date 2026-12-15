@@ -1,0 +1,73 @@
+{
+  "purpose": "isolated architecture experiments, not AVS end-to-end tests",
+  "video_qa": [
+    {
+      "variant": "portrait_master",
+      "width": 360,
+      "height": 640,
+      "codec": "h264",
+      "circle_width_height_ratio": 1.0,
+      "bytes": 9628,
+      "sha256": "0108559ad7fec664be"
+    },
+    {
+      "variant": "bad_stretched_16x9",
+      "width": 640,
+      "height": 360,
+      "codec": "h264",
+      "circle_width_height_ratio": 3.194,
+      "bytes": 10319,
+      "sha256": "887baa8e3d031cd74b"
+    },
+    {
+      "variant": "letterboxed_16x9",
+      "width": 640,
+      "height": 360,
+      "codec": "h264",
+      "circle_width_height_ratio": 1.0,
+      "bytes": 6158,
+      "sha256": "9cfb45282ce17c754c"
+    },
+    {
+      "variant": "recomposed_16x9",
+      "width": 640,
+      "height": 360,
+      "codec": "h264",
+      "circle_width_height_ratio": 1.0,
+      "bytes": 9294,
+      "sha256": "5c4fbe0a7b6ed7ecc3"
+    }
+  ],
+  "equivalent_media_groups": [
+    [
+      "ig_reels",
+      "yt_shorts"
+    ],
+    [
+      "yt_standard"
+    ]
+  ],
+  "illustrative_costs": {
+    "three_full_independent_pipelines_usd": "10.05",
+    "one_shared_pipeline_three_outputs_usd": "4.05",
+    "relative_savings_pct": "59.70"
+  },
+  "concurrency_trial": {
+    "threads": 8,
+    "budget_cap_cents": 1000,
+    "requested_each_cents": 180,
+    "accepted": 5,
+    "rejected": 3,
+    "reserved_cents": 900,
+    "duplicate_request_count": 0
+  },
+  "unknown_provider_acceptance": "reconcile_or_block",
+  "conclusions": [
+    "Blind scale to another aspect ratio visibly distorts shapes.",
+    "Aspect-preserving pad preserves geometry but leaves empty margins and does not accomplish artistic landscape reflow.",
+    "For a new composition ratio, source-authored re-layout is needed rather than mere transcode.",
+    "Distinct target rows can reuse byte-identical encoding where effective media requirements are equal, even when platform QA policies differ.",
+    "Atomic cap check plus reservation prevents concurrent overspending in this synthetic SQLite experiment.",
+    "An unknown remote acceptance must stop repeated paid dispatch and trigger reconciliation."
+  ]
+}

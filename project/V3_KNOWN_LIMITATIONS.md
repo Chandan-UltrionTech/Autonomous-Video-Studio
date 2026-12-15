@@ -1,0 +1,13 @@
+# V3 known limitations
+
+| Severity | Status | Dependency or remaining work | User-visible behavior and next action |
+|---|---|---|---|
+| P0 | blocked_external | A historical local administrator credential matched a stored account before this run. | The demo uses a disposable workspace with a fresh credential. Authorize account rotation through `python -m studio rotate-admin-password` before exposing the affected installation. |
+| P0 | blocked_external | Authorized, funded provider access for real Stage 1 and managed Stage 2 execution. | Setup reports unavailable credentials or access. Provision an authorized billed project, confirm the cap and run the manual and Autopilot DG acceptance proofs. The fixture runs render real local MP4s from fixture-authored source. |
+| P0 | blocked_external | Authorized YouTube and Instagram test accounts, OAuth applications and exact-artifact publishing approval. | Connections disclose setup requirements and prepared artifacts remain reviewable. Verify returned platform IDs in approved private/test-channel runs. |
+| P1 | partial | Creative vision is opt-in and limited to GPT-5.4 mini, at most four inspected normalized PNGs, 1024 px per dimension and 2 MiB each. | Setup and Activity disclose image versus text delivery. Main production uses text for audio/video, unsupported models and over-limit assets. Extend through bounded representative frame artifacts or separately authorized provider modalities. |
+| P1 | partial | The curated skill pilot supports one instruction-only package with Self-Managed OpenAI. | The library and job show whether guidance was supplied. Live use, managed-provider installation, workspace package management and sandboxed executable skills remain future work. |
+| P1 | partial | Basic timeline editing supports planned operations. Connected-model execution requires a billed connection. | Use Basic rules for the demo. Drag trim, multitrack direct manipulation, source element editing and waveform rendering are unimplemented. |
+| P1 | partial | The source-coding Create contract supports portrait output. Direct video generation and the viewer have their own existing aspect capabilities. | The creator form retains supported portrait sizes and rates. Non-portrait source production needs dedicated runtime and acceptance proof. |
+| P1 | partial | The browser evidence covered viewport widths and key keyboard flows. | Full screen-reader testing, exact V2 before screenshots and every review/publishing readiness state remain unverified in this run. |
+| P1 | partial | Source export checks fail closed when eligible files remain untracked. | The working tree still includes prior and V3 untracked sources. Review and stage intended files before requesting a complete release ZIP. |

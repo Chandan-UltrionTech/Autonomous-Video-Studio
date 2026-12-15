@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from ..contracts import Error
 from .audio import child_env
+from .render_socket import execute, socket_path, socket_status
 
 _MAX_OUTPUT = 128 * 1024**2
 _MAX_INPUT = 192 * 1024**2
@@ -61,7 +62,7 @@ os.close(output_fd)
 
 
 def _configuration() -> tuple[str, str] | None:
-    docker = shutil.which("docker")
+    docker = shutil.which("docker.exe" if os.name == "nt" else "docker")
     image = os.getenv("STUDIO_PYTHON_SANDBOX_IMAGE", "")
     if docker and re.fullmatch(r"(?:[A-Za-z0-9][A-Za-z0-9_.:/-]*@)?sha256:[a-f0-9]{64}", image):
         return docker, image
@@ -69,6 +70,8 @@ def _configuration() -> tuple[str, str] | None:
 
 
 def python_sandbox_ready() -> bool:
+    if socket_path():
+        return socket_status().get("python_frame") is True
     runtime = _configuration()
     if not runtime:
         return False
@@ -84,6 +87,12 @@ def python_sandbox_ready() -> bool:
 def run_project_python(
     project: Path, script: Path, args: list[str], outputs: dict[str, Path], *, timeout: int,
 ) -> None:
+    if socket_path():
+        execute(
+            project, outputs, profile="python_frame", timeout=timeout,
+            script=script.relative_to(project).as_posix(), args=args,
+        )
+        return
     configuration = _configuration()
     if not configuration:
         raise Error("RUNTIME_NOT_READY", "This project needs a configured isolated Python render runtime.", 503)

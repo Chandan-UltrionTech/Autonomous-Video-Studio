@@ -1,19 +1,24 @@
 import re
+import sqlite3
 from contextlib import contextmanager
 from functools import lru_cache
 from uuid import uuid4
 
 from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     create_engine,
+    delete,
     event,
     select,
     text,
@@ -45,6 +50,30 @@ class Workspace(Base):
     settings: Mapped[dict] = mapped_column(JSON, default=lambda: Settings().model_dump())
 
 
+class IntelligenceOperation(Base):
+    __tablename__ = "intelligence_operations"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "requested_by", "idempotency_key"),
+        Index("ix_intelligence_queue", "status", "next_at", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    requested_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    operation_type: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(24))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict] = mapped_column(JSON)
+    result: Mapped[list | dict | None] = mapped_column(JSON)
+    error: Mapped[dict | None] = mapped_column(JSON)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_token: Mapped[str | None] = mapped_column(String(36))
+    next_at: Mapped[str] = mapped_column(String(40), default=now)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (UniqueConstraint("workspace_id", "email"),)
@@ -70,15 +99,59 @@ class LoginWindow(Base):
     attempts: Mapped[int] = mapped_column(Integer)
 
 
-class Job(Base):
-    __tablename__ = "jobs"
-    __table_args__ = (UniqueConstraint("workspace_id", "idempotency_key"),)
+class Project(Base):
+    __tablename__ = "projects"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "creation_key"),
+        Index("ix_projects_workspace_updated", "workspace_id", "updated_at", "id"),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(String(160))
+    name_manual: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    is_draft: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), index=True)
+    draft_expires_at: Mapped[str | None] = mapped_column(String(40))
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    creation_key: Mapped[str | None] = mapped_column(String(128))
+    creation_hash: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str | None] = mapped_column(String(40), default=now)
+
+
+class MediaAsset(Base):
+    __tablename__ = "media_assets"
+    __table_args__ = (UniqueConstraint("project_id", "source_sha256", "role"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    label: Mapped[str] = mapped_column(String(160))
+    source_type: Mapped[str] = mapped_column(String(40))
+    role: Mapped[str] = mapped_column(String(40))
+    rights: Mapped[str] = mapped_column(String(40))
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(Integer)
+    mime: Mapped[str] = mapped_column(String(80))
+    details: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "idempotency_key"),
+        Index("ix_jobs_workspace_updated", "workspace_id", "updated_at", "id"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     idempotency_key: Mapped[str] = mapped_column(String(128))
     request_hash: Mapped[str] = mapped_column(String(64))
     topic: Mapped[str | None] = mapped_column(String(300))
+    display_title: Mapped[str | None] = mapped_column(String(200))
+    display_title_manual: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     status: Mapped[str] = mapped_column(String(40), index=True)
     config: Mapped[dict] = mapped_column(JSON)
     applied: Mapped[dict] = mapped_column(JSON)
@@ -135,7 +208,39 @@ class StageArtifact(Base):
     scene_id: Mapped[str] = mapped_column(String(80))
     sha256: Mapped[str] = mapped_column(String(64))
     size: Mapped[int] = mapped_column(Integer)
+    provider_id: Mapped[str | None] = mapped_column(String(40))
+    model_id: Mapped[str | None] = mapped_column(String(160))
+    voice_id: Mapped[str | None] = mapped_column(String(200))
+    speaker_id: Mapped[str | None] = mapped_column(String(80))
+    duration_seconds: Mapped[float | None] = mapped_column(Float)
+    sample_rate: Mapped[int | None] = mapped_column(Integer)
+    channels: Mapped[int | None] = mapped_column(Integer)
+    codec: Mapped[str | None] = mapped_column(String(40))
+    details: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
     created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class CustomVoice(Base):
+    __tablename__ = "custom_voices"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    provider_id: Mapped[str] = mapped_column(String(40))
+    provider_voice_id: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    owner_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    allowed_project_ids: Mapped[list] = mapped_column(JSON, default=list)
+    consent_status: Mapped[str] = mapped_column(String(40))
+    consent_reference: Mapped[str | None] = mapped_column(String(240))
+    consent_recorded_at: Mapped[str | None] = mapped_column(String(40))
+    rights_declaration: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(30), index=True)
+    error_message: Mapped[str | None] = mapped_column(String(500))
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+    revoked_at: Mapped[str | None] = mapped_column(String(40))
 
 
 class Version(Base):
@@ -178,6 +283,7 @@ class Review(Base):
     asset_hash: Mapped[str] = mapped_column(String(64))
     metadata_hash: Mapped[str | None] = mapped_column(String(64))
     release: Mapped[dict | None] = mapped_column(JSON)
+    creative_scorecard: Mapped[dict | None] = mapped_column(JSON)
     comments: Mapped[str] = mapped_column(Text)
     revoked_at: Mapped[str | None] = mapped_column(String(40))
     idempotency_key: Mapped[str] = mapped_column(String(128))
@@ -230,6 +336,9 @@ class Publication(Base):
     review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id"))
     account_id: Mapped[str] = mapped_column(ForeignKey("publish_accounts.id"))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    delivery_variant_id: Mapped[str | None] = mapped_column(ForeignKey("delivery_variants.id"), index=True)
+    outbox_message_id: Mapped[str | None] = mapped_column(String(36))
+    release_snapshot: Mapped[dict | None] = mapped_column(JSON)
     asset_hash: Mapped[str] = mapped_column(String(64))
     metadata_hash: Mapped[str] = mapped_column(String(64))
     idempotency_key: Mapped[str] = mapped_column(String(128))
@@ -271,11 +380,93 @@ class Topic(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=now)
 
 
+class ProviderOperation(Base):
+    __tablename__ = "provider_operations"
+    __table_args__ = (UniqueConstraint("workspace_id", "idempotency_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    reservation_id: Mapped[str | None] = mapped_column(ForeignKey("budget_reservations.id"), index=True)
+    domain: Mapped[str] = mapped_column(String(30))
+    provider_id: Mapped[str] = mapped_column(String(40))
+    model_id: Mapped[str] = mapped_column(String(160))
+    operation_type: Mapped[str] = mapped_column(String(40))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    attempt_ref: Mapped[str] = mapped_column(String(120))
+    remote_operation_id: Mapped[str | None] = mapped_column(String(240))
+    state: Mapped[str] = mapped_column(String(40), index=True)
+    dispatch_attempted: Mapped[bool] = mapped_column(Boolean, default=False)
+    request_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    result_metadata: Mapped[dict] = mapped_column(JSON, default=dict)
+    output_asset_id: Mapped[str | None] = mapped_column(ForeignKey("media_assets.id"))
+    estimated_cost_usd: Mapped[float | None] = mapped_column(Float)
+    observed_cost_usd: Mapped[float | None] = mapped_column(Float)
+    cost_basis: Mapped[str] = mapped_column(String(24), default="unavailable")
+    error: Mapped[dict | None] = mapped_column(JSON)
+    lease_owner: Mapped[str | None] = mapped_column(String(36))
+    lease_until: Mapped[str | None] = mapped_column(String(40))
+    next_at: Mapped[str] = mapped_column(String(40), default=now)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class TimelineRevision(Base):
+    __tablename__ = "timeline_revisions"
+    __table_args__ = (UniqueConstraint("project_id", "version_number"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    parent_revision_id: Mapped[str | None] = mapped_column(String(36))
+    version_number: Mapped[int] = mapped_column(Integer)
+    timebase_fps: Mapped[int] = mapped_column(Integer)
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    total_frames: Mapped[int] = mapped_column(Integer)
+    timeline_json: Mapped[dict] = mapped_column(JSON)
+    sha256: Mapped[str] = mapped_column(String(64))
+    edit_instruction: Mapped[str | None] = mapped_column(Text)
+    edit_plan: Mapped[dict | None] = mapped_column(JSON)
+    rendered_version_id: Mapped[str | None] = mapped_column(String(36))
+    result_metadata: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(30), index=True, default="draft")
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class EditSession(Base):
+    __tablename__ = "edit_sessions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    base_revision_id: Mapped[str] = mapped_column(ForeignKey("timeline_revisions.id"), index=True)
+    target_revision_id: Mapped[str | None] = mapped_column(String(36))
+    instruction: Mapped[str] = mapped_column(Text)
+    edit_plan: Mapped[dict] = mapped_column(JSON)
+    strategy: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(30), index=True)
+    estimated_cost_usd: Mapped[float | None] = mapped_column(Float)
+    actual_cost_usd: Mapped[float | None] = mapped_column(Float)
+    execution_log: Mapped[list] = mapped_column(JSON, default=list)
+    error: Mapped[dict | None] = mapped_column(JSON)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
 class Usage(Base):
     __tablename__ = "usage"
+    __table_args__ = (
+        Index("ix_usage_workspace_created", "workspace_id", "created_at", "id"),
+        Index("ix_usage_job_created", "job_id", "created_at", "id"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
-    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"))
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"))
+    operation_id: Mapped[str | None] = mapped_column(ForeignKey("provider_operations.id"), index=True)
     provider: Mapped[str] = mapped_column(String(50))
     model: Mapped[str | None] = mapped_column(String(200))
     stage: Mapped[str] = mapped_column(String(30))
@@ -296,6 +487,450 @@ class Audit(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=now)
 
 
+class ProductionRun(Base):
+    __tablename__ = "production_runs"
+    __table_args__ = (UniqueConstraint("workspace_id", "thread_id"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    parent_run_id: Mapped[str | None] = mapped_column(String(36))
+    graph_name: Mapped[str] = mapped_column(String(64))
+    graph_version: Mapped[str] = mapped_column(String(32))
+    workflow_engine: Mapped[str] = mapped_column(String(32), default="langgraph_v1")
+    thread_id: Mapped[str] = mapped_column(String(160), index=True)
+    status: Mapped[str] = mapped_column(String(40), index=True)
+    current_node: Mapped[str | None] = mapped_column(String(64))
+    feature_flags: Mapped[dict] = mapped_column(JSON, default=dict)
+    model_policy: Mapped[dict] = mapped_column(JSON, default=dict)
+    budget_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    checkpoint_meta: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    production_run_id: Mapped[str] = mapped_column(ForeignKey("production_runs.id"), index=True)
+    agent_id: Mapped[str] = mapped_column(String(64), index=True)
+    agent_version: Mapped[str] = mapped_column(String(32))
+    scene_id: Mapped[str | None] = mapped_column(String(80), index=True)
+    node_name: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    provider: Mapped[str | None] = mapped_column(String(40))
+    model: Mapped[str | None] = mapped_column(String(200))
+    reasoning_effort: Mapped[str | None] = mapped_column(String(32))
+    skill_versions: Mapped[list] = mapped_column(JSON, default=list)
+    input_hashes: Mapped[dict] = mapped_column(JSON, default=dict)
+    output_artifact_ids: Mapped[list] = mapped_column(JSON, default=list)
+    tool_calls: Mapped[list] = mapped_column(JSON, default=list)
+    usage: Mapped[dict] = mapped_column(JSON, default=dict)
+    estimated_cost_usd: Mapped[float | None] = mapped_column(Float)
+    actual_cost_usd: Mapped[float | None] = mapped_column(Float)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    error: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class CreativeArtifact(Base):
+    __tablename__ = "creative_artifacts"
+    __table_args__ = (UniqueConstraint("production_run_id", "artifact_type", "scene_key", "version_number"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    production_run_id: Mapped[str] = mapped_column(ForeignKey("production_runs.id"), index=True)
+    agent_run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"), index=True)
+    scene_id: Mapped[str | None] = mapped_column(String(80), index=True)
+    scene_key: Mapped[str] = mapped_column(String(80), default="_global")
+    artifact_type: Mapped[str] = mapped_column(String(64), index=True)
+    schema_version: Mapped[str] = mapped_column(String(24), default="1.0.0")
+    version_number: Mapped[int] = mapped_column(Integer, default=1)
+    content_hash: Mapped[str] = mapped_column(String(64), index=True)
+    storage_key: Mapped[str | None] = mapped_column(String(120))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    producer_agent: Mapped[str] = mapped_column(String(64))
+    parent_artifact_id: Mapped[str | None] = mapped_column(String(36))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class SceneTask(Base):
+    __tablename__ = "scene_tasks"
+    __table_args__ = (UniqueConstraint("production_run_id", "scene_id", "stage"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    production_run_id: Mapped[str] = mapped_column(ForeignKey("production_runs.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), index=True)
+    scene_id: Mapped[str] = mapped_column(String(80), index=True)
+    stage: Mapped[str] = mapped_column(String(32))
+    task_key: Mapped[str] = mapped_column(String(128))
+    dependency_fingerprint: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32), index=True, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_owner: Mapped[str | None] = mapped_column(String(36))
+    lease_until: Mapped[str | None] = mapped_column(String(40))
+    next_at: Mapped[str] = mapped_column(String(40), default=now)
+    output_artifact_id: Mapped[str | None] = mapped_column(String(36))
+    render_storage_key: Mapped[str | None] = mapped_column(String(120))
+    render_sha256: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class ArtifactDependency(Base):
+    __tablename__ = "artifact_dependencies"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    production_run_id: Mapped[str] = mapped_column(ForeignKey("production_runs.id"), index=True)
+    upstream_artifact_id: Mapped[str] = mapped_column(ForeignKey("creative_artifacts.id"), index=True)
+    consumer_artifact_id: Mapped[str] = mapped_column(ForeignKey("creative_artifacts.id"), index=True)
+    consumer_scene_id: Mapped[str | None] = mapped_column(String(80))
+    dependency_kind: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class PlatformProfile(Base):
+    __tablename__ = "platform_profiles"
+    __table_args__ = (UniqueConstraint("platform", "surface", "spec_version"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(40), index=True)
+    surface: Mapped[str] = mapped_column(String(40), index=True)
+    spec_version: Mapped[str] = mapped_column(String(32))
+    effective_date: Mapped[str] = mapped_column(String(40))
+    last_verified_at: Mapped[str] = mapped_column(String(40))
+    source_urls: Mapped[list] = mapped_column(JSON, default=list)
+    accepted_constraints: Mapped[dict] = mapped_column(JSON, default=dict)
+    recommended_output: Mapped[dict] = mapped_column(JSON, default=dict)
+    cover_rules: Mapped[dict] = mapped_column(JSON, default=dict)
+    safe_zone_rules: Mapped[dict] = mapped_column(JSON, default=dict)
+    account_requirements: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    profile_hash: Mapped[str] = mapped_column(String(64))
+
+
+class ProductionTarget(Base):
+    __tablename__ = "production_targets"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), index=True)
+    platform_profile_id: Mapped[str] = mapped_column(ForeignKey("platform_profiles.id"), index=True)
+    profile_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    profile_snapshot_hash: Mapped[str] = mapped_column(String(64))
+    publish_account_id: Mapped[str | None] = mapped_column(ForeignKey("publish_accounts.id"), index=True)
+    export_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    desired_metadata: Mapped[dict] = mapped_column(JSON, default=dict)
+    selection_order: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(40), index=True, default="planned")
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class OutputPlan(Base):
+    __tablename__ = "output_plans"
+    __table_args__ = (UniqueConstraint("job_id"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), index=True)
+    source_contract_hash: Mapped[str] = mapped_column(String(64))
+    creative_plan_hash: Mapped[str | None] = mapped_column(String(64))
+    targets_hash: Mapped[str] = mapped_column(String(64))
+    plan_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    immutable_digest: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class DeliverySet(Base):
+    __tablename__ = "delivery_sets"
+    __table_args__ = (UniqueConstraint("job_id", "set_number"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), index=True)
+    source_version_id: Mapped[str] = mapped_column(ForeignKey("versions.id"), index=True)
+    set_number: Mapped[int] = mapped_column(Integer)
+    manifest_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    manifest_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(40), index=True, default="qa_pending")
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class DeliveryVariant(Base):
+    __tablename__ = "delivery_variants"
+    __table_args__ = (UniqueConstraint("delivery_set_id", "target_id"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    delivery_set_id: Mapped[str] = mapped_column(ForeignKey("delivery_sets.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), index=True)
+    source_version_id: Mapped[str] = mapped_column(ForeignKey("versions.id"), index=True)
+    target_id: Mapped[str] = mapped_column(ForeignKey("production_targets.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(40), index=True)
+    surface: Mapped[str] = mapped_column(String(40))
+    account_id: Mapped[str | None] = mapped_column(ForeignKey("publish_accounts.id"), index=True)
+    profile_snapshot_hash: Mapped[str] = mapped_column(String(64))
+    adaptation_strategy: Mapped[str] = mapped_column(String(32))
+    render_fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    storage_key: Mapped[str] = mapped_column(String(120))
+    media_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    cover_storage_key: Mapped[str | None] = mapped_column(String(120))
+    cover_sha256: Mapped[str | None] = mapped_column(String(64))
+    captions_storage_key: Mapped[str | None] = mapped_column(String(120))
+    captions_sha256: Mapped[str | None] = mapped_column(String(64))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    fps: Mapped[float] = mapped_column(Float)
+    codec: Mapped[str] = mapped_column(String(32))
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    file_size: Mapped[int] = mapped_column(Integer)
+    audio_attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    qa_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    metadata_sha256: Mapped[str] = mapped_column(String(64))
+    publish_eligible: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(40), index=True, default="ready_for_approval")
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class DeliveryApproval(Base):
+    __tablename__ = "delivery_approvals"
+    __table_args__ = (UniqueConstraint("variant_id", "idempotency_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    delivery_set_id: Mapped[str] = mapped_column(ForeignKey("delivery_sets.id"), index=True)
+    variant_id: Mapped[str] = mapped_column(ForeignKey("delivery_variants.id"), index=True)
+    target_id: Mapped[str] = mapped_column(ForeignKey("production_targets.id"), index=True)
+    account_id: Mapped[str | None] = mapped_column(ForeignKey("publish_accounts.id"), index=True)
+    asset_hash: Mapped[str] = mapped_column(String(64))
+    metadata_hash: Mapped[str] = mapped_column(String(64))
+    source_version_hash: Mapped[str] = mapped_column(String(64))
+    schedule_hash: Mapped[str] = mapped_column(String(64))
+    reviewer_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    decision: Mapped[str] = mapped_column(String(20))
+    comments: Mapped[str] = mapped_column(Text, default="")
+    release: Mapped[dict | None] = mapped_column(JSON)
+    revoked_at: Mapped[str | None] = mapped_column(String(40))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class PriceCard(Base):
+    __tablename__ = "price_cards"
+    id: Mapped[str] = mapped_column(String(96), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(40), index=True)
+    model: Mapped[str] = mapped_column(String(160), index=True)
+    capability: Mapped[str] = mapped_column(String(40), index=True)
+    tariff_unit: Mapped[str] = mapped_column(String(40))
+    input_micro_usd: Mapped[int | None] = mapped_column(BigInteger)
+    output_micro_usd: Mapped[int | None] = mapped_column(BigInteger)
+    cached_read_micro_usd: Mapped[int | None] = mapped_column(BigInteger)
+    cached_write_micro_usd: Mapped[int | None] = mapped_column(BigInteger)
+    fixed_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0)
+    region: Mapped[str] = mapped_column(String(40), default="global")
+    tier: Mapped[str] = mapped_column(String(40), default="standard")
+    effective_from: Mapped[str] = mapped_column(String(40), index=True)
+    effective_until: Mapped[str | None] = mapped_column(String(40))
+    source_url: Mapped[str] = mapped_column(String(500))
+    verified_at: Mapped[str] = mapped_column(String(40))
+    verified_status: Mapped[str] = mapped_column(String(32))
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class ProductionQuote(Base):
+    __tablename__ = "production_quotes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    quote_hash: Mapped[str] = mapped_column(String(64), index=True)
+    request_hash: Mapped[str] = mapped_column(String(64), index=True)
+    request_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    targets_snapshot: Mapped[list] = mapped_column(JSON, default=list)
+    model_policy_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    tariff_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    low_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    expected_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    conservative_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    shared_expected_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    incremental_expected_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    unknown_components: Mapped[list] = mapped_column(JSON, default=list)
+    assumptions: Mapped[dict] = mapped_column(JSON, default=dict)
+    confidence: Mapped[str] = mapped_column(String(32))
+    ceiling_micro_usd: Mapped[int | None] = mapped_column(BigInteger)
+    authorization_status: Mapped[str] = mapped_column(String(32), index=True, default="pending")
+    authorized_by: Mapped[str | None] = mapped_column(String(36))
+    authorized_at: Mapped[str | None] = mapped_column(String(40))
+    expires_at: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class WorkspaceBudget(Base):
+    __tablename__ = "workspace_budgets"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    daily_cap_micro_usd: Mapped[int] = mapped_column(BigInteger, default=10_000_000)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class BudgetReservation(Base):
+    __tablename__ = "budget_reservations"
+    __table_args__ = (UniqueConstraint("workspace_id", "idempotency_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    quote_id: Mapped[str | None] = mapped_column(ForeignKey("production_quotes.id"), index=True)
+    intelligence_operation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("intelligence_operations.id"), unique=True,
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    reserved_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    committed_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0)
+    settled_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0)
+    released_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0)
+    status: Mapped[str] = mapped_column(String(32), index=True, default="active")
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class BudgetMovement(Base):
+    __tablename__ = "budget_movements"
+    __table_args__ = (UniqueConstraint("workspace_id", "idempotency_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    reservation_id: Mapped[str | None] = mapped_column(ForeignKey("budget_reservations.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    movement_type: Mapped[str] = mapped_column(String(32), index=True)
+    amount_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class BillableEvent(Base):
+    __tablename__ = "billable_events"
+    __table_args__ = (UniqueConstraint("workspace_id", "event_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    operation_id: Mapped[str | None] = mapped_column(ForeignKey("provider_operations.id"), index=True)
+    target_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    provider: Mapped[str] = mapped_column(String(40), index=True)
+    model: Mapped[str | None] = mapped_column(String(160))
+    stage: Mapped[str] = mapped_column(String(40), index=True)
+    provider_request_id: Mapped[str | None] = mapped_column(String(200))
+    event_key: Mapped[str] = mapped_column(String(160))
+    usage_metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    cost_micro_usd: Mapped[int | None] = mapped_column(BigInteger)
+    cost_basis: Mapped[str] = mapped_column(String(32), default="unavailable")
+    tariff_version: Mapped[str | None] = mapped_column(String(64))
+    reconciliation_version: Mapped[int] = mapped_column(Integer, default=1)
+    allocation_scope: Mapped[str] = mapped_column(String(32), default="shared")
+    state: Mapped[str] = mapped_column(String(32), index=True, default="prepared")
+    created_at: Mapped[str] = mapped_column(String(40), default=now, index=True)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class SkillPackage(Base):
+    __tablename__ = "skill_packages"
+    __table_args__ = (
+        Index("uq_personal_skill_slug", "workspace_id", "owner_user_id", "slug", unique=True,
+              sqlite_where=text("scope = 'personal'"), postgresql_where=text("scope = 'personal'")),
+        Index("uq_team_skill_slug", "workspace_id", "slug", unique=True,
+              sqlite_where=text("scope = 'team'"), postgresql_where=text("scope = 'team'")),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    slug: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(1024))
+    scope: Mapped[str] = mapped_column(String(24), default="personal")
+    owner_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    license: Mapped[str] = mapped_column(String(160), default="Workspace Private")
+    status: Mapped[str] = mapped_column(String(24), index=True, default="active")
+    active_version_id: Mapped[str | None] = mapped_column(String(36))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class SkillVersion(Base):
+    __tablename__ = "skill_versions"
+    __table_args__ = (UniqueConstraint("package_id", "version_number"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    package_id: Mapped[str] = mapped_column(ForeignKey("skill_packages.id"), index=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    version_number: Mapped[int] = mapped_column(Integer)
+    version_label: Mapped[str] = mapped_column(String(32))
+    package_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    storage_key: Mapped[str] = mapped_column(String(120))
+    frontmatter: Mapped[dict] = mapped_column(JSON, default=dict)
+    instructions: Mapped[str] = mapped_column(Text, default="")
+    file_manifest: Mapped[list] = mapped_column(JSON, default=list)
+    has_scripts: Mapped[bool] = mapped_column(Boolean, default=False)
+    execution_policy: Mapped[str] = mapped_column(String(32), default="instruction_only")
+    security_warnings: Mapped[list] = mapped_column(JSON, default=list)
+    compatible_providers: Mapped[list] = mapped_column(JSON, default=list)
+    supported_roles: Mapped[list] = mapped_column(JSON, default=list)
+    approval_status: Mapped[str] = mapped_column(String(24), default="pending_review")
+    approved_by: Mapped[str | None] = mapped_column(String(36))
+    approved_at: Mapped[str | None] = mapped_column(String(40))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class SkillRoleAssignment(Base):
+    __tablename__ = "skill_role_assignments"
+    __table_args__ = (UniqueConstraint("workspace_id", "project_id", "package_id", "role"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    package_id: Mapped[str] = mapped_column(ForeignKey("skill_packages.id"), index=True)
+    version_id: Mapped[str] = mapped_column(ForeignKey("skill_versions.id"))
+    role: Mapped[str] = mapped_column(String(40), index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class OutboxMessage(Base):
+    __tablename__ = "outbox_messages"
+    __table_args__ = (UniqueConstraint("workspace_id", "operation_type", "idempotency_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    operation_type: Mapped[str] = mapped_column(String(48), index=True)
+    aggregate_id: Mapped[str] = mapped_column(String(64), index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(32), index=True, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_at: Mapped[str] = mapped_column(String(40), default=now, index=True)
+    lease_owner: Mapped[str | None] = mapped_column(String(36))
+    lease_until: Mapped[str | None] = mapped_column(String(40))
+    error: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class ResourceLease(Base):
+    __tablename__ = "resource_leases"
+    __table_args__ = (UniqueConstraint("resource_kind", "resource_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str | None] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    resource_kind: Mapped[str] = mapped_column(String(32), index=True)
+    resource_key: Mapped[str] = mapped_column(String(120), index=True)
+    holder_id: Mapped[str] = mapped_column(String(64), index=True)
+    lease_until: Mapped[str] = mapped_column(String(40), index=True)
+    heartbeat_at: Mapped[str] = mapped_column(String(40), default=now)
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
 @lru_cache
 def engine(dsn):
     options = {"pool_pre_ping": True}
@@ -308,6 +943,12 @@ def engine(dsn):
         def configure(connection, _record):
             cursor = connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=15000")
+            if ":memory:" not in dsn and "mode=ro" not in dsn:
+                try:
+                    cursor.execute("PRAGMA journal_mode=WAL")
+                except sqlite3.OperationalError:
+                    pass
             cursor.close()
 
     return result
@@ -316,14 +957,32 @@ def engine(dsn):
 @contextmanager
 def db(config, *, write=False):
     with Session(engine(config.dsn), expire_on_commit=False) as session:
-        if write:
-            if session.bind.dialect.name == "sqlite":
-                session.execute(text("BEGIN IMMEDIATE"))
-            else:
-                session.execute(text("SELECT pg_advisory_xact_lock(738132700)"))
+        if write and session.bind.dialect.name == "sqlite":
+            session.execute(text("BEGIN IMMEDIATE"))
         yield session
         if write:
             session.commit()
+
+
+def lock_workspace(session: Session, workspace_id: str) -> Workspace | None:
+    """Acquire a narrow workspace-scoped row lock on PostgreSQL (SQLite already uses BEGIN IMMEDIATE)."""
+    if session.bind.dialect.name == "postgresql":
+        return session.scalar(select(Workspace).where(Workspace.id == workspace_id).with_for_update().execution_options(populate_existing=True))
+    return session.get(Workspace, workspace_id)
+
+
+def lock_row(session: Session, model, row_id: str):
+    """Acquire a row-level FOR UPDATE lock on PostgreSQL for narrow state transitions."""
+    if session.bind.dialect.name == "postgresql":
+        return session.scalar(select(model).where(model.id == row_id).with_for_update().execution_options(populate_existing=True))
+    return session.get(model, row_id)
+
+
+def with_skip_locked(query, session: Session):
+    """Apply SKIP LOCKED on PostgreSQL queue claims to avoid cross-worker blocking."""
+    if session.bind.dialect.name == "postgresql":
+        return query.with_for_update(skip_locked=True)
+    return query
 
 
 def create_schema(config):
@@ -352,3 +1011,23 @@ def bootstrap(config, name, email, password):
             )
         )
     return slug
+
+
+def rotate_admin_password(config, workspace_slug: str, email: str, password: str) -> int:
+    if len(password) < 14:
+        raise ValueError("Use at least 14 characters.")
+    with db(config, write=True) as session:
+        admin = session.scalar(
+            select(User).join(Workspace).where(Workspace.slug == workspace_slug, User.email == email.lower())
+        )
+        if admin is None or "admin" not in admin.roles:
+            raise ValueError("No administrator matches that workspace and email.")
+        try:
+            if passwords.verify(admin.password_hash, password):
+                raise ValueError("Choose a different password.")
+        except VerifyMismatchError:
+            pass
+        admin.password_hash = passwords.hash(password)
+        result = session.execute(delete(AuthSession).where(AuthSession.user_id == admin.id))
+        session.add(Audit(workspace_id=admin.workspace_id, action="member.password_rotated", subject=admin.id))
+        return result.rowcount

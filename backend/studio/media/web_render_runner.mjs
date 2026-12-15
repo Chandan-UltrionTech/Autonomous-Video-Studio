@@ -69,7 +69,8 @@ async function launchBrowser(chromium) {
   const baseArgs = ['--disable-dev-shm-usage', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'];
   try {
     return await chromium.launch({ headless: true, chromiumSandbox: true, args: baseArgs });
-  } catch {
+  } catch (error) {
+    if (process.env.STUDIO_PACKAGED_CHROMIUM === '1') throw error;
     const localApp = process.env.LOCALAPPDATA;
     if (localApp) {
       const pwDir = path.join(localApp, 'ms-playwright');
@@ -115,6 +116,9 @@ async function main() {
   const totalFrames = Math.max(1, Math.round(duration * fps));
   const thumbFrame = Math.min(Math.max(1, Math.floor(fps / 2)), totalFrames - 1);
   const logs = [];
+  const note = (line) => {
+    if (logs.length < 128) logs.push(line.slice(0, 512));
+  };
 
   const { server, port } = await startStaticServer(projectDir);
   const allowedOrigin = `http://127.0.0.1:${port}`;
@@ -142,17 +146,17 @@ async function main() {
       } catch {
         // Block malformed URLs
       }
-      logs.push(`BLOCKED_REQUEST: ${route.request().url().split(/[?#]/, 1)[0]}`);
+      note(`BLOCKED_REQUEST: ${route.request().url().split(/[?#]/, 1)[0]}`);
       return route.abort('blockedbyclient');
     });
 
     page.on('console', (msg) => {
       if (msg.type() === 'error' || msg.type() === 'warning') {
-        logs.push(`CONSOLE_${msg.type().toUpperCase()}: ${msg.text()}`);
+        note(`CONSOLE_${msg.type().toUpperCase()}: ${msg.text()}`);
       }
     });
     page.on('pageerror', (err) => {
-      logs.push(`PAGEERROR: ${err.stack || err.message}`);
+      note(`PAGEERROR: ${err.stack || err.message}`);
     });
 
     await page.goto(`${allowedOrigin}/${entry}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
@@ -250,7 +254,7 @@ async function main() {
       );
       const pngBuffer = await page.screenshot({ type: 'png', animations: 'allow' });
       if (frame === thumbFrame) {
-        fs.writeFileSync(outThumb, pngBuffer);
+        fs.writeFileSync(outThumb, await page.screenshot({ type: 'jpeg', quality: 86, animations: 'allow' }));
       }
       if (!ffmpeg.stdin.write(pngBuffer)) {
         await new Promise((res) => ffmpeg.stdin.once('drain', res));

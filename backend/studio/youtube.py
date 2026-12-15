@@ -13,7 +13,20 @@ import httpx
 from sqlalchemy import or_, select
 
 from .contracts import Error, utcnow
-from .db import Account, Job, OAuthState, Publication, User, db, now, uid
+from .db import (
+    Account,
+    DeliveryVariant,
+    Job,
+    OAuthState,
+    OutboxMessage,
+    Publication,
+    User,
+    db,
+    lock_row,
+    now,
+    uid,
+    with_skip_locked,
+)
 from .storage import decrypt, encrypt
 from .workflow import audit, authorize_release, job_event
 
@@ -282,16 +295,19 @@ def _claim(config):
     lease = uid()
     with db(config, write=True) as session:
         item = session.scalar(
-            select(Publication)
-            .join(Account, Account.id == Publication.account_id)
-            .where(
-                Account.platform == "youtube",
-                Publication.status.in_(PENDING),
-                Publication.next_at <= now(),
-                or_(Publication.lease_until.is_(None), Publication.lease_until <= now()),
+            with_skip_locked(
+                select(Publication)
+                .join(Account, Account.id == Publication.account_id)
+                .where(
+                    Account.platform == "youtube",
+                    Publication.status.in_(PENDING),
+                    Publication.next_at <= now(),
+                    or_(Publication.lease_until.is_(None), Publication.lease_until <= now()),
+                )
+                .order_by(Publication.next_at, Publication.created_at)
+                .limit(1),
+                session,
             )
-            .order_by(Publication.next_at, Publication.created_at)
-            .limit(1)
         )
         if item is None:
             return None
@@ -303,9 +319,9 @@ def _claim(config):
         return item.id, lease, starts_upload
 
 
-def _owned(session, item_id, lease):
-    item = session.get(Publication, item_id)
-    if item is None or item.lease_owner != lease:
+def _owned(session, item_id, lease, *, finalize=False):
+    item = lock_row(session, Publication, item_id) if finalize else session.get(Publication, item_id)
+    if item is None or item.lease_owner != lease or (item.lease_until or "") <= now():
         raise Error("PUBLICATION_LEASE_LOST", "Another worker owns this publication.")
     return item
 
@@ -476,9 +492,7 @@ def _status_upload(client, access, url, total):
     return _upload_state(result, total)
 
 
-def _upload_chunk(client, access, url, content, offset):
-    total = len(content)
-    chunk = content[offset : offset + CHUNK_BYTES]
+def _upload_chunk(client, access, url, chunk, offset, total):
     final_byte = offset + len(chunk) - 1
     result = _request(
         client,
@@ -555,6 +569,28 @@ def _store_remote_id(config, item, receipt, video_id):
     _reschedule(item, 10)
 
 
+def _verified_chunk(path, expected_hash, offset, total):
+    """Capture only the requested bytes while hashing the exact file stream."""
+    checksum = sha256()
+    stop = min(offset + CHUNK_BYTES, total)
+    selected = bytearray()
+    position = 0
+    with path.open("rb") as stream:
+        while block := stream.read(256 * 1024):
+            block_end = position + len(block)
+            if block_end > total:
+                break
+            checksum.update(block)
+            if position < stop and block_end > offset:
+                selected.extend(block[max(0, offset - position):stop - position])
+            position = block_end
+    if position != total or not compare_digest(checksum.hexdigest(), expected_hash):
+        raise Error("APPROVAL_STALE", "The bytes no longer match the approved immutable video.", 403)
+    if len(selected) != stop - offset:
+        raise Error("APPROVAL_STALE", "The saved upload offset does not match the approved media.", 403)
+    return bytes(selected)
+
+
 def _process(config, client, item_id, lease, starts_upload):
     with db(config) as session:
         item = _owned(session, item_id, lease)
@@ -568,83 +604,71 @@ def _process(config, client, item_id, lease, starts_upload):
     access, token_ref = _usable_token(config, client, account)
     _authorized_channel(client, access, account.remote_account_id)
 
-    # The write transaction excludes application-level revision, pause and disconnect while bytes are sent.
-    with db(config, write=True) as session:
+    with db(config) as session:
         item = _owned(session, item_id, lease)
-        job, account, metadata, path = _guard(session, config, item)
+        _, account, metadata, path = _guard(session, config, item)
         _verify_connection(account, token_ref)
-        account.last_verified_at = now()
+        post_id, asset_hash = item.remote_post_id, item.asset_hash
+        receipt = decrypt(config, item.encrypted_upload) if item.encrypted_upload else {}
+
+    # Perform provider calls outside transactions. Every result is committed by
+    # the current claim only. A lost response is recovered against the receipt.
+    uri = video_id = None
+    processed = False
+    total = path.stat().st_size
+    if starts_upload:
+        uri = _begin(client, access, metadata, total)
+    elif post_id:
+        processed = _get_processed(client, access, post_id, account.remote_account_id, metadata)
+        if not processed and receipt.get("received_at", "") < (utcnow() - timedelta(hours=3)).isoformat():
+            raise Error("YOUTUBE_RECONCILIATION_REQUIRED", "Processing remains unconfirmed. Inspect the known video ID.", 409)
+    else:
+        upload_uri, total = _session_uri(receipt.get("uri")), receipt.get("size")
+        if type(total) is not int or not 0 < total <= MAX_BYTES:
+            raise Error("YOUTUBE_RECONCILIATION_REQUIRED", "The saved upload receipt has an invalid media size.", 409)
+        offset, video_id = _status_upload(client, access, upload_uri, total)
+        if video_id is None:
+            chunk = _verified_chunk(path, asset_hash, offset, total)
+            with db(config) as session:
+                _owned(session, item_id, lease)
+            video_id = _upload_chunk(client, access, upload_uri, chunk, offset, total)
+
+    with db(config, write=True) as session:
+        item = _owned(session, item_id, lease, finalize=True)
+        job = session.get(Job, item.job_id)
+        account = session.get(Account, item.account_id)
+        if account.encrypted == token_ref:
+            account.last_verified_at = now()
         if starts_upload:
-            total = path.stat().st_size
-            uri = _begin(client, access, metadata, total)
             item.encrypted_upload = encrypt(config, {"uri": uri, "size": total})
             item.status, item.error = "uploading", None
             _reschedule(item)
             job_event(session, job, "YouTube supplied a resumable upload receipt.", publication_id=item.id)
-        elif item.remote_post_id:
-            receipt = decrypt(config, item.encrypted_upload)
-            if _get_processed(client, access, item.remote_post_id, account.remote_account_id, metadata):
-                item.status, item.error = "published", None
-                item.remote_url = f"https://www.youtube.com/watch?v={item.remote_post_id}"
-                _reschedule(item)
-                audit(
-                    session,
-                    item.workspace_id,
-                    item.user_id,
-                    "publication.verified",
-                    item.id,
-                    platform="youtube",
-                    post_id=item.remote_post_id,
-                )
-                job_event(
-                    session,
-                    job,
-                    "YouTube verified the processed video at the approved privacy level.",
-                    publication_id=item.id,
-                    notification_kind="publication_verified",
-                )
-            elif receipt.get("received_at", "") < (utcnow() - timedelta(hours=3)).isoformat():
-                raise Error(
-                    "YOUTUBE_RECONCILIATION_REQUIRED",
-                    "YouTube processing remains unconfirmed. Inspect the known video ID before retrying.",
-                    409,
-                )
-            else:
-                _reschedule(item, 15)
+        elif processed:
+            item.status, item.error = "published", None
+            item.remote_url = f"https://www.youtube.com/watch?v={post_id}"
+            if item.delivery_variant_id and (variant := session.get(DeliveryVariant, item.delivery_variant_id)):
+                variant.status, variant.updated_at = "published", now()
+            if item.outbox_message_id and (outbox := session.get(OutboxMessage, item.outbox_message_id)):
+                outbox.status, outbox.updated_at = "completed", now()
+            _reschedule(item)
+            audit(session, item.workspace_id, item.user_id, "publication.verified", item.id,
+                  platform="youtube", post_id=post_id)
+            job_event(session, job, "YouTube verified the processed video at the approved privacy level.",
+                      publication_id=item.id, notification_kind="publication_verified")
+        elif video_id:
+            _store_remote_id(config, item, receipt, video_id)
+            job_event(session, job, "YouTube accepted the upload and reported a video ID. Processing is pending.",
+                      publication_id=item.id)
         else:
-            if not item.encrypted_upload:
-                raise Error("YOUTUBE_RECONCILIATION_REQUIRED", "The durable resumable upload receipt is missing.", 409)
-            receipt = decrypt(config, item.encrypted_upload)
-            uri, total = _session_uri(receipt.get("uri")), receipt.get("size")
-            if type(total) is not int or not 0 < total <= MAX_BYTES:
-                raise Error(
-                    "YOUTUBE_RECONCILIATION_REQUIRED", "The saved upload receipt has an invalid media size.", 409
-                )
-            offset, video_id = _status_upload(client, access, uri, total)
-            if video_id is None:
-                with path.open("rb") as stream:
-                    # Send exactly the bytes whose full hash matches the approval, even if the path changed.
-                    content = stream.read(total + 1)
-                if len(content) != total or not compare_digest(sha256(content).hexdigest(), item.asset_hash):
-                    raise Error("APPROVAL_STALE", "The bytes no longer match the approved immutable video.", 403)
-                video_id = _upload_chunk(client, access, uri, content, offset)
-            if video_id:
-                _store_remote_id(config, item, receipt, video_id)
-                job_event(
-                    session,
-                    job,
-                    "YouTube accepted the upload and reported a video ID. Processing is pending.",
-                    publication_id=item.id,
-                )
-            else:
-                item.error = None
-                _reschedule(item)
+            item.error = None
+            _reschedule(item, 15 if post_id else 0)
 
 
 def _record_failure(config, item_id, lease, error):
     with db(config, write=True) as session:
-        item = session.get(Publication, item_id)
-        if not item or item.lease_owner != lease:
+        item = lock_row(session, Publication, item_id)
+        if not item or item.lease_owner != lease or (item.lease_until or '') <= now():
             return
         job = session.get(Job, item.job_id)
         item.error = str(error)[:280]
@@ -672,6 +696,14 @@ def _record_failure(config, item_id, lease, error):
             return
         else:
             item.status = "failed"
+        if item.delivery_variant_id and item.status in {"failed", "needs_reconciliation"}:
+            dv = session.get(DeliveryVariant, item.delivery_variant_id)
+            if dv:
+                dv.status, dv.updated_at = ("failed" if item.status == "failed" else "blocked"), now()
+        if item.outbox_message_id and item.status in {"failed", "needs_reconciliation"}:
+            ob = session.get(OutboxMessage, item.outbox_message_id)
+            if ob:
+                ob.status, ob.error, ob.updated_at = item.status, {"code": error.code, "message": str(error)[:240]}, now()
         _reschedule(item)
         if job:
             audit(session, item.workspace_id, item.user_id, "publication.worker_failed", item.id, error_code=error.code)

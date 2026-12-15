@@ -23,6 +23,7 @@ from studio.contracts import Error, utcnow
 from studio.db import Account, Job, bootstrap, create_schema, db
 from studio.media.sandbox_runner import dynamic_renderer_status
 from studio.providers.http import ProviderError, client, request
+from studio.providers.speech import OpenAIRealtimeSpeech
 from studio.worker import Worker
 
 
@@ -197,6 +198,16 @@ def test_full_v2_pipeline_with_repair_and_revision(tmp_path: Path, monkeypatch) 
 
     monkeypatch.setattr(worker_module, "render_authored_project", render_with_one_interruption)
 
+    def fixture_narration(self, text, direction, destination):
+        samples = bytearray()
+        for i in range(36_000):
+            samples.extend(struct.pack("<h", int(8000 * math.sin(2 * math.pi * 220 * (i / 24_000)))))
+        with wave.open(str(destination), "wb") as wav:
+            wav.setparams((1, 2, 24_000, 0, "NONE", "not compressed"))
+            wav.writeframes(samples)
+
+    monkeypatch.setattr(OpenAIRealtimeSpeech, "synthesize", fixture_narration)
+
     def handler(req: httpx.Request) -> httpx.Response:
         nonlocal turn_counter
         host, path = req.url.host, req.url.path
@@ -228,21 +239,6 @@ def test_full_v2_pipeline_with_repair_and_revision(tmp_path: Path, monkeypatch) 
                     }
                 },
             )
-        if host == "api.openai.com" and path == "/v1/audio/speech":
-            # Valid 1.5-second 48kHz mono sine-wave WAV so loudnorm/silencedetect sees real speech energy
-            import math
-            import struct
-            import wave
-
-            buf = io.BytesIO()
-            with wave.open(buf, "wb") as w:
-                w.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
-                samples = bytearray()
-                for i in range(72000):
-                    samples.extend(struct.pack("<h", int(8000 * math.sin(2 * math.pi * 220 * (i / 48000)))))
-                w.writeframes(bytes(samples))
-            return httpx.Response(200, content=buf.getvalue())
-
         if host == "api.openai.com" and path == "/v1/responses":
             payload = json.loads(req.content)
             # Extract job_id from STUDIO DATA
@@ -444,11 +440,21 @@ def test_full_v2_pipeline_with_repair_and_revision(tmp_path: Path, monkeypatch) 
                     "provider": "openai_agents", "model": "gpt-6-astra",
                     "reasoning_effort": "low", "execution_mode": "hybrid",
                 },
-                "generation": {"preset": "fast", "max_iterations": 2, "max_cost": 4.0},
+                "generation": {"preset": "fast", "max_iterations": 2, "max_cost": 4.0, "review_creative_plan": True},
+                "execution": {"workflow_engine": "legacy"},
             },
         )
         assert create.status_code == 202, create.text
         job_id = create.json()["data"]["job_id"]
+
+        def approve_plan(result):
+            plan = result["creative_plan"]
+            decision = api.post(
+                f"/api/v1/videos/{job_id}/creative-plan/review",
+                headers=hdrs(),
+                json={"plan_id": plan["id"], "plan_sha256": plan["sha256"], "decision": "approve"},
+            )
+            assert decision.status_code == 200 and decision.json()["data"]["status"] == "generating"
 
         worker = Worker(config)
         retry_audio = None
@@ -459,6 +465,9 @@ def test_full_v2_pipeline_with_repair_and_revision(tmp_path: Path, monkeypatch) 
                 j.next_at = "2000-01-01T00:00:00+00:00"
             worker.process_one()
             row = api.get(f"/api/v1/videos/{job_id}").json()["data"]
+            if row["status"] == "awaiting_plan_review":
+                assert not sessions
+                approve_plan(row)
             if row["status"] == "failed" and row["error"]["code"] == "REMOTE_SESSION_BUDGET_EXCEEDED":
                 assert not resumed and row["remote_id"] == "sess_mock_1"
                 over_budget = api.post(f"/api/v1/videos/{job_id}/continue", headers=hdrs(), json={"additional_cents": 3000})
@@ -541,6 +550,9 @@ def test_full_v2_pipeline_with_repair_and_revision(tmp_path: Path, monkeypatch) 
                 j.next_at = "2000-01-01T00:00:00+00:00"
             worker.process_one()
             row2 = api.get(f"/api/v1/videos/{job_id}").json()["data"]
+            if row2["status"] == "awaiting_plan_review":
+                assert row2["creative_plan"]["id"] != row["creative_plan"]["id"]
+                approve_plan(row2)
             if row2["status"] == "awaiting_review":
                 break
         assert row2["status"] == "awaiting_review", row2
@@ -573,6 +585,7 @@ def test_full_v2_pipeline_with_repair_and_revision(tmp_path: Path, monkeypatch) 
                 "stage1": {"provider": "openai"},
                 "stage2": {"provider": "openai_agents", "model": "gpt-6-astra", "reasoning_effort": "low"},
                 "generation": {"preset": "fast", "max_cost": 2},
+                "execution": {"workflow_engine": "legacy"},
             },
         })
         assert auto_rule.status_code == 201, auto_rule.text

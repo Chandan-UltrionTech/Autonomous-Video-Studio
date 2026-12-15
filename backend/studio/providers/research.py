@@ -57,6 +57,8 @@ def _string_map(schema: dict) -> bool:
 def _wire_schema(schema: dict, provider: str) -> dict:
     """Translate the supported repository schema into the provider's structured-output subset."""
     shape = {key: schema[key] for key in _SHAPE_KEYS if key in schema}
+    if provider == "openai" and shape.get("type") == "string":
+        shape.update({key: schema[key] for key in ("minLength", "maxLength") if key in schema})
     if provider == "anthropic":
         shape.pop("minItems", None)
         shape.pop("maxItems", None)
@@ -111,11 +113,31 @@ def _tokens(raw: dict, names: dict[str, str]) -> dict:
     return {name: raw[field] for name, field in names.items() if isinstance(raw.get(field), int) and raw[field] >= 0}
 
 
-def _openai(http, model, prompt, schema, max_tokens, effort, tier):
+def _validation_message(error: ValidationError, schema: dict) -> str:
+    path = []
+    for segment in error.absolute_path:
+        if isinstance(segment, int):
+            path.append(segment)
+            schema = schema.get("items", {})
+        elif segment in schema.get("properties", {}):
+            path.append(segment)
+            schema = schema["properties"][segment]
+        else:
+            path.append("*")
+            extra = schema.get("additionalProperties")
+            schema = extra if isinstance(extra, dict) else {}
+    constraint = error.validator
+    if type(error.validator_value) in (int, float):
+        constraint = f"{constraint}={error.validator_value}"
+    location = json.dumps(path, separators=(",", ":"))
+    return f"Stage 1 structured output failed schema validation at {location} ({constraint})."
+
+
+def _openai(http, model, prompt, schema, max_tokens, effort, tier, instructions):
     payload = {
         "model": model,
         "store": False,
-        "instructions": WRITER_INSTRUCTIONS,
+        "instructions": instructions,
         "input": prompt,
         "max_output_tokens": max_tokens,
         "text": {
@@ -148,7 +170,7 @@ def _openai(http, model, prompt, schema, max_tokens, effort, tier):
     return parts, "output_text", response.get("model"), usage, request_id
 
 
-def _claude(http, model, prompt, schema, max_tokens, effort, tier):
+def _claude(http, model, prompt, schema, max_tokens, effort, tier, instructions):
     if tier:
         raise ProviderError(
             "This adapter does not expose an Anthropic service tier override.",
@@ -164,7 +186,7 @@ def _claude(http, model, prompt, schema, max_tokens, effort, tier):
         ambiguous=True,
         json={
             "model": model,
-            "system": WRITER_INSTRUCTIONS,
+            "system": instructions,
             "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": prompt}],
             "output_config": output_config,
@@ -184,7 +206,7 @@ def _claude(http, model, prompt, schema, max_tokens, effort, tier):
     return response.get("content", []), "text", response.get("model"), usage, request_id
 
 
-def _gemini(http, model, prompt, schema, max_tokens, effort, tier):
+def _gemini(http, model, prompt, schema, max_tokens, effort, tier, instructions):
     if tier:
         raise ProviderError(
             "This adapter does not expose a Gemini service tier override.",
@@ -206,7 +228,7 @@ def _gemini(http, model, prompt, schema, max_tokens, effort, tier):
         f"models/{model}:generateContent",
         ambiguous=True,
         json={
-            "systemInstruction": {"parts": [{"text": WRITER_INSTRUCTIONS}]},
+            "systemInstruction": {"parts": [{"text": instructions}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": generation,
         },
@@ -276,15 +298,29 @@ def generate_spec(
             "INVALID_PROVIDER_CONFIGURATION",
         )
     tier = settings.get("service_tier")
+    input_payload = prompt
+    if images := settings.get("vision_images"):
+        if provider_id != "openai":
+            raise ProviderError("This research adapter uses text observations.", "UNSUPPORTED_CAPABILITY")
+        content = [{"type": "input_text", "text": prompt}]
+        for image in images:
+            content.extend([
+                {"type": "input_text", "text": (
+                    f"Reference image for asset ID {image['asset_id']}. {image.get('description', '')}"
+                ).strip()},
+                {"type": "input_image", "image_url": image["image_url"], "detail": "low"},
+            ])
+        input_payload = [{"role": "user", "content": content}]
     with client(provider_id, credentials) as http:
         parts, text_type, resolved, usage, request_id = writer(
             http,
             chosen,
-            prompt,
+            input_payload,
             _wire_schema(spec_schema, provider_id),
             max_tokens,
             effort,
             tier,
+            settings.get("system_instructions") or WRITER_INSTRUCTIONS,
         )
     if any(part.get("type") == "refusal" for part in parts):
         raise ProviderError("The model refused the requested content.", "SPEC_INVALID")
@@ -292,9 +328,11 @@ def generate_spec(
         text = "".join(part["text"] for part in parts if part.get("type") == text_type)
         result = _restore_maps(json.loads(text), spec_schema)
         Draft202012Validator(spec_schema, format_checker=FormatChecker()).validate(result)
-    except (ValueError, KeyError, TypeError, ValidationError):
+    except ValidationError as error:
+        raise ProviderError(_validation_message(error, spec_schema), "SPEC_INVALID") from None
+    except (ValueError, KeyError, TypeError):
         raise ProviderError(
-            "Stage 1 output did not satisfy the video specification schema.",
+            "Stage 1 structured output could not be parsed as JSON.",
             "SPEC_INVALID",
         ) from None
     if not isinstance(result, dict):

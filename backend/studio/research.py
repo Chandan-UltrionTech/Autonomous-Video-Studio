@@ -4,9 +4,10 @@ import json
 import re
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 from defusedxml.ElementTree import fromstring
@@ -28,6 +29,98 @@ SENSITIVE = re.compile(
 STOP = set(
     "the a an and or of on in with is do are does how about why from to it at after s new has as their for".split()
 )
+MARKET_PRICE = re.compile(r"\b(?:share|stock)\s+prices?\b", re.I)
+FRESHNESS = re.compile(r"\b(?:today|current|latest|right now|this week)\b", re.I)
+HISTORICAL = re.compile(r"\b(?:historical|history|last year|(?:19|20)\d{2})\b", re.I)
+PRICE_VALUE = re.compile(
+    r"(?:₹|\$|\b(?:INR|USD|EUR|GBP|Rs\.?))\s*\d|\d\s+(?:rupees?|INR|USD|EUR|GBP)\b", re.I,
+)
+
+
+@dataclass(frozen=True)
+class ResearchIntent:
+    topic: str
+    subject_terms: tuple[str, ...]
+    market_price: bool
+    max_age_days: int | None
+
+
+def research_intent(topic: str) -> ResearchIntent:
+    market = bool(MARKET_PRICE.search(topic))
+    subject = FRESHNESS.sub("", MARKET_PRICE.sub("", HISTORICAL.sub("", topic))) if market else topic
+    anchors = words(re.sub(r"\b(?:price|stock|share|price history|what|when|much)\b", "", subject, flags=re.I)) if market else words(subject)
+    fresh = (market or bool(FRESHNESS.search(topic))) and not HISTORICAL.search(topic)
+    age = (1 if re.search(r"\btoday\b", topic, re.I) else 7) if fresh else None
+    return ResearchIntent(topic, tuple(sorted(anchors)), market, age)
+
+
+def fresh_evidence(source: dict, intent: ResearchIntent, *, excerpt: str = "", now: datetime | None = None) -> bool:
+    if intent.max_age_days is None:
+        return True
+    explicit_dates = set(re.findall(r"\b\d{4}-\d{2}-\d{2}\b", excerpt))
+    if len(explicit_dates) > 1:
+        return False
+    value = next(iter(explicit_dates), source.get("published_at"))
+    if not isinstance(value, str) or not re.match(r"^\d{4}-\d{2}-\d{2}(?:$|T)", value):
+        return False
+    try:
+        published = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    now = now or utcnow()
+    published = published.replace(tzinfo=timezone.utc) if published.tzinfo is None else published
+    if len(value) == 10:
+        return 0 <= (now.date() - published.date()).days <= intent.max_age_days
+    return timedelta() <= now - published <= timedelta(days=intent.max_age_days)
+
+
+def _source_identity(url: str) -> str:
+    parsed = urlsplit(url)
+    parts = sorted(
+        (name, value) for name, value in parse_qsl(parsed.query, keep_blank_values=True)
+        if not name.casefold().startswith("utm_") and name.casefold() not in {"fbclid", "gclid"}
+    )
+    return urlunsplit(("https", (parsed.hostname or "").removeprefix("www."),
+                       parsed.path.rstrip("/"), urlencode(parts), ""))
+
+
+def rank_sources(intent: ResearchIntent, items: list[dict], budget: int) -> list[dict]:
+    anchors = set(intent.subject_terms)
+    now = utcnow()
+
+    def rank(item):
+        title, excerpt = item.get("title") or "", item.get("excerpt") or ""
+        words_in_source = words(f"{title} {excerpt}")
+        direct = bool(anchors) and anchors <= words_in_source
+        host = urlsplit(item["url"]).hostname or ""
+        authoritative = item.get("kind") == "scholarly_metadata" or bool(re.search(r"\.(?:gov|edu)(?:\.[a-z]{2})?$", host))
+        return (
+            direct if intent.market_price else bool(anchors & words_in_source),
+            fresh_evidence(item, intent, now=now),
+            bool(PRICE_VALUE.search(excerpt)) if intent.market_price else False,
+            len(anchors & words_in_source),
+            bool(excerpt),
+            authoritative,
+        )
+
+    candidates = (item for item in items if public_link(item.get("url")))
+    seen_urls, seen_excerpts, publishers = set(), set(), set()
+    primary, repeats = [], []
+    for item in sorted(candidates, key=rank, reverse=True):
+        url = _source_identity(item["url"])
+        excerpt = " ".join(re.findall(r"\w+", (item.get("excerpt") or "").casefold()))
+        if url in seen_urls or (len(excerpt) >= 40 and excerpt in seen_excerpts):
+            continue
+        seen_urls.add(url)
+        seen_excerpts.add(excerpt)
+        publisher = (item.get("publisher") or urlsplit(item["url"]).hostname).casefold().removeprefix("www.")
+        if publisher in publishers:
+            repeats.append(item)
+        else:
+            publishers.add(publisher)
+            primary.append(item)
+    # Diversity breaks ties within the same relevance and freshness class.
+    return sorted(primary + repeats, key=lambda item: rank(item)[:4], reverse=True)[:budget]
 
 
 def clean(text, limit=240):
@@ -37,6 +130,8 @@ def clean(text, limit=240):
 
 
 def public_link(value):
+    if not isinstance(value, str):
+        return None
     try:
         parsed = urlsplit(value)
         port = parsed.port
@@ -161,12 +256,19 @@ def wikipedia(topic, budget):
     ]
 
 
-def dossier(topic, budget, initial=None):
+def dossier(topic, budget, initial=None, *, followup=False, allow_sparse=False):
     failures = []
     items = list(initial or [])
+    intent = research_intent(topic)
+    query = topic
+    if followup:
+        if intent.market_price and intent.subject_terms:
+            query = f"{' '.join(intent.subject_terms)} stock exchange closing share price"
+        else:
+            query = f"{topic} source evidence"
     with ThreadPoolExecutor(max_workers=2) as pool:
         sources = [
-            (name, pool.submit(method, topic, budget))
+            (name, pool.submit(method, query, budget))
             for name, method in (("Crossref", crossref), ("Wikipedia", wikipedia))
         ]
         for name, call in sources:
@@ -174,21 +276,15 @@ def dossier(topic, budget, initial=None):
                 items.extend(call.result())
             except (Error, ValueError):
                 failures.append(name)
-    seen = set()
-    sources = []
-    for item in items:
-        if item["url"] not in seen and public_link(item["url"]):
-            sources.append(item)
-            seen.add(item["url"])
-        if len(sources) == budget:
-            break
-    if len(sources) < 2:
+    sources = rank_sources(intent, items, budget)
+    if len(sources) < 2 and not allow_sparse:
         raise Error("SOURCE_UNVERIFIED", "Fewer than two usable references were retrieved for the topic.", 422, True)
     return {
         "topic": topic,
         "sources": sources,
         "unavailable_sources": failures,
         "observed_at": utcnow().isoformat(),
+        "search_query": query,
         "evidence_limit": "Metadata and supplied excerpts only. Citations require editorial verification.",
     }
 

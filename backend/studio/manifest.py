@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
-from .contracts import Error
+from .contracts import Error, read_contract_schema
 
 SUPPORTED_ENGINES = {"web_canvas", "python_frame", "remotion"}
 EXECUTABLE_SOURCE_SUFFIXES = {".js", ".mjs", ".ts", ".tsx", ".jsx", ".html", ".css", ".py"}
@@ -36,8 +36,7 @@ MAX_COMPRESSION_RATIO = 50
 
 
 def manifest_schema() -> dict:
-    path = Path(__file__).resolve().parents[2] / "contracts" / "VIDEO_PROJECT_MANIFEST.schema.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    return read_contract_schema("VIDEO_PROJECT_MANIFEST.schema.json")
 
 
 def _safe_member_path(name: str) -> str:
@@ -208,3 +207,34 @@ def extract_entries(entries: dict[str, bytes], destination: Path) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
     return root
+
+
+TEXT_SOURCE_SUFFIXES = {".html", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".css", ".py", ".json", ".md", ".sh", ".txt"}
+
+
+def prior_text_sources(entries: dict[str, bytes], *, max_total_bytes: int = 350_000) -> dict[str, str]:
+    """Select bounded text files from a previously validated project."""
+    sources: dict[str, str] = {}
+    used = 0
+    for rel_path, raw in sorted(entries.items()):
+        suffix = Path(rel_path).suffix.lower()
+        if suffix not in TEXT_SOURCE_SUFFIXES or rel_path.startswith("assets/"):
+            continue
+        if len(raw) > 80_000 or used + len(raw) > max_total_bytes:
+            continue
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        sources[rel_path] = text
+        used += len(raw)
+    return sources
+
+
+def read_prior_text_sources(zip_path: Path) -> dict[str, str]:
+    if not zip_path.is_file():
+        return {}
+    try:
+        return prior_text_sources(inspect_archive(zip_path.read_bytes()))
+    except Error:
+        return {}

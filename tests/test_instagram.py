@@ -177,3 +177,34 @@ def test_private_instagram_metadata_fails_before_network(context, outgoing):
     with db(cfg) as session:
         item = session.get(Publication, publication_id)
         assert item.status == "failed"
+
+def test_lost_instagram_publish_receipt_requires_channel_reconciliation(context, outgoing):
+    from backend.studio.publication_policy import retry_publication
+
+    cfg, _ = context
+    publication_id, _ = _queued(context)
+    publish_calls = []
+
+    def respond(request):
+        if request.url.path.endswith("/me"):
+            return httpx.Response(200, json={"user_id": ACCOUNT, "username": "account", "account_type": "BUSINESS"})
+        if request.url.path.endswith("/media"):
+            return httpx.Response(200, json={"id": CONTAINER})
+        if request.url.path.endswith(f"/{CONTAINER}"):
+            return httpx.Response(200, json={"status_code": "FINISHED"})
+        assert request.url.path.endswith("/media_publish")
+        publish_calls.append(request)
+        raise httpx.ReadTimeout("fixture response lost", request=request)
+
+    outgoing(respond)
+    assert instagram.process_one(cfg)
+    _due(cfg, publication_id)
+    assert instagram.process_one(cfg)
+    with db(cfg, write=True) as session:
+        item = session.get(Publication, publication_id)
+        assert item.status == "needs_reconciliation"
+        with pytest.raises(Error) as rejected:
+            retry_publication(session, cfg, item, "instagram")
+        assert rejected.value.code == "RECONCILIATION_REQUIRED"
+    assert not instagram.process_one(cfg)
+    assert len(publish_calls) == 1

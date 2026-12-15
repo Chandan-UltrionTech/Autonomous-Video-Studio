@@ -4,19 +4,21 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { request, safeExternal } from './api'
-import type { Account, CodingEffort, Connection, Identity, ModelPreferences, Provider, Publication, ResearchEffort, UsageResponse } from './api'
-import { amount, can, DataDetails, dateTime, Empty, ErrorNotice, Field, fieldNumber, fieldText, Heading, Loading, Panel, recordedCost, Status, useAction, useResource, words } from './ui'
+import type { Account, CodingEffort, Connection, Identity, ModelPreferences, OperationsCapacitySnapshot, Provider, Publication, ResearchEffort } from './api'
+import { can, DataDetails, dateTime, Empty, ErrorNotice, Field, fieldNumber, fieldText, Heading, Loading, Panel, Status, useAction, useResource, words } from './ui'
 
 function ConnectionEditor({ provider, close }: { provider: Provider; close: () => void }) {
   const client = useQueryClient()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>()
+  const isSelfHosted = provider.provider_id === 'self_hosted_kokoro'
+  const isAzure = provider.provider_id === 'azure_speech'
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const formElement = event.currentTarget
     const fields = new FormData(formElement)
     const credentials: Record<string, string> = {}
-    for (const field of ['api_key', 'agent_id', 'environment_id']) {
+    for (const field of ['api_key', 'agent_id', 'environment_id', 'region', 'endpoint_url', 'auth_token']) {
       const value = fieldText(fields, field)
       if (value) credentials[field] = value
     }
@@ -35,7 +37,17 @@ function ConnectionEditor({ provider, close }: { provider: Provider; close: () =
     }
   }
   return <form className="stack connection-editor" onSubmit={submit}>
-    <Field label="API key"><input type="password" name="api_key" autoComplete="off" required /></Field>
+    {isSelfHosted ? <>
+      <Field label="Allowlisted inference endpoint URL" hint="Must appear in STUDIO_SELF_HOSTED_TTS_ALLOWLIST (e.g. http://127.0.0.1:8880).">
+        <input type="url" name="endpoint_url" autoComplete="off" placeholder="http://127.0.0.1:8880" required />
+      </Field>
+      <Field label="Optional local bearer token" hint="Never reuse a cloud API key here.">
+        <input type="password" name="auth_token" autoComplete="off" />
+      </Field>
+    </> : <Field label="API key"><input type="password" name="api_key" autoComplete="off" required /></Field>}
+    {isAzure && <Field label="Azure region" hint="e.g. eastus, westeurope, centralindia">
+      <input name="region" autoComplete="off" pattern="[a-z0-9-]{2,40}" required />
+    </Field>}
     {provider.provider_id === 'claude_managed' && <div className="form-grid">
       <Field label="Agent ID"><input name="agent_id" autoComplete="off" /></Field>
       <Field label="Environment ID"><input name="environment_id" autoComplete="off" /></Field>
@@ -121,47 +133,87 @@ export function ConnectionsPage() {
   const [editing, setEditing] = useState('')
   const [disconnecting, setDisconnecting] = useState('')
   const action = useAction(({ id, operation }: { id: string; operation: 'test' | 'disconnect' }) =>
-    request(`/connections/${encodeURIComponent(id)}${operation === 'test' ? '/test' : ''}`, { method: operation === 'test' ? 'POST' : 'DELETE' }),
+    request<Partial<Provider>>(`/connections/${encodeURIComponent(id)}${operation === 'test' ? '/test' : ''}`, { method: operation === 'test' ? 'POST' : 'DELETE' }),
   () => setDisconnecting(''))
+
+  const renderProviderCard = (provider: Provider) => {
+    const connection = connections.data?.find(item => item.provider_id === provider.provider_id)
+    const publisher = provider.stage === 'publish'
+    const isLocalSystem = provider.provider_id === 'local_system'
+    const documentation = safeExternal(provider.documentation_url)
+    const verification = provider.verification
+    const testResult = action.variables?.id === connection?.id && action.variables?.operation === 'test' ? action.data : undefined
+    return <Panel title={provider.label} key={provider.provider_id} actions={<Status value={connection?.status ?? provider.status} />}>
+      <div className="panel-body stack">
+        <p className="muted">{words(String(provider.stage))}{provider.reason && ` · ${provider.reason}`}</p>
+        {provider.credential_source === 'environment' && <small>Uses workspace-scoped environment credentials</small>}
+        {provider.credential_source === 'workspace_shared' && <small>Shares workspace vendor key; speech entitlement must be tested separately</small>}
+        {provider.models?.length > 0 && <small>{provider.models.length} models listed by the last probe</small>}
+        {typeof provider.voices_count === 'number' && <small>{provider.voices_count} accessible voices discovered</small>}
+        {provider.limits?.default_model && <small>Application default: {provider.limits.default_model}</small>}
+        {provider.limits?.hardware_requirements && <small>Runtime: {provider.limits.hardware_requirements}</small>}
+        {provider.limits?.cost_disclaimer && <small>{provider.limits.cost_disclaimer}</small>}
+        {verification && <div className="within-field">
+          <Status value={verification.credentials_present ? 'configured' : 'not_connected'} /> <small>Credentials</small>
+          <Status value={verification.auth_verified ? 'ready' : 'untested'} /> <small>Auth</small>
+          <Status value={verification.models_accessible ? 'ready' : 'untested'} /> <small>Models</small>
+          {provider.stage === 'speech' && <><Status value={verification.voice_discovery_ok ? 'ready' : 'untested'} /> <small>Voices</small></>}
+        </div>}
+        {(connection?.last_verified_at || provider.last_verified_at) && (
+          <small>Last checked {dateTime(connection?.last_verified_at ?? provider.last_verified_at)}</small>
+        )}
+        {testResult?.status && <p className={`notice ${testResult.status.toLowerCase() === 'ready' ? 'good' : 'attention'}`} role="status">
+          {testResult.status.toLowerCase() === 'ready' ? 'Connection check passed.' : testResult.reason || words(testResult.status)}
+        </p>}
+        <DataDetails title="Provider capabilities" value={provider.supports} />
+        {documentation && <a href={documentation} target="_blank" rel="noreferrer">Provider setup documentation</a>}
+        {publisher && provider.status !== 'unsupported' && <Link to="/publishing">Publishing account setup</Link>}
+        {editing === provider.provider_id ? <ConnectionEditor provider={provider} close={() => setEditing('')} /> : <div className="actions">
+          {!publisher && !isLocalSystem && provider.status.toLowerCase() !== 'unsupported' && (
+            <button type="button" className="button compact" onClick={() => setEditing(provider.provider_id)}>
+              <Plug size={15} aria-hidden />{connection ? 'Update credentials' : 'Connect'}
+            </button>
+          )}
+          {connection && <>
+            <button type="button" className="button compact" disabled={action.isPending} onClick={() => action.mutate({ id: connection.id, operation: 'test' })}>
+              <RefreshCw size={14} aria-hidden />{action.isPending && action.variables?.id === connection.id && action.variables.operation === 'test' ? 'Testing connection…' : 'Test connection'}
+            </button>
+            <button type="button" className="button compact danger" onClick={() => setDisconnecting(connection.id)}>Disconnect</button>
+          </>}
+        </div>}
+        {connection && disconnecting === connection.id && <div className="notice danger">
+          <span>Disconnect {provider.label} from this workspace?</span><div className="actions">
+            <button type="button" className="button compact danger" disabled={action.isPending} onClick={() => action.mutate({ id: connection.id, operation: 'disconnect' })}>Confirm disconnect</button>
+            <button type="button" className="button compact" onClick={() => setDisconnecting('')}>Keep connection</button>
+          </div>
+        </div>}
+      </div>
+    </Panel>
+  }
+
+  const coreProviders = providers.data?.filter(p => p.stage !== 'speech' && p.stage !== 'video_generation') ?? []
+  const videoGenProviders = providers.data?.filter(p => p.stage === 'video_generation') ?? []
+  const speechProviders = providers.data?.filter(p => p.stage === 'speech') ?? []
+
   return <>
-    <Heading title="Connections" description="Verify model access, managed agents, and provider capabilities." />
+    <Heading title="Connections" description="Verify model access, direct video generation, speech & voice providers, managed agents, and provider capabilities." />
     {(providers.isPending || connections.isPending) && <Loading />}
     <ErrorNotice error={providers.error || connections.error || action.error} />
     <ErrorNotice error={modelPreferences.error} />
     {modelPreferences.data && providers.data && <WorkspaceModels value={modelPreferences.data} providers={providers.data} />}
     {providers.data?.length === 0 && <Empty title="No provider registrations" />}
-    <div className="connection-grid">
-      {providers.data?.map(provider => {
-        const connection = connections.data?.find(item => item.provider_id === provider.provider_id)
-        const publisher = provider.stage === 'publish'
-        const documentation = safeExternal(provider.documentation_url)
-        return <Panel title={provider.label} key={provider.provider_id} actions={<Status value={connection?.status ?? provider.status} />}>
-          <div className="panel-body stack">
-            <p className="muted">{words(String(provider.stage))}{provider.reason && ` · ${provider.reason}`}</p>
-            {provider.credential_source === 'environment' && <small>Uses workspace-scoped environment credentials</small>}
-            {provider.models?.length > 0 && <small>{provider.models.length} models listed by the last probe</small>}
-            {provider.limits?.default_model && <small>Application default: {provider.limits.default_model}</small>}
-            {connection?.last_verified_at && <small>Last checked {dateTime(connection.last_verified_at)}</small>}
-            <DataDetails title="Provider capabilities" value={provider.supports} />
-            {documentation && <a href={documentation} target="_blank" rel="noreferrer">Provider setup documentation</a>}
-            {publisher && provider.status !== 'unsupported' && <Link to="/publishing">Publishing account setup</Link>}
-            {editing === provider.provider_id ? <ConnectionEditor provider={provider} close={() => setEditing('')} /> : <div className="actions">
-              {!publisher && provider.status.toLowerCase() !== 'unsupported' && <button type="button" className="button compact" onClick={() => setEditing(provider.provider_id)}><Plug size={15} aria-hidden />{connection ? 'Update credentials' : 'Connect'}</button>}
-              {connection && <>
-                <button type="button" className="button compact" disabled={action.isPending} onClick={() => action.mutate({ id: connection.id, operation: 'test' })}><RefreshCw size={14} aria-hidden />Test connection</button>
-                <button type="button" className="button compact danger" onClick={() => setDisconnecting(connection.id)}>Disconnect</button>
-              </>}
-            </div>}
-            {connection && disconnecting === connection.id && <div className="notice danger">
-              <span>Disconnect {provider.label} from this workspace?</span><div className="actions">
-                <button type="button" className="button compact danger" disabled={action.isPending} onClick={() => action.mutate({ id: connection.id, operation: 'disconnect' })}>Confirm disconnect</button>
-                <button type="button" className="button compact" onClick={() => setDisconnecting('')}>Keep connection</button>
-              </div>
-            </div>}
-          </div>
-        </Panel>
-      })}
-    </div>
+    {coreProviders.length > 0 && <>
+      <h2>Research, coding &amp; publishing</h2>
+      <div className="connection-grid">{coreProviders.map(renderProviderCard)}</div>
+    </>}
+    {videoGenProviders.length > 0 && <>
+      <h2 style={{ marginTop: 24 }}>Direct AI video generation</h2>
+      <div className="connection-grid">{videoGenProviders.map(renderProviderCard)}</div>
+    </>}
+    {speechProviders.length > 0 && <>
+      <h2 style={{ marginTop: 24 }}>Speech &amp; voice models</h2>
+      <div className="connection-grid">{speechProviders.map(renderProviderCard)}</div>
+    </>}
   </>
 }
 
@@ -266,7 +318,14 @@ export function PublishingPage({ user }: { user: Identity }) {
   </>
 }
 
-type Settings = { paused: boolean; max_concurrent_jobs: number; max_daily_spend: number; dual_approval: boolean; session_budget_warning_percent?: number }
+type Settings = {
+  paused: boolean
+  max_concurrent_jobs: number
+  max_daily_spend: number
+  dual_approval: boolean
+  session_budget_warning_percent?: number
+  allow_voice_cloning?: boolean
+}
 type Audit = { id: string; created_at?: string; action?: string; actor_id?: string; details?: unknown }
 
 function AddWorkspaceMember() {
@@ -322,6 +381,7 @@ function WorkspaceSettings({ value }: { value: Settings }) {
     const values = new FormData(event.currentTarget)
     action.mutate({
       paused: values.has('paused'), dual_approval: values.has('dual_approval'),
+      allow_voice_cloning: values.has('allow_voice_cloning'),
       max_concurrent_jobs: fieldNumber(values, 'max_concurrent_jobs'), max_daily_spend: fieldNumber(values, 'max_daily_spend'),
       session_budget_warning_percent: fieldNumber(values, 'session_budget_warning_percent'),
     })
@@ -330,43 +390,48 @@ function WorkspaceSettings({ value }: { value: Settings }) {
     <form onSubmit={submit} className="stack">
       <label className="check"><input name="paused" type="checkbox" defaultChecked={value.paused} />Pause new workspace work</label>
       <label className="check"><input name="dual_approval" type="checkbox" defaultChecked={value.dual_approval} />Require two authorized reviewers</label>
-      <Field label="Maximum parallel jobs"><input name="max_concurrent_jobs" type="number" min={1} max={8} defaultValue={value.max_concurrent_jobs} required /></Field>
+      <label className="check"><input name="allow_voice_cloning" type="checkbox" defaultChecked={value.allow_voice_cloning} />Allow consent-verified identifiable voice cloning</label>
+      <Field label="Maximum videos processed at once" hint="Caps active simultaneous video builds in this workspace so cost and queue speed stay predictable."><input name="max_concurrent_jobs" type="number" min={1} max={8} defaultValue={value.max_concurrent_jobs} required /></Field>
       <Field label="Daily spend limit (USD)"><input name="max_daily_spend" type="number" min={0.01} max={1000} step="0.01" defaultValue={value.max_daily_spend} required /></Field>
       <Field label="Coding session budget warning (%)"><input name="session_budget_warning_percent" type="number"
         min={1} max={100} defaultValue={value.session_budget_warning_percent ?? 80} required /></Field>
       <ErrorNotice error={action.error} />
       {action.isSuccess && <div className="notice good" role="status">Workspace settings saved.</div>}
-      <div className="actions"><button className="button primary" disabled={action.isPending}><Save size={16} aria-hidden />Save settings</button></div>
+      <div className="actions"><button className="button primary" disabled={action.isPending}><Save size={16} aria-hidden />{action.isPending ? 'Saving settings…' : 'Save settings'}</button></div>
     </form>
     <DataDetails title="Current workspace policy" value={value} />
   </div>
 }
 
-export function OperationsPage({ kind }: { kind: 'usage' | 'settings' }) {
-  const usage = useResource<UsageResponse>('/usage', { enabled: kind === 'usage', poll: 15000 })
-  const settings = useResource<Settings>('/settings', { enabled: kind === 'settings' })
-  const health = useResource<Record<string, unknown>>('/health/ready', { enabled: kind === 'settings', poll: 15000 })
-  const audit = useResource<Audit[]>('/audit', { enabled: kind === 'settings' })
-  if (kind === 'usage') return <>
-    <Heading title="Usage" description="Inspect available spend, provider usage, and timing records." />
-    {usage.isPending && <Loading />}
-    <ErrorNotice error={usage.error} />
-    {usage.data && <div className="stack">
-      <div className="metric-strip">{([['Recorded observed cost', recordedCost(usage.data.records, 'observed')], ['Recorded estimated cost', recordedCost(usage.data.records, 'estimated')]] as const).map(([label, value]) => <div className="metric" key={label}><div>{label}</div><strong>{amount(value)}</strong></div>)}</div>
-      <Panel title="Usage records">
-        {usage.data.records?.length ? <div className="table-scroll"><table><thead><tr><th scope="col">Provider</th><th scope="col">Stage</th><th scope="col">Amount</th><th scope="col">Time</th><th scope="col">Recorded</th></tr></thead>
-          <tbody>{usage.data.records.map((entry, index) => <tr key={entry.id ?? index}>
-            <th scope="row">{entry.provider ? words(entry.provider) : 'Unknown'}{entry.job_id && <small><Link to={`/jobs/${encodeURIComponent(entry.job_id)}`}>Open job</Link></small>}</th>
-            <td>{words(entry.stage ?? 'Unavailable')}</td><td>{amount(entry.amount)} {entry.basis && <small>{words(entry.basis)}</small>}</td>
-            <td>{typeof entry.metrics?.elapsed_seconds === 'number' ? `${entry.metrics.elapsed_seconds} s` : '—'}</td><td>{dateTime(entry.created_at)}</td>
-          </tr>)}</tbody></table></div> : <Empty title="No itemized usage records" />}
-        <div className="panel-body"><DataDetails title="Usage response" value={usage.data} /></div>
-      </Panel>
-    </div>}
-  </>
+export function OperationsPage() {
+  const settings = useResource<Settings>('/settings')
+  const capacity = useResource<OperationsCapacitySnapshot>('/operations/capacity', { poll: 5000 })
+  const health = useResource<Record<string, unknown>>('/health/ready', { poll: 15000 })
+  const audit = useResource<Audit[]>('/audit')
+  const cap = capacity.data && typeof capacity.data === 'object' && 'workspace_max_concurrent_jobs' in capacity.data ? capacity.data : undefined
+
   return <>
-    <Heading title="Settings" description="Manage workspace limits and inspect operational health." />
+    <Heading title="Settings & Operations" description="Manage concurrency, spending caps, live worker queue capacity, and operational health." />
     <div className="stack">
+      {cap && <Panel title="Live capacity & production queue">
+        <div className="panel-body stack">
+          <div className="kpi-strip">
+            <div className="kpi-card"><small>Videos running now</small><strong>{cap.workspace_active_jobs} / {cap.workspace_max_concurrent_jobs}</strong><small>{cap.workspace_queued_jobs} waiting in queue</small></div>
+            <div className="kpi-card"><small>Render slots in use</small><strong>{cap.active_render_leases} / {cap.max_render_concurrency}</strong><small>{cap.active_scene_tasks} active scene workers</small></div>
+            <div className="kpi-card"><small>Active budget held</small><strong>USD {(cap.in_flight_budget_exposure_usd ?? 0).toFixed(2)}</strong><small>{cap.pending_publications} pending publications</small></div>
+            <div className="kpi-card"><small>Global system capacity</small><strong>{cap.global_active_jobs} / {cap.global_max_jobs}</strong><small>{cap.host_cpu_count} host CPUs available</small></div>
+          </div>
+          {cap.queue.length > 0 && <div className="table-scroll"><table>
+            <thead><tr><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Queue pos</th><th scope="col">Budget hold</th></tr></thead>
+            <tbody>{cap.queue.map(q => <tr key={q.job_id}>
+              <th scope="row"><Link to={`/jobs/${encodeURIComponent(q.job_id)}`}>{q.topic}</Link></th>
+              <td><Status value={q.status} /></td>
+              <td>{q.leased ? 'Running' : (q.queue_position ?? '—')}</td>
+              <td>USD {(q.reserved_usd ?? 0).toFixed(2)}</td>
+            </tr>)}</tbody>
+          </table></div>}
+        </div>
+      </Panel>}
       <Panel title="Workspace policy">
         {settings.isPending && <Loading />}
         <ErrorNotice error={settings.error} />

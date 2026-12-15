@@ -32,6 +32,9 @@ x-provider-environment: &provider-environment
   STUDIO_CLAUDE_ENVIRONMENT_ID: ${STUDIO_CLAUDE_ENVIRONMENT_ID:-}
   STUDIO_CLAUDE_WORKSPACE_ID: ${STUDIO_CLAUDE_WORKSPACE_ID:-}
 
+x-render-client-environment: &render-client-environment
+  STUDIO_RENDER_SOCKET: /run/avs-render/render.sock
+
 x-oauth-environment: &oauth-environment
   GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
   GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
@@ -72,9 +75,10 @@ services:
   api:
     <<: *backend
     environment:
-      <<: [*runtime-environment, *provider-environment, *oauth-environment]
+      <<: [*runtime-environment, *provider-environment, *oauth-environment, *render-client-environment]
     volumes:
-      - studio_media:/var/lib/studio:ro
+      - studio_media:/var/lib/studio
+      - render_socket:/run/avs-render:ro
     networks: [frontend, database, egress]
     depends_on:
       migrate:
@@ -90,16 +94,54 @@ services:
     <<: *backend
     command: [python, -m, studio.worker]
     environment:
-      <<: [*runtime-environment, *provider-environment]
+      <<: [*runtime-environment, *provider-environment, *render-client-environment]
     volumes:
       - studio_media:/var/lib/studio
+      - render_socket:/run/avs-render:ro
+    tmpfs:
+      - /tmp:size=805306368,mode=1777
     networks: [database, egress]
     depends_on:
       migrate:
         condition: service_completed_successfully
+      renderer:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -m, studio.media.render_service, --check]
+      interval: 15s
+      timeout: 5s
+      retries: 4
     cpus: 4
     mem_limit: 2g
     pids_limit: 256
+    restart: unless-stopped
+
+  renderer:
+    build:
+      context: .
+      dockerfile: infra/render.Dockerfile
+    image: autonomous-video-studio-renderer:local
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./infra/render-seccomp.json
+    network_mode: none
+    tmpfs:
+      - /tmp:size=805306368,mode=1777,nosuid,nodev,noexec
+    volumes:
+      - render_socket:/run/avs-render
+    cpus: 4
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    healthcheck:
+      test: [CMD, python, -m, studio.media.render_service, --check]
+      interval: 10s
+      timeout: 5s
+      retries: 4
+      start_period: 60s
     restart: unless-stopped
 
   publisher:
@@ -136,6 +178,7 @@ services:
 volumes:
   studio_db:
   studio_media:
+  render_socket:
 
 networks:
   frontend:

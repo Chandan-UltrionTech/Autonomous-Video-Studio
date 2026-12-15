@@ -13,7 +13,20 @@ import httpx
 from sqlalchemy import or_, select
 
 from .contracts import Error, utcnow
-from .db import Account, Job, OAuthState, Publication, User, db, now, uid
+from .db import (
+    Account,
+    DeliveryVariant,
+    Job,
+    OAuthState,
+    OutboxMessage,
+    Publication,
+    User,
+    db,
+    lock_row,
+    now,
+    uid,
+    with_skip_locked,
+)
 from .storage import decrypt, encrypt
 from .workflow import audit, authorize_release, job_event
 
@@ -260,7 +273,7 @@ def publication_media(config, publication_id: str, token: str) -> Path:
     if not token or len(token) > 256:
         raise Error("FORBIDDEN", "A valid media fetch token is required.", 403)
     token_digest = sha256(token.encode()).hexdigest()
-    with db(config) as session:
+    with db(config, write=True) as session:
         item = session.get(Publication, publication_id)
         if not item or item.status not in {"dispatching", "uploading"} or not item.encrypted_upload:
             raise Error("NOT_FOUND", "Scoped publication media is not active.", 404)
@@ -270,6 +283,15 @@ def publication_media(config, publication_id: str, token: str) -> Path:
         if not saved_digest or not compare_digest(saved_digest, token_digest) or expires_at <= now():
             raise Error("FORBIDDEN", "The scoped publication media token is invalid or expired.", 403)
         _, _, _, path = _guard(session, config, item)
+        audit(
+            session,
+            item.workspace_id,
+            item.user_id,
+            "publication_media.retrieved",
+            item.id,
+            platform="instagram",
+            asset_hash=item.asset_hash,
+        )
         return path
 
 
@@ -277,16 +299,19 @@ def _claim(config):
     lease = uid()
     with db(config, write=True) as session:
         item = session.scalar(
-            select(Publication)
-            .join(Account, Account.id == Publication.account_id)
-            .where(
-                Account.platform == "instagram",
-                Publication.status.in_(PENDING),
-                Publication.next_at <= now(),
-                or_(Publication.lease_until.is_(None), Publication.lease_until <= now()),
+            with_skip_locked(
+                select(Publication)
+                .join(Account, Account.id == Publication.account_id)
+                .where(
+                    Account.platform == "instagram",
+                    Publication.status.in_(PENDING),
+                    Publication.next_at <= now(),
+                    or_(Publication.lease_until.is_(None), Publication.lease_until <= now()),
+                )
+                .order_by(Publication.next_at, Publication.created_at)
+                .limit(1),
+                session,
             )
-            .order_by(Publication.next_at, Publication.created_at)
-            .limit(1)
         )
         if item is None:
             return None
@@ -298,9 +323,9 @@ def _claim(config):
         return item.id, lease, starts_upload
 
 
-def _owned(session, item_id, lease):
-    item = session.get(Publication, item_id)
-    if item is None or item.lease_owner != lease:
+def _owned(session, item_id, lease, *, finalize=False):
+    item = lock_row(session, Publication, item_id) if finalize else session.get(Publication, item_id)
+    if item is None or item.lease_owner != lease or (item.lease_until or "") <= now():
         raise Error("PUBLICATION_LEASE_LOST", "Another worker owns this publication.")
     return item
 
@@ -367,7 +392,7 @@ def _process(config, client, item_id, lease, starts_upload):
         media_token_hash = sha256(media_token.encode()).hexdigest()
         media_expires = (utcnow() + timedelta(minutes=30)).isoformat()
         with db(config, write=True) as session:
-            item = _owned(session, item_id, lease)
+            item = _owned(session, item_id, lease, finalize=True)
             job, account, metadata, _ = _guard(session, config, item)
             if account.encrypted != token_ref:
                 raise Error("INSTAGRAM_CONNECTION_CHANGED", "The Instagram authorization changed.", 409, True)
@@ -394,8 +419,9 @@ def _process(config, client, item_id, lease, starts_upload):
         if not _ID.fullmatch(container_id):
             raise Error("INSTAGRAM_RECONCILIATION_REQUIRED", "Instagram did not return a valid container ID.", 409)
         with db(config, write=True) as session:
-            item = _owned(session, item_id, lease)
-            job, account, _, _ = _guard(session, config, item)
+            item = _owned(session, item_id, lease, finalize=True)
+            job = session.get(Job, item.job_id)
+            account = session.get(Account, item.account_id)
             item.encrypted_upload = encrypt(
                 config,
                 {
@@ -405,7 +431,8 @@ def _process(config, client, item_id, lease, starts_upload):
                 },
             )
             item.status, item.error = "uploading", None
-            account.last_verified_at = now()
+            if account.encrypted == token_ref:
+                account.last_verified_at = now()
             _reschedule(item)
             job_event(session, job, "Instagram accepted the Reel media container.", publication_id=item.id)
         return
@@ -432,12 +459,20 @@ def _process(config, client, item_id, lease, starts_upload):
         permalink = post_body.get("permalink")
         if isinstance(permalink, str) and permalink.startswith("https://"):
             with db(config, write=True) as session:
-                item = _owned(session, item_id, lease)
+                item = _owned(session, item_id, lease, finalize=True)
                 job, account, _, _ = _guard(session, config, item)
                 item.status, item.error = "published", None
                 item.remote_url = permalink
                 item.encrypted_upload = encrypt(config, {"container_id": receipt.get("container_id"), "published": True})
                 account.last_verified_at = now()
+                if item.delivery_variant_id:
+                    dv = session.get(DeliveryVariant, item.delivery_variant_id)
+                    if dv:
+                        dv.status, dv.updated_at = "published", now()
+                if item.outbox_message_id:
+                    ob = session.get(OutboxMessage, item.outbox_message_id)
+                    if ob:
+                        ob.status, ob.updated_at = "completed", now()
                 _reschedule(item)
                 audit(
                     session,
@@ -457,7 +492,7 @@ def _process(config, client, item_id, lease, starts_upload):
                 )
         else:
             with db(config, write=True) as session:
-                item = _owned(session, item_id, lease)
+                item = _owned(session, item_id, lease, finalize=True)
                 _reschedule(item, 15)
         return
 
@@ -473,27 +508,40 @@ def _process(config, client, item_id, lease, starts_upload):
     )
     _check(status_res)
     status_code = _json(status_res).get("status_code")
+    if receipt.get("publish_dispatched_at") or status_code == "PUBLISHED":
+        raise Error("INSTAGRAM_RECONCILIATION_REQUIRED",
+                    "The container may already have been published. Verify the Reel on the destination account.", 409)
     if status_code in {"ERROR", "EXPIRED"}:
         raise Error("INSTAGRAM_PROCESSING_FAILED", f"Instagram failed container processing ({status_code}).", 422)
     if status_code != "FINISHED":
         with db(config, write=True) as session:
-            item = _owned(session, item_id, lease)
+            item = _owned(session, item_id, lease, finalize=True)
             _reschedule(item, 10)
         return
-    publish_res = _request(
-        client,
-        "POST",
-        f"{GRAPH_API}/{account.remote_account_id}/media_publish",
-        headers=_headers(access),
-        json={"creation_id": container_id},
-    )
-    _check(publish_res)
+    with db(config, write=True) as session:
+        item = _owned(session, item_id, lease, finalize=True)
+        _, account, _, _ = _guard(session, config, item)
+        if account.encrypted != token_ref:
+            raise Error("INSTAGRAM_CONNECTION_CHANGED", "The Instagram authorization changed.", 409, True)
+        item.encrypted_upload = encrypt(config, receipt | {"publish_dispatched_at": now()})
+    try:
+        publish_res = _request(
+            client,
+            "POST",
+            f"{GRAPH_API}/{account.remote_account_id}/media_publish",
+            headers=_headers(access),
+            json={"creation_id": container_id},
+        )
+        _check(publish_res)
+    except Error:
+        raise Error("INSTAGRAM_RECONCILIATION_REQUIRED",
+                    "Instagram did not confirm the publish request. Verify the Reel on the destination account.", 409) from None
     post_id = str(_json(publish_res).get("id") or "")
     if not _ID.fullmatch(post_id):
         raise Error("INSTAGRAM_RECONCILIATION_REQUIRED", "Instagram did not return a published media ID.", 409)
     with db(config, write=True) as session:
-        item = _owned(session, item_id, lease)
-        job, _, _, _ = _guard(session, config, item)
+        item = _owned(session, item_id, lease, finalize=True)
+        job = session.get(Job, item.job_id)
         item.remote_post_id, item.status, item.error = post_id, "processing", None
         item.encrypted_upload = encrypt(config, {"container_id": container_id, "received_at": now()})
         _reschedule(item, 10)
@@ -502,8 +550,8 @@ def _process(config, client, item_id, lease, starts_upload):
 
 def _record_failure(config, item_id, lease, error):
     with db(config, write=True) as session:
-        item = session.get(Publication, item_id)
-        if not item or item.lease_owner != lease:
+        item = lock_row(session, Publication, item_id)
+        if not item or item.lease_owner != lease or (item.lease_until or '') <= now():
             return
         job = session.get(Job, item.job_id)
         item.error = str(error)[:280]
@@ -528,6 +576,14 @@ def _record_failure(config, item_id, lease, error):
             return
         else:
             item.status = "failed"
+        if item.delivery_variant_id and item.status in {"failed", "needs_reconciliation"}:
+            dv = session.get(DeliveryVariant, item.delivery_variant_id)
+            if dv:
+                dv.status, dv.updated_at = ("failed" if item.status == "failed" else "blocked"), now()
+        if item.outbox_message_id and item.status in {"failed", "needs_reconciliation"}:
+            ob = session.get(OutboxMessage, item.outbox_message_id)
+            if ob:
+                ob.status, ob.error, ob.updated_at = item.status, {"code": error.code, "message": str(error)[:240]}, now()
         _reschedule(item)
         if job:
             audit(session, item.workspace_id, item.user_id, "publication.worker_failed", item.id, error_code=error.code)

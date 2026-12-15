@@ -148,6 +148,28 @@
           "caption_text": {
             "type": "string"
           },
+          "speaker_id": {
+            "type": "string"
+          },
+          "dialogue": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["speaker_id", "text"],
+              "properties": {
+                "speaker_id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "direction": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "source_claim_ids": {
             "type": "array",
             "items": {

@@ -2,8 +2,8 @@ import { Activity, ArrowUpRight, CircleCheck, Clapperboard, Film, ListVideo, Plu
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { safeMedia } from './api'
-import type { Identity, Job, Provider, Rule, UsageResponse } from './api'
-import { amount, can, dateTime, Empty, ErrorNotice, Heading, isActive, JobTable, Loading, Panel, recordedCost, Status, useResource, words } from './ui'
+import type { CreativeProject, Identity, Job, Provider, Rule, UsageResponse } from './api'
+import { amount, can, dateTime, Empty, ErrorNotice, Heading, isActive, JobTable, Loading, Panel, Status, useResource, words } from './ui'
 
 const lanes = [
   { title: 'Queued', states: ['queued', 'discovering'] },
@@ -17,12 +17,15 @@ export function Overview({ user }: { user: Identity }) {
   const producer = can(user, 'producer')
   const admin = can(user)
   const jobs = useResource<Job[]>('/videos', { poll: 5000 })
+  const projects = useResource<CreativeProject[]>('/projects?limit=4')
   const providers = useResource<Provider[]>('/providers', { poll: 30_000 })
   const rules = useResource<Rule[]>('/autopilot/rules', { enabled: producer, poll: 30_000 })
-  const usage = useResource<UsageResponse>('/usage', { enabled: admin })
-  const day = new Date()
-  day.setHours(0, 0, 0, 0)
-  const dailySpend = recordedCost(usage.data?.records, 'observed', day)
+  const day = new Date().toISOString().slice(0, 10)
+  const usage = useResource<UsageResponse>(`/usage?from_date=${day}&limit=1`, { enabled: admin })
+  const ledger = usage.data?.summary?.by_basis
+  const amounts = [ledger?.provider_reported?.amount, ledger?.observed?.amount]
+    .filter((value): value is number => typeof value === 'number')
+  const dailySpend = amounts.length ? amounts.reduce((total, value) => total + value, 0) : undefined
   const activeJobs = jobs.data?.filter(job => isActive(job.status))
   const reviewJobs = jobs.data?.filter(job => job.status === 'awaiting_review')
   const published = jobs.data?.filter(job => job.status === 'published')
@@ -30,15 +33,23 @@ export function Overview({ user }: { user: Identity }) {
     { label: 'In production', value: activeJobs?.length, icon: Activity, link: '/jobs' },
     { label: 'Awaiting review', value: reviewJobs?.length, icon: ShieldCheck, link: can(user, 'reviewer', 'approver') ? '/review' : '/jobs' },
     { label: 'Published', value: published?.length, icon: CircleCheck, link: '/publishing' },
-    ...(admin ? [{ label: 'Today’s observed spend', value: dailySpend === undefined ? undefined : amount(dailySpend), icon: Wallet, link: '/usage' }] : []),
+    ...(admin ? [{ label: 'Recorded spend today (UTC)', value: dailySpend === undefined ? undefined : amount(dailySpend), icon: Wallet, link: `/usage?from_date=${day}` }] : []),
   ]
   return <>
-    <Heading title="Overview" description="Track production, review finished videos, and check what’s ready to publish."
-      actions={producer && <Link className="button primary" to="/create"><Plus size={18} aria-hidden />Create video</Link>} />
-    <div className="metric-strip">{metrics.map(({ label, value, icon: Icon, link }) => <Link className="metric" to={link} key={label}>
-      <div><Icon size={17} aria-hidden />{label}<ArrowUpRight size={14} className="metric-arrow" aria-hidden /></div>
-      <strong>{value ?? '—'}</strong>
-    </Link>)}</div>
+    <section className="home-start">
+      <Heading title="Video studio" description="Start with a brief, or pick up a project in progress."
+        actions={producer && <Link className="button primary" to="/create"><Plus size={18} aria-hidden />Create video</Link>} />
+      <div className="home-projects">
+        <h2>Recent projects</h2>
+        {projects.isPending && <Loading />}
+        <ErrorNotice error={projects.error} />
+        {projects.data?.length === 0 && <p className="muted">Saved projects will appear here.</p>}
+        {projects.data?.map(project => <Link key={project.id} className="home-project" to={`/projects/${encodeURIComponent(project.id)}`}>
+          <strong>{project.name}</strong><small>{dateTime(project.created_at)}</small>
+        </Link>)}
+        <Link className="text-link" to="/projects">All projects</Link>
+      </div>
+    </section>
     <div className="overview-grid">
       <div className="stack">
         <Panel title="Production pipeline" actions={<Link className="text-link" to="/jobs">All jobs <ArrowUpRight size={14} aria-hidden /></Link>}>
@@ -46,7 +57,7 @@ export function Overview({ user }: { user: Identity }) {
           {jobs.isPending ? <Loading /> : jobs.data && <div className="lanes">
             {lanes.map(({ title, states }) => {
               const items = jobs.data.filter(job => states.includes(job.status))
-              return <section className="lane" key={title} aria-label={title}><h3>{title}<span>{items.length}</span></h3>
+              return <section className="lane" key={title} aria-label={title}><div className="lane-heading"><h3>{title}</h3><span>{items.length}</span></div>
                 {items.slice(0, 3).map(job => <Link className="lane-job" key={job.id} to={`/jobs/${job.id}`}>{job.title || job.topic}<small>{words(job.status)}</small></Link>)}
                 {items.length === 0 && <p>No jobs</p>}
                 {items.length > 3 && <Link to="/jobs" className="text-link">View {items.length - 3} more</Link>}
@@ -79,15 +90,19 @@ export function Overview({ user }: { user: Identity }) {
         </Panel>
       </div>
     </div>
+    <div className="metric-strip home-metrics">{metrics.map(({ label, value, icon: Icon, link }) => <Link className="metric" to={link} key={label}>
+      <div><Icon size={17} aria-hidden />{label}</div>
+      <strong>{value ?? '—'}</strong>
+    </Link>)}</div>
   </>
 }
 
-function LibraryCard({ job }: { job: Job }) {
+function LibraryCard({ job, first }: { job: Job; first: boolean }) {
   const detail = useResource<Job>(`/videos/${encodeURIComponent(job.id)}`)
   const version = detail.data?.versions?.find(item => item.id === job.active_version_id)
   const thumbnail = safeMedia(version?.artifacts.find(artifact => artifact.kind === 'thumbnail')?.url)
   return <Link to={`/jobs/${encodeURIComponent(job.id)}`} className="library-card">
-    <div>{thumbnail ? <img alt="" src={thumbnail} loading="lazy" /> : <Film size={24} aria-hidden />}</div>
+    <div>{thumbnail ? <img alt="" src={thumbnail} loading={first ? 'eager' : 'lazy'} fetchPriority={first ? 'high' : 'auto'} /> : <Film size={24} aria-hidden />}</div>
     <strong>{job.title || job.topic}</strong><small>{dateTime(job.updated_at)}</small><Status value={job.status} />
   </Link>
 }
@@ -100,7 +115,7 @@ export function JobIndex({ kind }: { kind: 'jobs' | 'review' | 'library' }) {
   const [galleryLimit, setGalleryLimit] = useState(12)
   const path = { jobs: '/videos', review: '/reviews/queue', library: '/library' }[kind]
   const page = {
-    jobs: ['Jobs', 'Monitor persisted production stages and worker activity.'],
+    jobs: ['Activity', 'Follow queued and active productions, review handoffs, and recover interrupted work.'],
     review: ['Review queue', 'Inspect finished videos, sources, and technical checks before making a decision.'],
     library: ['Library', 'Browse versioned videos and their production artifacts.'],
   }[kind]
@@ -124,7 +139,7 @@ export function JobIndex({ kind }: { kind: 'jobs' | 'review' | 'library' }) {
       {jobs.isPending && <Loading />}
       <ErrorNotice error={jobs.error} />
       {jobs.data && (gallery && filtered.length > 0 ? <>
-        <div className="gallery">{filtered.slice(0, galleryLimit).map(job => <LibraryCard job={job} key={job.id} />)}</div>
+        <div className="gallery">{filtered.slice(0, galleryLimit).map((job, index) => <LibraryCard job={job} key={job.id} first={index === 0} />)}</div>
         {filtered.length > galleryLimit && <div className="panel-body"><button type="button" className="button" onClick={() => setGalleryLimit(limit => limit + 12)}>Show more videos</button></div>}
       </> : <JobTable jobs={filtered} empty={kind === 'review' && !search ? 'No videos awaiting review' : 'No matching videos'} />)}
     </Panel>

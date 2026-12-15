@@ -3,6 +3,7 @@
 !.env.example
 .venv/
 .studio-data/
+.hallmark/
 .pytest_cache/
 .ruff_cache/
 __pycache__/

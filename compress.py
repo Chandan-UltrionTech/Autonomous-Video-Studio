@@ -32,6 +32,9 @@ EXCLUDE = [
     "*.log",
     ".DS_Store",
     "Thumbs.db",
+    ".ruff_cache",
+    ".env",
+    ".studio-data"
 ]
 
 # ==========================

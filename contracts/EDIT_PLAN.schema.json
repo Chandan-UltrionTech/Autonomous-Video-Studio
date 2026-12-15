@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autonomous-video-studio.local/schemas/edit-plan-1.0.0.json",
+  "title": "AVS Structured AI Edit Plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "summary", "strategy", "affected_clip_ids", "affected_scene_ids", "operations", "estimated_cost_usd", "required_tools"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "summary": {"type": "string", "minLength": 1, "maxLength": 600},
+    "strategy": {"enum": ["deterministic", "source_code", "generative", "audio", "composite"]},
+    "affected_clip_ids": {"type": "array", "items": {"type": "string"}},
+    "affected_scene_ids": {"type": "array", "items": {"type": "string"}},
+    "estimated_cost_usd": {"type": "number", "minimum": 0.0, "maximum": 100.0},
+    "required_tools": {"type": "array", "items": {"type": "string"}},
+    "regeneration_scope": {
+      "type": "array",
+      "items": {"enum": ["timeline_compile", "caption_align", "narration_regen", "source_code_revise", "video_generate"]}
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "route"],
+        "properties": {
+          "op": {"enum": ["trim_clip", "move_clip", "replace_clip", "split_clip", "add_graphic", "update_caption", "change_transition", "change_volume", "replace_narration", "regenerate_source_scene", "generate_replacement_footage", "apply_generative_edit"]},
+          "route": {"enum": ["deterministic", "source_code", "generative", "audio"]},
+          "target_clip_id": {"type": ["string", "null"]},
+          "target_scene_id": {"type": ["string", "null"]},
+          "params": {"type": "object"}
+        }
+      }
+    }
+  }
+}

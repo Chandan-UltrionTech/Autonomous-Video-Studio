@@ -1,5 +1,4 @@
 import os
-from functools import lru_cache
 
 from sqlalchemy import select
 
@@ -7,16 +6,22 @@ from .contracts import Error, digest
 from .db import Connection, Workspace, db, now
 from .instagram import _configuration as instagram_oauth_configuration
 from .providers import PROVIDERS, readiness
+from .providers.speech_registry import speech_capability_list
 from .storage import decrypt
+from .video_gen_service import video_gen_capability_list
 from .workflow import audit, scoped
 from .youtube import _configuration as youtube_oauth_configuration
 
 ENV_KEYS = {
     "openai": "OPENAI_API_KEY",
     "openai_agents": "OPENAI_API_KEY",
+    "self_managed_openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "claude_managed": "ANTHROPIC_API_KEY",
     "gemini": "GEMINI_API_KEY",
+    "gemini_omni": "GEMINI_API_KEY",
+    "veo": "GEMINI_API_KEY",
+    "runway": "RUNWAYML_API_SECRET",
 }
 EXTRAS = [
     ("codex_sdk", "production", "Self-hosted Codex", "A dedicated isolated SDK worker is required."),
@@ -44,6 +49,8 @@ def env_credentials(conf, session, workspace, provider):
 
 
 def capability_list(session, conf, workspace):
+    from .providers.capability_registry import CAPABILITY_REGISTRY_VERSION, list_model_capabilities
+
     saved = {
         item.provider_id: item
         for item in session.scalars(select(Connection).where(Connection.workspace_id == workspace))
@@ -55,11 +62,18 @@ def capability_list(session, conf, workspace):
         environment = {} if item else env_credentials(conf, session, workspace, provider)
         metadata = item.capabilities if item else readiness(provider, environment)
         # A saved probe can predate the current adapter's capability contract.
+        creds_for_registry = decrypt(conf, item.encrypted) if item else environment
         result.append(
             entry | metadata | {
                 "limits": metadata.get("limits", {}) | entry.get("limits", {}),
                 "connection_id": item.id if item else None,
                 "credential_source": "workspace" if item else "environment" if environment else None,
+                "capability_registry_version": CAPABILITY_REGISTRY_VERSION,
+                "model_capabilities": list_model_capabilities(
+                    provider,
+                    credentials=creds_for_registry,
+                    readiness_report=metadata,
+                ),
             }
         )
     youtube_status, youtube_reason = _oauth_setup(conf, youtube_oauth_configuration)
@@ -100,6 +114,8 @@ def capability_list(session, conf, workspace):
         }
         for identifier, stage, label, why in EXTRAS
     ]
+    result += speech_capability_list(session, conf, workspace)
+    result += video_gen_capability_list(session, conf, workspace)
     return result
 
 
@@ -111,16 +127,18 @@ def _oauth_setup(conf, configure):
     return "untested", "The server is configured for OAuth. Authorize an account to verify access."
 
 
-@lru_cache(maxsize=1)
 def styles():
     from .media import renderer_status
     from .media.sandbox_runner import dynamic_renderer_status
-    from .media.tts_broker import OPENAI_VOICES
+    from .media.voice_audition import available_voice_auditions
+    from .providers.speech import REALTIME_VOICES
 
     status = renderer_status()
     dynamic = dynamic_renderer_status()
-    all_ready = bool(status["ready"] and dynamic["ready"])
-    voices = list(OPENAI_VOICES) + list(status.get("voice_ids", []))
+    all_ready = bool(status["ready"] and (dynamic["web_canvas_ready"] or dynamic["python_frame_ready"]))
+    local_voices = list(status.get("voice_ids", [])) if status.get("voice_engine") else []
+    voices = list(REALTIME_VOICES) + local_voices
+    previews = available_voice_auditions()
     dynamic_styles = [
         ("motion_graphics", "Dynamic agent-authored motion graphics (web_canvas / python_frame)"),
         ("mascot", "Dynamic agent-authored 2D mascot animation"),
@@ -137,6 +155,7 @@ def styles():
             "template_version": "2.0.0",
             "license": description,
             "voice_ids": voices,
+            "voice_previews": previews,
         }
         for style, description in dynamic_styles
     ] + [
