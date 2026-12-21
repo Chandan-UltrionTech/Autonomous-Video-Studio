@@ -246,6 +246,9 @@ class Handler(socketserver.StreamRequestHandler):
         finally:
             self.server.slot.release()
 
+    def execute_profile(self, profile, header, project, output, timeout, audio):
+        run_profile(profile, header, project, output, timeout, audio=audio)
+
     def render(self, profile, header):
         names, timeout = header["outputs"], header["timeout"]
         if (not isinstance(names, list) or len(names) > 8 or len(set(names)) != len(names)
@@ -265,7 +268,7 @@ class Handler(socketserver.StreamRequestHandler):
             if profile == "web_canvas" and header.get("audio"):
                 staged_audio = root / "audio.wav"
                 audio.rename(staged_audio)
-            run_profile(profile, header, project, output, timeout, audio=staged_audio)
+            self.execute_profile(profile, header, project, output, timeout, staged_audio)
             with tempfile.TemporaryFile() as result:
                 pack(output, names, result)
                 size = result.tell()
@@ -310,9 +313,9 @@ def main():
             status[profile] = False
         LOG.info("Renderer startup probe %s ready=%s", profile, status[profile])
     path = Path(socket_path() or "/run/avs-render/render.sock")
-    path.unlink(missing_ok=True)
+    from ..socket_owner import owned_socket
     os.umask(0o077)
-    with Server(str(path), Handler) as server:
+    with owned_socket(path), Server(str(path), Handler) as server:
         server.profiles = status
         server.serve_forever()
 

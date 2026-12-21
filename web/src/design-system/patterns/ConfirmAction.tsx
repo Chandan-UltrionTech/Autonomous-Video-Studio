@@ -36,7 +36,7 @@ export function ConfirmAction({
           <div
             className={
               destructive
-                ? "rounded-[8px] border border-[#e9bcbc] bg-[var(--color-danger-soft)] p-3 text-[13px] text-[var(--color-danger-ink)]"
+                ? "rounded-[8px] border border-[var(--color-border-danger)] bg-[var(--color-danger-soft)] p-3 text-[13px] text-[var(--color-danger-ink)]"
                 : "rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-3 text-[13px] text-[var(--color-text)]"
             }
           >

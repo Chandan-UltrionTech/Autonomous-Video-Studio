@@ -12,6 +12,8 @@ from typing import Any
 
 from sqlalchemy import func, or_, select
 
+from studio import spending
+
 from .contracts import Error, digest, utcnow
 from .db import (
     Account,
@@ -294,6 +296,7 @@ def _build_delivery_variants(conf, job, version, targets, artifacts, dset, exist
                 rendered = rerender_authored_project(
                     proj_zip_path,
                     out_dir,
+                    motion_cache=conf.data_dir / "motion-cache" / job.workspace_id / job.id,
                     options={
                         "width": tw,
                         "height": th,
@@ -818,8 +821,10 @@ def enqueue_variant_publish(
     account_id: str | None,
     scheduled_at: str | None,
     idempotency_key: str,
+    use_global_schedule: bool = False,
 ) -> tuple[Publication, OutboxMessage]:
     """Queue an independently idempotent Publication + OutboxMessage for a single approved DeliveryVariant."""
+    spending.require_remote()
     lock_workspace(session, variant.workspace_id)
     ws = session.get(Workspace, variant.workspace_id)
     if (ws.settings or {}).get("paused"):
@@ -838,6 +843,24 @@ def enqueue_variant_publish(
     media_path = artifact_path(conf, variant.storage_key)
     if not media_path.is_file() or not compare_digest(file_hash(media_path), variant.media_sha256):
         raise Error("APPROVAL_STALE", "Stored media bytes no longer match the approved deliverable hash.", 409)
+
+    if use_global_schedule or scheduled_at == "auto":
+        from .scheduling import next_open_slot, resolve_format_class
+
+        fmt_class = resolve_format_class(
+            surface=variant.surface,
+            width=variant.width,
+            height=variant.height,
+            explicit=account.default_format if account.default_format in {"shorts", "long_form"} else None,
+        )
+        computed_slot = next_open_slot(session, variant.workspace_id, account.id, fmt_class)
+        if computed_slot is None:
+            raise Error(
+                "NO_OPEN_SCHEDULE_SLOT",
+                f"No open {fmt_class.replace('_', '-')} release slot is available for this account in the next 30 days.",
+                409,
+            )
+        scheduled_at = computed_slot
 
     schedule_hash = digest({"scheduled_at": scheduled_at})
     matching_approvals = [

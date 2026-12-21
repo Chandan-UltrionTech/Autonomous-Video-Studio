@@ -461,7 +461,7 @@ function DeliveryVariantCard({ variant, user, accounts }: { variant: DeliveryVar
     <div className="list-row">
       <div>
         <strong>{words(variant.platform)} {words(variant.surface)}</strong>
-        <div><small>{variant.width}×{variant.height} · {variant.fps} fps · {variant.codec.toUpperCase()} · {mediaBytes(variant.file_size)}</small></div>
+        <div><small>{variant.width}×{variant.height}, {variant.fps} fps, {variant.codec.toUpperCase()}, {mediaBytes(variant.file_size)}</small></div>
       </div>
       <Status value={variant.status} />
     </div>
@@ -527,7 +527,7 @@ function DeliveryVariantCard({ variant, user, accounts }: { variant: DeliveryVar
       Check the connected channel for this release before attempting another upload.
     </p>}
     {latestPub?.remote_url && <small>Published: <a href={safeExternal(latestPub.remote_url)} target="_blank" rel="noreferrer">{latestPub.remote_url}</a></small>}
-    <div className="checksum"><span>MP4 SHA-256</span><code>{variant.media_sha256.slice(0, 16)}…</code></div>
+    <div className="checksum"><span>MP4 sha-256</span><code>{variant.media_sha256.slice(0, 16)}…</code></div>
   </article>
 }
 
@@ -643,7 +643,7 @@ export function JobPage({ user }: { user: Identity }) {
   const evidence = value?.applied as {
     reference_observations?: { asset_id: string; role: string }[]
     reference_delivery?: { creative?: { assets: { asset_id: string; representation: string; reason?: string }[] }; coding?: { provider: string } }
-    skills_manifest?: { state: string; skills: { id: string; name: string; version: string }[] }
+    skills_manifest?: { state: string; skills: { id: string; name: string; version: string; state?: string }[] }
   } | undefined
   useEffect(() => {
     if (hash === '#version-review' && version) document.getElementById('version-review')?.scrollIntoView({ block: 'start' })
@@ -759,7 +759,8 @@ export function JobPage({ user }: { user: Identity }) {
             {evidence.reference_delivery?.coding && <p>The coding agent received text observations.</p>}
             {evidence.skills_manifest?.skills.map(skill => <div className="list-row" key={skill.id}>
               <strong>{skill.name} <small>v{skill.version}</small></strong>
-              <span>{evidence.skills_manifest?.state === 'supplied' ? 'Guidance supplied to the coding agent' : 'Selected for coding'}</span>
+              <span>{skill.state === 'blocked_review' ? 'Original installed · Agent use blocked by security review'
+                : evidence.skills_manifest?.state === 'supplied' ? 'Guidance supplied to the coding agent' : 'Selected for coding'}</span>
             </div>)}
           </div>
         </Panel>}
@@ -822,6 +823,14 @@ export function JobPage({ user }: { user: Identity }) {
             {scene.sfx?.length ? <p>Sound cues {scene.sfx.join(', ')}</p> : null}
             {scene.narration && <p>{scene.narration}</p>}
           </article>)}
+          {value.creative_plan?.script_review && <section>
+            <h3>Independent script review</h3>
+            {!value.creative_plan.script_review.script_notes.length && <p>The reviewer raised no concerns.</p>}
+            {value.creative_plan.script_review.script_notes.map((note, i) => <div key={i}>
+              <strong>{note.scene_id} · {note.criterion}</strong>
+              <p>{note.problem}</p><p>Suggested change · {note.repair}</p>
+            </div>)}
+          </section>}
           {can(user, 'producer') && <PlanDecision key={value.creative_plan?.id} job={value} />}
           {value.brief && <details className="data-details"><summary>Saved director brief</summary>
             <pre className="artifact-text">{value.brief}</pre>

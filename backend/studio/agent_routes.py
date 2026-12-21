@@ -18,6 +18,11 @@ from .storage import artifact_path, file_hash
 from .workflow import audit, review_creative_plan, revoke_reviews, scoped, transition
 
 
+class ConceptChoice(Strict):
+    concept_id: str = Field(min_length=1, max_length=64)
+    choices_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class RegenerateSceneInput(Strict):
     reason: str = Field(default="Targeted scene regeneration requested", max_length=1000)
     expected_base_version_id: str | None = Field(default=None, max_length=36)
@@ -25,6 +30,31 @@ class RegenerateSceneInput(Strict):
 
 def register_agents(app, conf, Actor):
     from .api import BASE, claims, data, job_data
+
+    @app.get(f"{BASE}/compound-assets")
+    def compound_assets(request: Request, actor: Actor):
+        from .production_assets.library import search
+
+        with db(conf) as session:
+            return data(request, search(session, workspace_id=actor.workspace_id, limit=100))
+
+    @app.post(f"{BASE}/videos/{{identifier}}/concept-choice")
+    def choose_concept(request: Request, actor: Actor, identifier: str, body: ConceptChoice):
+        from .db import lock_row
+        from .workflow import PLAN_REVIEW
+
+        claims(actor, "produce")
+        with db(conf, write=True) as session:
+            scoped(session, Job, identifier, actor.workspace_id)
+            job = lock_row(session, Job, identifier)
+            cp = job.applied.get("cp2") or {}
+            if (job.status != PLAN_REVIEW or cp.get("concept_choice") or cp.get("selected_concept")
+                    or body.choices_sha256 != cp.get("choices_sha256") or body.concept_id not in cp.get("feasible_ids", [])):
+                raise Error("CONCEPT_STALE", "Refresh the pending concept choices.", 409)
+            job.applied = job.applied | {"cp2": cp | {"concept_choice": body.concept_id}}
+            transition(session, job, "scripting", "Concept selected.", actor_id=actor.id)
+            audit(session, actor.workspace_id, actor.id, "concept.selected", job.id, concept_id=body.concept_id)
+            return data(request, {"concept_id": body.concept_id})
 
     @app.get(f"{BASE}/agents/capabilities")
     def agent_capabilities(request: Request, actor: Actor):

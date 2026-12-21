@@ -95,6 +95,10 @@ def durable_speech_dispatch(
     reuse_unchanged_stem: bool = True,
 ) -> dict[str, Any]:
     """Execute speech synthesis outside DB transactions with durable intent, stem reuse, and cumulative budget checks."""
+    if provider != "local_system":
+        from studio.spending import require_remote
+
+        require_remote()
     if provider in {"local_system", "self_hosted_kokoro"}:
         return synthesize()
 

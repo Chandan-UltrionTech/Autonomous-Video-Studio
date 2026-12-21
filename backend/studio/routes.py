@@ -6,15 +6,18 @@ from fastapi.responses import RedirectResponse, StreamingResponse
 from sqlalchemy import func, insert, literal, or_, select, text
 
 from .contracts import (
+    AccountSettingsInput,
     AutopilotInput,
     ConnectionInput,
     CreateProject,
     CreateVideo,
     Error,
     IdeaDiscoveryInput,
+    LocalRehearsalInput,
     MemberInput,
     ModelPreferences,
     NotificationPreferences,
+    OAuthChannelSelectionInput,
     PaidIntelligenceInput,
     ProductionPresetInput,
     ProjectRenameInput,
@@ -66,7 +69,7 @@ from .workflow import SENDING, audit, enqueue_publication, model_selection, requ
 
 
 def register(app, conf, Actor):
-    from .api import BASE, claims, data, fields, identity, key_required, usage_data
+    from .api import BASE, ROLES, claims, data, fields, identity, key_required, usage_data
 
     def rule_data(row):
         return fields(row, "id last_run_at last_result created_at") | row.config
@@ -108,6 +111,14 @@ def register(app, conf, Actor):
                     "has_more": eff_offset + len(rows) < total,
                 },
             )
+
+    @app.post(f"{BASE}/voices/local-rehearsal")
+    def local_rehearsal(request: Request, actor: Actor, body: LocalRehearsalInput, response: Response):
+        from .media.rehearsal import rehearse
+
+        claims(actor, "produce")
+        response.headers["Cache-Control"] = "private, no-store"
+        return data(request, rehearse(body))
 
     @app.get(f"{BASE}/voices/{{voice_id}}/preview")
     def audition_voice(actor: Actor, voice_id: str, language: str = "en"):
@@ -188,13 +199,17 @@ def register(app, conf, Actor):
     def finish_publishing_oauth(request, callback, state, code, cookie, path, platform):
         destination = {"oauth_platform": platform}
         try:
-            callback(conf, state, code, browser_state=request.cookies.get(cookie))
+            result = callback(conf, state, code, browser_state=request.cookies.get(cookie))
         except Error as error:
             destination["oauth_error"] = error.code
         else:
-            destination["oauth_result"] = "authorized"
+            if isinstance(result, dict) and result.get("status") == "selection_required":
+                destination["oauth_result"] = "select_channels"
+                destination["selection_id"] = result["selection_id"]
+            else:
+                destination["oauth_result"] = "authorized"
         response = RedirectResponse(
-            f"{conf.public_base_url}/publishing?{urlencode(destination)}", status_code=303,
+            f"{conf.public_base_url}/connections/social?{urlencode(destination)}", status_code=303,
             headers={"Referrer-Policy": "no-referrer"},
         )
         response.delete_cookie(cookie, path=path)
@@ -304,7 +319,10 @@ def register(app, conf, Actor):
 
     @app.get(f"{BASE}/skills")
     def list_skills(request: Request, actor: Actor):
-        claims(actor, "produce")
+        if not any("produce" in ROLES.get(role, ()) for role in actor.roles):
+            from .agents.registry import list_registered_skills
+
+            return data(request, list_registered_skills())
         with db(conf) as session:
             from .skills_service import list_workspace_skills
 
@@ -336,9 +354,11 @@ def register(app, conf, Actor):
     def video_preflight(request: Request, actor: Actor, body: CreateVideo):
         from .agents.model_policy import resolve_agent_model_policy
         from .connections import resolve, styles
+        from .spending import require_remote
         from .story import rate
 
         claims(actor, "produce")
+        require_remote()
         with db(conf) as session:
             project = scoped(session, Project, body.project_id, actor.workspace_id) if body.project_id else None
             draft = scoped(session, Project, body.draft_id, actor.workspace_id) if body.draft_id else None
@@ -632,11 +652,59 @@ def register(app, conf, Actor):
 
     @app.get(f"{BASE}/publish-accounts")
     def accounts(request: Request, actor: Actor):
+        from .scheduling import get_global_schedules
+
         with db(conf) as session:
+            schedules = get_global_schedules(session, actor.workspace_id)
             rows = session.scalars(select(Account).where(Account.workspace_id == actor.workspace_id))
             return data(
-                request, [fields(row, "id platform name status remote_account_id last_verified_at") for row in rows]
+                request,
+                [
+                    fields(
+                        row,
+                        "id platform name status remote_account_id oauth_grant_id daily_publish_cap default_format account_metadata last_verified_at",
+                    )
+                    | {
+                        "assigned_schedules": {
+                            "shorts": schedules["shorts"],
+                            "long_form": schedules["long_form"],
+                        }
+                    }
+                    for row in rows
+                ],
             )
+
+    @app.patch(f"{BASE}/publish-accounts/{{identifier}}")
+    def update_publish_account(request: Request, actor: Actor, identifier: str, body: AccountSettingsInput):
+        claims(actor, "admin")
+        with db(conf, write=True) as session:
+            row = scoped(session, Account, identifier, actor.workspace_id)
+            if "daily_publish_cap" in body.model_fields_set:
+                row.daily_publish_cap = body.daily_publish_cap
+            if "default_format" in body.model_fields_set:
+                row.default_format = body.default_format
+            audit(session, actor.workspace_id, actor.id, "publish_account.updated", row.id)
+            return data(
+                request,
+                fields(
+                    row,
+                    "id platform name status remote_account_id oauth_grant_id daily_publish_cap default_format account_metadata last_verified_at",
+                ),
+            )
+
+    @app.get(f"{BASE}/publish-accounts/youtube/pending")
+    def youtube_pending_channels(request: Request, actor: Actor, selection_id: str = ""):
+        from .youtube import list_pending_channels
+
+        claims(actor, "admin")
+        return data(request, list_pending_channels(conf, actor, selection_id))
+
+    @app.post(f"{BASE}/publish-accounts/youtube/select")
+    def youtube_select_channels(request: Request, actor: Actor, body: OAuthChannelSelectionInput):
+        from .youtube import connect_selected_channels
+
+        claims(actor, "admin")
+        return data(request, connect_selected_channels(conf, actor, body.selection_id, body.channel_ids))
 
     @app.post(f"{BASE}/publish-accounts/youtube/connect")
     def youtube_connect(request: Request, actor: Actor, response: Response):

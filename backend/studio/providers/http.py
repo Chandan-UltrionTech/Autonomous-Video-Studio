@@ -5,6 +5,8 @@ import re
 
 import httpx
 
+from studio import spending
+
 
 class ProviderError(RuntimeError):
     def __init__(self, message: str, code: str = "PROVIDER_UNAVAILABLE", retriable: bool = False):
@@ -48,7 +50,7 @@ def client(provider: str, credentials: dict) -> httpx.Client:
     else:
         headers = {"x-goog-api-key": key}
         origin = GEMINI
-    return httpx.Client(
+    return spending.http_client(
         base_url=origin,
         headers=headers,
         timeout=httpx.Timeout(120, connect=10),

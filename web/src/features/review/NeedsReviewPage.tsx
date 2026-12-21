@@ -157,25 +157,24 @@ export function NeedsReviewPage({ user }: { user?: Identity | null } = {}) {
   const emptyCopy =
     filter === "plan"
       ? {
-          title: "No scripts waiting for review",
-          description: "Videos configured for script review appear here once research and story drafting finish.",
+          title: "No scripts waiting",
+          description: "Drafted scripts pause here for approval.",
         }
       : filter === "final"
         ? {
-            title: "No rendered videos waiting for review",
-            description: "Completed MP4 renders that pass automated quality checks will appear here for final approval.",
+            title: "No videos waiting",
+            description: "Finished cuts pause here before release.",
           }
         : {
             title: "Review queue is clear",
-            description: "You have no scripts or finished videos awaiting a human decision right now.",
+            description: "Nothing waiting on your decision.",
           };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Human review"
         title="Needs review"
-        subtitle="Inspect scripts before visual creation and approve finished videos before download or release."
+        subtitle="Approve scripts and final cuts before release."
         meta={
           !queueQuery.isPending && !queueQuery.isError ? (
             <span>
@@ -189,9 +188,9 @@ export function NeedsReviewPage({ user }: { user?: Identity | null } = {}) {
         ariaLabel="Filter review queue"
         value={filter}
         options={[
-          { value: "all", label: "All awaiting review" },
-          { value: "plan", label: "Scripts to review" },
-          { value: "final", label: "Videos to review" },
+          { value: "all", label: "All" },
+          { value: "plan", label: "Scripts" },
+          { value: "final", label: "Videos" },
         ]}
         onChange={(next) => setFilter(next)}
       />

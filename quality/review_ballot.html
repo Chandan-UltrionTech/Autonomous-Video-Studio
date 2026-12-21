@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file:; connect-src 'none'; form-action 'none'">
+<title>Independent film review</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px;max-width:960px;color:#162e35;background:#f6f6f1;font:16px/1.5 system-ui}
+h1{letter-spacing:-.04em;margin:8px 0}label,th{font-weight:600;text-align:left}input,textarea,select,button{padding:10px;border-radius:7px;border:1px solid #819599;background:white;color:inherit;font:inherit;max-width:100%}
+button{background:#14584e;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}nav,.players{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0}
+figure{flex:1;min-width:0;margin:0}video{width:100%;height:42vh;background:#12242e;border-radius:10px;display:block}figcaption{text-align:center;font-weight:bold}
+table,textarea{width:100%}table{background:white;border-collapse:collapse}td,th{padding:7px;border-bottom:1px solid #d6ded9}td select{width:100%}
+small{color:#45635f}textarea{display:block}p{margin:12px 0}output{display:block;color:#8e2316}footer{margin:24px 0}
+@media(max-width:550px){body{padding:12px}th,td{font-size:14px;padding:5px}video{height:34vh}nav{flex-wrap:wrap}}
+</style>
+<main>
+<small>AVS &nbsp; / &nbsp; INDEPENDENT REVIEW</small>
+<h1>Compare two cuts</h1>
+<p>Watch both with sound. Judge each cut independently. Your answers stay in this tab until you download them.</p>
+<label>Reviewer pseudonym <input id="reviewer" maxlength="60" required autocomplete="off"></label>
+<nav><button id="previous">Previous</button><strong id="position" aria-live="polite"></strong><button id="next">Next</button></nav>
+<section class="players">
+<figure><video controls playsinline preload="metadata" aria-label="Cut A"></video><figcaption>Cut A</figcaption></figure>
+<figure><video controls playsinline preload="metadata" aria-label="Cut B"></video><figcaption>Cut B</figcaption></figure>
+</section>
+<p>0 absent or broken · 1 major deficiencies · 2 weak · 3 competent · 4 strong · 5 reference-grade</p>
+<table><thead><tr><th>Criterion</th><th>Cut A</th><th>Cut B</th></tr></thead><tbody></tbody></table>
+<p><label>Preference <select id="choice"><option value="">Choose</option><option>A</option><option>B</option><option value="tie">Tie</option></select></label></p>
+<label>Timestamped reasons<textarea id="notes" rows="5" placeholder="0:12 — Explain what changed in A or B. Consider the hook, story, composition, motion, continuity and audio."></textarea></label>
+<p><label><input id="critical" type="checkbox"> Serious defect or rights concern described in my notes</label></p>
+<footer><button id="save">Download completed ballot</button><output role="alert"></output></footer>
+</main>
+<script>
+const pairs=__PAIR_IDS__, weights=__WEIGHTS__;
+const el=id=>document.getElementById(id), letters=['A','B'], players=[...document.querySelectorAll('video')];
+const votes=pairs.map(pair=>({pair,A:{},B:{},preference:'',timestamped_notes:'',critical_issue:false}));
+let index=0;
+const fields={};
+for(const [key,weight] of Object.entries(weights)){
+ const row=document.querySelector('tbody').insertRow();
+ const title=document.createElement('th');title.scope='row';title.textContent=key[0].toUpperCase()+key.slice(1)+' · '+weight+'%';row.append(title);
+ for(const letter of letters){
+  const select=document.createElement('select');fields[letter+key]=select;
+  select.setAttribute('aria-label',letter+' '+key);select.add(new Option('—',''));
+  for(let n=0;n<=5;n++)select.add(new Option(String(n),String(n)));
+  row.insertCell().append(select);
+ }
+}
+function remember(){
+ const v=votes[index];
+ for(const k of Object.keys(weights))for(const l of letters){
+  const value=fields[l+k].value;v[l][k]=value===''?null:Number(value);
+ }
+ v.preference=el('choice').value;v.timestamped_notes=el('notes').value.trim();v.critical_issue=el('critical').checked;
+}
+function show(i){
+ index=i;const v=votes[i];
+ el('previous').disabled=i===0;el('next').disabled=i===votes.length-1;
+ el('position').textContent='Pair '+(i+1)+' of '+votes.length;
+ players.forEach((player,j)=>{player.pause();player.src=v.pair+'-'+letters[j]+'.mp4';player.onplay=()=>players[1-j].pause()});
+ for(const k of Object.keys(weights))for(const l of letters)fields[l+k].value=v[l][k]??'';
+ el('choice').value=v.preference;el('notes').value=v.timestamped_notes;el('critical').checked=v.critical_issue;
+ document.querySelector('output').textContent='';window.scrollTo(0,0);
+}
+function warn(message){document.querySelector('output').textContent=message;document.querySelector('output').scrollIntoView()}
+el('previous').onclick=()=>{remember();show(index-1)};
+el('next').onclick=()=>{remember();show(index+1)};
+el('save').onclick=()=>{
+ remember();const reviewer=el('reviewer').value.trim();
+ if(!reviewer)return warn('Enter your pseudonym.');
+ const missing=votes.findIndex(v=>!v.preference||!/(?<![\d:])(?:00:)?0{1,2}:(?:[0-3]\d|4[0-4])(?![\d:])/.test(v.timestamped_notes)||
+ letters.some(l=>Object.keys(weights).some(k=>!Number.isInteger(v[l][k]))));
+ if(missing!==-1){show(missing);return warn('Complete every score, preference and timestamped explanation for this pair.')}
+ const blob=new Blob([JSON.stringify(votes.map(v=>({...v,reviewer})),null,2)],{type:'application/json'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ballot-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+if(pairs.length)show(0);else document.querySelector('main').textContent='No complete pairs are available for review.';
+</script>
+</html>

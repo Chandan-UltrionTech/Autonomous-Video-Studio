@@ -64,6 +64,10 @@ def read_contract_schema(filename: str) -> dict:
 
 
 PRODUCTION_PLAN_VERSION = "avs.production-plan/1"
+CREATIVE_DIRECTION_VERSION = "2.0.0"
+CRITIQUE_EVIDENCE_VERSION = "1.2.0"
+CRITIQUE_MAX_SAMPLES = 12
+CRITIQUE_MAX_OUTPUT_TOKENS = 1600
 
 
 class Error(Exception):
@@ -74,6 +78,41 @@ class Error(Exception):
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class NoSpendChange(Strict):
+    schema_version: Literal["1.0.0"]
+    no_spend: bool = Field(strict=True)
+    revision: int = Field(ge=0, strict=True)
+    accept_charges: bool = Field(default=False, strict=True)
+
+
+class LocalRehearsalInput(Strict):
+    schema_version: Literal["1.0.0"]
+    text: str = Field(min_length=1, max_length=320)
+
+    @field_validator("text")
+    @classmethod
+    def plain_lines(cls, text):
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        if not 1 <= len(lines) <= 5 or any(c in text for c in ("<", ">", "[[", "]]", "\x00")):
+            raise ValueError("Enter one to five plain narration lines without markup.")
+        return "\n".join(lines)
+
+
+class LibraryVersionInput(Strict):
+    schema_version: Literal["1.0"] = "1.0"
+    name: str = Field(min_length=1, max_length=120)
+    parent_id: str | None = Field(default=None, min_length=36, max_length=36)
+    expected_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirm_reuse_rights: Literal[True]
+
+
+class LibraryReuseInput(Strict):
+    schema_version: Literal["1.0"] = "1.0"
+    project_id: str = Field(min_length=36, max_length=36)
+    expected_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirm_reuse_rights: Literal[True]
 
 
 class Login(Strict):
@@ -122,15 +161,51 @@ class ModelPreferences(Strict):
     stage2: Stage2ModelPreference | None = None
 
 
+class NativeCritic(Strict):
+    provider: Literal["gemini"]
+    model: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+    connection_id: str | None = Field(default=None, max_length=128)
+    authorized: bool = Field(default=False, strict=True)
+    max_cost_usd: float | None = Field(default=None, gt=0, le=1000, allow_inf_nan=False)
+
+
 class ExecutionFeatures(Strict):
     workflow_engine: Literal["legacy", "langgraph_v1"] = "langgraph_v1"
     multi_agent_stage1: bool = False
     reference_vision: bool = False
     reference_video_frames: bool = False
     scene_parallel: bool = False
+    script_review: bool = False
     creative_critic: bool = False
     agent_editor: bool = False
     max_repair_cycles: int = Field(default=1, ge=0, le=3)
+    # Creative Production 2.0 policy (opt-in graph 3.0.0). Defaults leave historical behavior unchanged.
+    graph_version: Literal["legacy", "3.0.0"] = "legacy"
+    quality_preset: Literal["fast", "balanced", "studio", "custom"] = "balanced"
+    mode: Literal["autonomous", "director"] = "autonomous"
+    concepts: int | None = Field(default=None, ge=1, le=5)
+    max_turns: int = Field(default=6, ge=1, le=64)
+    max_tool_calls: int = Field(default=60, ge=0, le=2000)
+    max_compute_seconds: int = Field(default=1800, ge=10, le=86_400)
+    max_parallel_experiments: int = Field(default=1, ge=1, le=8)
+    reserve_for_final_render_usd: float = Field(default=0, ge=0, le=1000)
+    mcp_tools: dict[Annotated[str, StringConstraints(pattern=r"^mcp\.[a-z][a-z0-9_]{0,47}$")],
+                    Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]] = Field(default_factory=dict, max_length=12)
+    library_version_ids: list[Annotated[str, StringConstraints(pattern=r"^[a-f0-9-]{36}$")]] = Field(
+        default_factory=list, max_length=24)
+    music_catalog_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    sfx_catalog_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    av_evaluator: NativeCritic | None = None
+    required_runtime: Literal["web_canvas", "webgl_three_gsap", "python_frame", "manim", "remotion"] | None = None
+
+    @model_validator(mode="after")
+    def check_runtime_requirement(self):
+        if self.required_runtime:
+            if self.graph_version != "3.0.0" or self.workflow_engine != "langgraph_v1":
+                raise ValueError("A required runtime needs production graph 3.")
+            if self.required_runtime in {"manim", "remotion"} and self.scene_parallel:
+                raise ValueError("Manim and Remotion require a full project. Disable parallel scene generation.")
+        return self
 
 
 class AgentModelOverride(Strict):
@@ -540,7 +615,23 @@ class AutopilotInput(Strict):
     dedup_window_hours: int = Field(default=168, ge=12, le=720)
     min_sources: int = Field(default=2, ge=2, le=4)
     min_evidence_quality: float = Field(default=0.35, ge=0.0, le=1.0)
+    target_account_ids: list[str] = Field(default_factory=list, max_length=20)
+    per_account_daily_cap: dict[str, int] = Field(default_factory=dict)
+    format_class: Literal["auto", "shorts", "long_form"] = "auto"
     video: CreateVideo = Field(default_factory=lambda: CreateVideo(entry_mode="autonomous"))
+
+    @field_validator("target_account_ids")
+    @classmethod
+    def unique_target_accounts(cls, value):
+        return list(dict.fromkeys(v for v in value if v))
+
+    @field_validator("per_account_daily_cap")
+    @classmethod
+    def valid_account_caps(cls, value):
+        for account_id, cap in value.items():
+            if not account_id or type(cap) is not int or not 1 <= cap <= 50:
+                raise ValueError("Per-account daily caps must be integers between 1 and 50.")
+        return value
 
     @field_validator("timezone")
     @classmethod
@@ -550,6 +641,54 @@ class AutopilotInput(Strict):
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise ValueError("Choose an IANA timezone.") from exc
         return value
+
+
+class GlobalScheduleInput(Strict):
+    enabled: bool = True
+    timezone: str = Field(default="UTC", max_length=100)
+    release_windows: list[Annotated[str, StringConstraints(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")]] = Field(
+        default_factory=list, max_length=12
+    )
+    active_days: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4, 5, 6], min_length=1, max_length=7)
+    daily_cap: int = Field(default=1, ge=1, le=24)
+    min_spacing_minutes: int = Field(default=180, ge=15, le=2880)
+
+    @field_validator("timezone")
+    @classmethod
+    def valid_schedule_timezone(cls, value):
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("Choose an IANA timezone.") from exc
+        return value
+
+    @field_validator("release_windows")
+    @classmethod
+    def sorted_unique_windows(cls, value):
+        return sorted(set(value))
+
+    @field_validator("active_days")
+    @classmethod
+    def valid_days(cls, value):
+        days = sorted(set(value))
+        if any(d < 0 or d > 6 for d in days):
+            raise ValueError("Active days must be 0 (Monday) through 6 (Sunday).")
+        return days
+
+
+class AccountSettingsInput(Strict):
+    daily_publish_cap: int | None = Field(default=None, ge=1, le=50)
+    default_format: Literal["auto", "shorts", "long_form"] | None = None
+
+
+class OAuthChannelSelectionInput(Strict):
+    selection_id: str = Field(min_length=16, max_length=128)
+    channel_ids: list[str] = Field(min_length=1, max_length=50)
+
+    @field_validator("channel_ids")
+    @classmethod
+    def unique_channel_ids(cls, value):
+        return list(dict.fromkeys(v for v in value if v))
 
 
 class PaidIntelligenceInput(Strict):

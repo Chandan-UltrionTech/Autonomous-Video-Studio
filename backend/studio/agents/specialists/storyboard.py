@@ -6,7 +6,7 @@ import json
 from collections import defaultdict
 from typing import Any
 
-from ...contracts import Error, digest
+from ...contracts import CREATIVE_DIRECTION_VERSION, Error, digest
 from ...db import Job
 from ...media.composition import frame_index
 from ...story import director_brief, validate
@@ -16,7 +16,7 @@ from ..runtime import AgentRuntime
 from ..services.artifact_store import save_creative_artifact
 
 
-def _storyboard_schema(*, multi_shot: bool = False) -> dict[str, Any]:
+def _storyboard_schema(*, multi_shot: bool = False, allow_silent_scenes: bool = False) -> dict[str, Any]:
     schema = {
         "type": "object",
         "additionalProperties": False,
@@ -48,7 +48,7 @@ def _storyboard_schema(*, multi_shot: bool = False) -> dict[str, Any]:
                         "composition": {"type": "string", "minLength": 5},
                         "animation": {"type": "string", "minLength": 5},
                         "transition": {"type": "string", "minLength": 2},
-                        "caption_text": {"type": "string", "minLength": 1},
+                        "caption_text": {"type": "string", "minLength": 0 if allow_silent_scenes else 1},
                         "sfx": {"type": "array", "items": {"type": "string"}},
                         "music_cue": {"type": "string", "minLength": 2},
                     },
@@ -161,7 +161,9 @@ def translate_to_video_spec_and_brief(
     }
     facts_dict = {"topic": ledger.topic, "sources": ledger.sources}
     fiction = job.applied.get("evidence_policy") == "fiction"
-    validated_spec = validate(raw_spec, facts_dict, fixed, evidence_required=not fiction)
+    allow_silent_scenes = job.applied.get("creative_direction_version") == CREATIVE_DIRECTION_VERSION
+    validated_spec = validate(raw_spec, facts_dict, fixed, evidence_required=not fiction,
+                              allow_silent_scenes=allow_silent_scenes, narration_expected=render.get("narration", True))
 
     authored_sections = [
         f"# Creative Direction Bible: {creative_bible.title}",
@@ -207,6 +209,7 @@ def run_storyboard(
     screenplay_id: str,
     model_policy: dict[str, Any],
     reference_asset_ids_by_scene: dict[str, list[str]] | None = None,
+    review_id: str | None = None, script_review: dict | None = None,
 ) -> tuple[str, ShotPlan, dict[str, Any], str, dict[str, Any]]:
     """Generate integer-frame ShotPlan and translate into canonical VideoSpec & director_brief.md."""
     config = job.config or {}
@@ -226,6 +229,17 @@ def run_storyboard(
         "scene's frame interval. Use multiple shots when an angle change or insert serves the story. Specify "
         if multi_shot else "Provide one shot entry for every scene ID in `screenplay.scenes` with "
     )
+    creative_direction = ""
+    allow_silent_scenes = job.applied.get("creative_direction_version") == CREATIVE_DIRECTION_VERSION
+    if allow_silent_scenes:
+        creative_direction = (
+            "For each shot specify what the viewer sees first, what changes in frame, and what motivates the next cut. "
+            "Hold a frame for a meaningful reaction, visual inference, or listening beat. "
+            "Use a cut, insert, or change of distance to reveal information that the current shot cannot show. "
+            "Write motion in terms the coding agent can implement, with subject movement and its effect on the frame. "
+            "Stage a legible focal point behind the captions, and choose a timed audio cue or intentional silence where it serves the beat.\n"
+            "Use empty caption_text for scenes without spoken words.\n"
+        )
 
     prompt = (
         "You are the STORYBOARD / VISUAL DIRECTION AGENT for Autonomous Video Studio.\n"
@@ -233,12 +247,14 @@ def run_storyboard(
         + shot_instruction
         + "vivid visual_direction, "
         "camera movement, scene composition, animation mechanics, transitions, captions, music_cue, and timed sfx cues.\n"
-        "STORYBOARD CONTEXT:\n"
+        + creative_direction
+        + "STORYBOARD CONTEXT:\n"
         + json.dumps(
             {
                 "creative_bible": creative_bible.model_dump(mode="json"),
                 "continuity_bible": continuity.model_dump(mode="json"),
                 "screenplay": screenplay.model_dump(mode="json"),
+                **({"advisory_script_review": script_review} if script_review else {}),
                 "reference_asset_ids_by_scene": reference_asset_ids_by_scene or {},
                 "creative_plan_feedback": (job.applied.get("creative_plan") or {}).get("feedback"),
                 "format": {"width": width, "height": height, "fps": fps},
@@ -252,11 +268,12 @@ def run_storyboard(
         node_name="storyboard_planning",
         policy=model_policy,
         prompt=prompt,
-        output_schema=_storyboard_schema(multi_shot=multi_shot),
+        output_schema=_storyboard_schema(multi_shot=multi_shot, allow_silent_scenes=allow_silent_scenes),
         tool_name="write_shot_plan",
         style_id=config.get("style_id"),
         requested_skill_ids=config.get("skill_ids"),
-        input_hashes={"screenplay": digest(screenplay.model_dump(mode="json"))},
+        input_hashes={"screenplay": digest(screenplay.model_dump(mode="json")),
+                      **({"script_review": digest(script_review)} if script_review else {})},
         max_output_tokens=min(int(job.applied.get("max_output_tokens", 8000)), 8000),
     )
 
@@ -306,6 +323,7 @@ def run_storyboard(
             (creative_bible_id, "creative_direction"),
             (continuity_bible_id, "continuity"),
             (screenplay_id, "screenplay"),
+            *([(review_id, "script_review")] if review_id else []),
         ],
     )
 

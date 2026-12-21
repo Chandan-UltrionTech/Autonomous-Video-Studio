@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from .artifact_gc import run_artifact_gc
 from .capacity import capacity_snapshot
-from .contracts import CreateVideo, Error, digest
+from .contracts import CreateVideo, Error, GlobalScheduleInput, digest
 from .db import (
     Account,
     DeliverySet,
@@ -82,6 +82,7 @@ class DeliveryPublishRequest(BaseModel):
 
     account_id: str | None = None
     scheduled_at: str | None = None
+    use_global_schedule: bool = False
 
 
 class UsageScenarioRequest(BaseModel):
@@ -350,6 +351,7 @@ def register_production_readiness(app, conf, Actor):
                 account_id=body.account_id,
                 scheduled_at=body.scheduled_at,
                 idempotency_key=key,
+                use_global_schedule=body.use_global_schedule,
             )
             return data(
                 request,
@@ -504,3 +506,39 @@ def register_production_readiness(app, conf, Actor):
                     "usage_metrics": ev.usage_metrics,
                 },
             )
+
+    @app.get(f"{BASE}/schedules/global")
+    def get_workspace_global_schedules(request: Request, actor: Actor):
+        from .scheduling import get_global_schedules
+
+        with db(conf) as session:
+            return data(request, get_global_schedules(session, actor.workspace_id))
+
+    @app.put(f"{BASE}/schedules/global/{{format_class}}")
+    def put_workspace_global_schedule(
+        request: Request,
+        actor: Actor,
+        format_class: str,
+        body: GlobalScheduleInput,
+    ):
+        from .scheduling import upsert_global_schedule
+
+        claims(actor, "admin")
+        with db(conf, write=True) as session:
+            return data(
+                request,
+                upsert_global_schedule(session, actor.workspace_id, actor.id, format_class, body),
+            )
+
+    @app.get(f"{BASE}/schedules/global/next-slot")
+    def get_next_global_slot(
+        request: Request,
+        actor: Actor,
+        account_id: str = Query(..., min_length=1, max_length=36),
+        format_class: str = Query(..., pattern=r"^(shorts|long_form)$"),
+    ):
+        from .scheduling import next_open_slot
+
+        with db(conf) as session:
+            slot = next_open_slot(session, actor.workspace_id, account_id, format_class)
+            return data(request, {"account_id": account_id, "format_class": format_class, "next_slot_utc": slot})

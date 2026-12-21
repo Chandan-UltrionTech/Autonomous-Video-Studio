@@ -3,14 +3,8 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { PRODUCT_INITIALS } from './branding'
 import { request } from './api'
-import type { SkillDryRunResult, SkillPackageInfo, SkillsLibraryResponse, SkillVersionInfo } from './api'
+import type { Skill, SkillDryRunResult, SkillPackageInfo, SkillsLibraryResponse, SkillVersionInfo } from './api'
 import { Empty, ErrorNotice, Field, Heading, Loading, Panel, Status, useAction, useResource } from './ui'
-
-type Skill = {
-  id: string; name: string; version: string; description: string; sha256?: string
-  publisher: string; trust: string; compatible_providers: string[]; permissions: string[]
-  supported_roles?: string[]
-}
 
 export function SkillChoices({ provider, selected }: { provider: string; selected: string[] }) {
   const skills = useResource<Skill[]>('/skills')
@@ -29,8 +23,9 @@ function SkillChoice({ skill, compatible, selected }: { skill: Skill; compatible
   const [checked, setChecked] = useState(selected)
   return <div className="stack skill-choice">
     <label className="check"><input type="checkbox" name="skill_ids" value={skill.id} checked={checked}
-      onChange={event => setChecked(event.target.checked)} disabled={!compatible && !checked} />{skill.name}</label>
-    <small>{compatible ? skill.description : 'Select a compatible coding provider to use this skill.'}</small>
+      onChange={event => setChecked(event.target.checked)} disabled={!checked && (!compatible || skill.runtime_status === 'blocked_review')} />{skill.name}</label>
+    <small>{skill.runtime_status === 'blocked_review' ? 'Original available in Skills. Agent use is blocked by security review.'
+      : compatible ? skill.description : 'Select a compatible coding provider to use this skill.'}</small>
   </div>
 }
 
@@ -88,7 +83,7 @@ function PackageCard({ pkg, canManage, canReview }: { pkg: SkillPackageInfo; can
       <summary>Version history &amp; rollback ({pkg.versions.length})</summary>
       <div className="stack">
         {pkg.versions.map(v => <div key={v.id} className="list-row">
-          <small>v{v.version_label} · {v.package_sha256.slice(0, 12)}… · {v.approval_status}</small>
+          <small>v{v.version_label}, {v.package_sha256.slice(0, 12)}…, {v.approval_status}</small>
           {v.id === pkg.active_version_id ? <Status value="active" /> : canManage && (
             <button type="button" className="button compact" disabled={rollback.isPending} onClick={() => rollback.mutate(v.id)}>Rollback to v{v.version_label}</button>
           )}
@@ -97,7 +92,7 @@ function PackageCard({ pkg, canManage, canReview }: { pkg: SkillPackageInfo; can
       </div>
     </details>}
     {dryResult && <div className="stack">
-      <small><strong>Dry-run ($0.00):</strong> Role supported: {dryResult.role_supported ? 'Yes' : 'No'} · Provider compatible: {dryResult.provider_compatible ? 'Yes' : 'No'} · ~{dryResult.estimated_prompt_tokens} prompt tokens</small>
+      <small><strong>Dry-run ($0.00):</strong> Role supported: {dryResult.role_supported ? 'Yes' : 'No'}, Provider compatible: {dryResult.provider_compatible ? 'Yes' : 'No'}, ~{dryResult.estimated_prompt_tokens} prompt tokens</small>
       <pre className="skill-preview">{dryResult.rendered_system_preview}</pre>
       <small className="muted">{dryResult.advisory_note}</small>
     </div>}

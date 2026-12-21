@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from studio import spending
+
 from .http import ProviderError
 
 SPEECH_OUTPUT_RATE = 48_000
@@ -402,7 +404,7 @@ def ssrf_safe_preview_download(
     max_bytes: int = MAX_PREVIEW_DOWNLOAD_BYTES,
 ) -> tuple[bytes, str]:
     safe_url = validate_preview_url(url, allowed_hosts)
-    with httpx.Client(timeout=httpx.Timeout(20, connect=8), follow_redirects=False, trust_env=False) as http:
+    with spending.http_client(timeout=httpx.Timeout(20, connect=8), follow_redirects=False, trust_env=False) as http:
         try:
             with http.stream("GET", safe_url) as response:
                 if not response.is_success:

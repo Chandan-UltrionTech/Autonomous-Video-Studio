@@ -12,6 +12,8 @@ from xml.sax.saxutils import escape as xml_escape
 
 import httpx
 
+from studio import spending
+
 from .http import ProviderError
 from .speech_base import (
     MAX_AUDITION_TEXT_CHARS,
@@ -141,7 +143,7 @@ class AzureSpeechAdapter:
             raise ProviderError("Configure an Azure Speech subscription key in Connections.", "AUTH_REQUIRED")
         if not _AZURE_REGION_RE.fullmatch(region):
             raise ProviderError("Configure a valid Azure Speech region (e.g. eastus, centralindia).", "INVALID_PROVIDER_CONFIGURATION")
-        return httpx.Client(
+        return spending.http_client(
             base_url=f"https://{region}.tts.speech.microsoft.com",
             headers={
                 "Ocp-Apim-Subscription-Key": key.strip(),
@@ -462,7 +464,7 @@ class CartesiaAdapter:
         if not isinstance(key, str) or not key.strip():
             raise ProviderError("Configure a Cartesia API key in Connections.", "AUTH_REQUIRED")
         version = str(credentials.get("api_version") or CARTESIA_DEFAULT_VERSION).strip()
-        return httpx.Client(
+        return spending.http_client(
             base_url="https://api.cartesia.ai",
             headers={
                 "Authorization": f"Bearer {key.strip()}",
@@ -775,7 +777,7 @@ class DeepgramAdapter:
         key = credentials.get("api_key")
         if not isinstance(key, str) or not key.strip():
             raise ProviderError("Configure a Deepgram API key in Connections.", "AUTH_REQUIRED")
-        return httpx.Client(
+        return spending.http_client(
             base_url="https://api.deepgram.com/v1",
             headers={"Authorization": f"Token {key.strip()}"},
             timeout=httpx.Timeout(60, connect=10),

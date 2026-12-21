@@ -1,5 +1,23 @@
 # Autonomous Video Studio production guide
 
+## Build and rehearse locally
+
+AVS starts with **no-spend mode on**. Keep it on for a free meeting demo. On a single-workspace local installation, an admin can select **Turn off no-spend mode** above the page content and then **Allow charges for 15 minutes**. Cancel with **Keep protection on**. Once allowed, the banner shows when protection resumes. **Turn on no-spend mode** restores the guard immediately for new operations. Calls in progress may finish and incur charges. Queued jobs, autopilot and previously approved publishing can resume during the window. Signing out does not shorten it.
+
+The local control requires the same updated code, database, loopback HTTP configuration and policy across API and workers. The default local Compose setting is `STUDIO_NO_SPEND=local-ui`. An unset value also allows the control on a local single-workspace installation. Set `STUDIO_NO_SPEND=1` to lock protection on. The legacy operator override `0` forces protection off. Other values fail closed. Explicit locks take precedence over the UI. Existing services need to load the new build and configuration. Window changes are recorded in the workspace audit log. Stored credentials and approvals alone cannot switch modes.
+
+Run `.venv\Scripts\python -m studio local-status` from the repository root. It checks the current process and local tool files without opening a workspace database. Check the API process separately at `/api/v1/health/live` for `data.no_spend`. Existing processes and containers must be running the updated code to enforce the policy. Older services, prior remote jobs, database hosting, unrelated programs and costs already incurred remain outside this guard.
+
+1. Open **Create video** and choose **I have an idea**.
+2. Expand **Rehearse narration locally**. Type up to five English lines, or select **Use topic**. Keep the total under 321 characters and the recording within 30 seconds.
+3. Choose **Rehearse lines**. The server uses Windows system speech or eSpeak NG and FFmpeg. An unavailable engine produces an error and no online fallback.
+4. Play the take and compare its duration to the target. Lines highlight at their measured start and end times. The measurements use audio energy and can miss very soft sounds.
+5. Select a line to seek. Choose **Try with local video** to preview a muted MP4 or WebM in portrait, landscape, square or 4:5. The clip stays in the browser. Short footage holds its last frame and long footage ends with the narration.
+6. In a supported browser choose **Export timing video**, keep the tab visible and select **Download WebM** when ready. This real-time recording includes the rehearsal voice and embedded caption text. It excludes the original soundtrack. Changing the clip or aspect clears the export. This preview cannot approve or publish a video.
+7. Download **WAV**, **Download WebVTT** and **Download captions** before editing or leaving the step. Each line becomes one SRT cue. The rehearsal is temporary and creates no production job. Draft text sent to this tool goes to the AVS server, so use a local server for local-only work.
+
+In this mode provider-based creation, discovery, spending authorization, remote tool access, remote object storage, autopilot execution and publishing are paused. Use local object storage with a local database. Existing saved reviews and drafts remain accessible. The following sections describe workflows with authorized integrations.
+
 ## Connect providers and choose models
 
 Open **Connections** to add or rotate a workspace credential and test provider access. A managed provider's read probe can confirm model visibility and session access. Write access and project export require a real approved cloud run. Environment credentials are available only to the workspace selected by `STUDIO_PROVIDER_WORKSPACE` as configured in the deployment.
@@ -43,6 +61,20 @@ Open **Connections** under **Speech & voice models** to configure OpenAI Realtim
 - Voice replication (`POST /api/v1/speech/custom-voices/clone`) is disabled unless `allow_voice_cloning` is enabled in **Settings** and explicit verifiable consent and rights declarations are recorded. Revoking a custom voice fails active productions safely without silent substitution.
 - On **Job detail**, use **Regenerate scene audio** to re-synthesize individual scene stems into new immutable `StageArtifact` records and re-render the audio mix and captions without re-running Stage 1 or Stage 2.
 
+## Original packages in Skills
+
+Every account can open **Skills** and download the original upstream packages for Three.js, Watch, REA Video, Shot Director, and Webapp Testing. AVS pins the package archive hash when a job selects one. Watch appears in the catalog with agent use blocked because its original workflow requests host setup and direct credential handling. AVS can still analyze authorized uploaded reference media through its existing reference pipeline.
+
+To enable the upstream workflows natively, deploy isolated runners with pinned dependencies and expose reviewed operations through AVS. Use a per-job work directory, capped resources, scoped input and output paths, and denied network access by default. Provision any provider access through the AVS broker, and validate each runner using authorized clips or project previews before making it available to workspaces.
+
+| Package | Native runtime requirement |
+|---|---|
+| Three.js | Bundle pinned Three.js modules and any approved loaders or decoders with the project. Verify local module resolution and deterministic frame capture in the renderer. |
+| Watch | Provision a media runner with pinned Python, yt-dlp, and FFmpeg/FFprobe. Route authorized URL downloads through an allowlisted fetcher and transcription or vision through the provider broker. Review the exact scripts and their input/output boundaries before enabling execution. |
+| REA Video | Install the pinned REA CLI and its media dependencies in the analysis runner. Give it only staged, authorized media and route optional model calls through the broker. |
+| Shot Director | The original package is Markdown guidance and references. Its shot-planning workflow needs no separate tool runner. |
+| Webapp Testing | Provide pinned Playwright and Chromium in a test runner that can reach only the specific job preview or local server within its isolation boundary. Expose structured test results and screenshots to AVS. |
+
 ## Projects, references, and plan review
 
 Open **Projects** to create a project with a brief, audience, style, language, and optional reservation limit. Queue a video from the project to prefill its creative settings. Open a job's **Project videos** link to return to its project.
@@ -83,3 +115,32 @@ Choose an English local system voice to hear a fixed sample generated with the s
 - The existing OpenAI Speech API broker still uses `gpt-4o-mini-tts`. OpenAI lists its shutdown for January 6, 2027, and directs integrations to the Realtime API. The broker supports workspace-scoped keys and a local speech engine with a distribution-rights gate. [OpenAI text-to-speech guide](https://developers.openai.com/api/docs/guides/text-to-speech)
 
 Provider contracts for managed models, budget recovery, and channel setup. [OpenAI session configuration](https://developers.openai.com/api/docs/guides/agents-api/configuration) · [OpenAI session management](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage) · [Claude effort controls](https://platform.claude.com/docs/en/build-with-claude/effort) · [YouTube authorization](https://developers.google.com/youtube/data/guides/authentication) · [Instagram API](https://www.postman.com/meta/instagram/collection/6yqw8pt/instagram-api)
+
+## Development runtime operation
+
+Build the dedicated Linux guest from the infra/development context on an authorized isolated worker. The production database and provider configuration must never enter this image. The local Docker engine must be configured for the runsc runtime. Provision only a reviewed immutable image with no inherited secrets, volumes or application code. Do not mount the host Docker socket into the application or guest. Leave STUDIO_DEV_PREVIEWS unset on deployments without this capability.
+
+    docker build -t avs-development-local infra/development
+    docker image inspect avs-development-local --format "{{.Id}}"
+
+Set STUDIO_DEV_IMAGE to the resulting sha256 ID on the isolated executor. For reviewed Python or Node motion skills, separately allow the exact ZIP SHA-256 in STUDIO_DEV_APPROVED_PACKAGES. The approval queue must also approve the same package. A Python skill uses avs-development: python and scripts/motion.py. Node uses avs-development: node and scripts/motion.js. Emit 61 JSON numbers on stdout. Additional files are not mounted for this motion-only mode. To test the optional self-managed full-project workspace, explicitly enable STUDIO_DEV_PREVIEWS=1 on the dedicated worker and run python -m pytest -q tests/test_development.py. Keep this capability disabled until the isolation and preview checks pass. No Docker guest execution was verified during this continuation.
+
+The Skills panel can also import a numeric motion ZIP without Docker. Place motion.avs next to SKILL.md, include avs-motion: 1.0 in the frontmatter, and assign the reviewed version to the video coder. An example damped landing program is `1 t -6 * exp t 12 * cos * -`. Read the coding operation receipt for the actual generated track. Its presence establishes input delivery only.
+
+The project References tab supports saving a reusable upload under a library name. To retain a later revision, choose Add a new version, search for the changed upload with matching role and media type, choose it and confirm reuse rights. Retention prevents deletion of the stored object. Existing production versions continue to point to their original media. New Claude Managed jobs can stage up to 24 MiB of normalized source files across PNG, WAV and MP4. Live Claude uploads remain unverified.
+
+Choose Customize everything, Workflow & skills, Independent script review for a separate metered review per draft before shot planning. Select the plan approval gate to act on the notes before coding. A revision can incur another critic charge within the authorized job budget.
+
+## Graph 3 production controls
+
+In Create, choose the custom workflow and enable Creative Production 2.0. Leave the production renderer on Automatic for normal use. To require a specific engine, choose it before quoting. Manim, Remotion and Three.js require a managed hybrid coding provider. Turn off parallel scenes for Manim and Remotion. The worker checks the selected renderer before starting a queued graph and stops on missing dependencies. The available options describe supported formats. Listing an engine does not confirm a particular worker has its image.
+
+Review rendered video and audio sends the selected candidate and its decoded mix to the configured evaluator when authorized. The control is disabled under the spending lock. Check the quote and project ceiling before starting a paid job. A forecast is an estimate. Resolve pending charges and cleanup limitations before retrying. Provider uploads can remain until expiry if a worker is killed or a deletion fails.
+
+In Final Review select a version and use Evidence ZIP. The file includes executable source and potentially private media. Treat the code as untrusted and use only the isolated worker for replay. Compare evidence.json video_sha256 with the reviewed version. Session references and scores describe the recorded run. They do not authenticate a provider or a human. The cost snapshot covers the entire job including revisions. Only submit approved, rights-cleared media to independent reviewers through the blinding procedure in quality/CREATIVE_BENCHMARK.md.
+
+## Selective Manim and Remotion repairs
+
+For independent scene repair, use the ordered `avs-scenes.json` profile in the [artifact contract](../contracts/VIDEO_PROJECT_ARTIFACT_CONTRACT.md). Each numbered directory supplies a complete entry point. Keep scene-specific dependencies there. Editing a shared asset invalidates all dependent cuts. A change to narration alone can reuse silent visuals when timing and render settings stay the same. AVS still assembles, mixes and checks the complete new video. Review the new version before publishing.
+
+The QA report's `motion_render.scenes` lists frame boundaries, fingerprints, visual digests and cache hits. Preview and delivery may have different sizes, so compare revisions at matching settings. Older single-entry projects still render as a whole. Repair does not require parallel coding.

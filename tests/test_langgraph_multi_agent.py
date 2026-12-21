@@ -38,6 +38,34 @@ def _zip_bytes(files: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
+def _flight_stems():
+    """Original deterministic audio fixture. Wing pulses share the scene's phase."""
+    from array import array
+
+    rate = 48000
+    tracks = {"music": array("h"), "sfx": array("h")}
+    for frame in range(rate * 6):
+        t = frame / rate
+        env = min(1., t * 20, (6-t) * 3)
+        wing = (0.5 + 0.5 * math.cos(22*t)) ** 7
+        flutter = math.sin(math.tau * 145*t + 3*math.sin(22*t))
+        tracks["sfx"].append(round(1600 * env * wing * flutter))
+        note = 0.
+        for start, hz in ((0., 293.66), (.48, 440), (1.25, 587.33), (2.5, 659.26), (4., 440), (4.5, 587.33)):
+            age = t - start
+            if age >= 0:
+                note += math.sin(math.tau * hz * age) * min(1., age*100) * math.exp(-2*age)
+        tracks["music"].append(round(3100 * env * note))
+    files = {}
+    for name, samples in tracks.items():
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as stream:
+            stream.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+            stream.writeframes(samples.tobytes())
+        files[f"audio/{name}.wav"] = buffer.getvalue()
+    return files
+
+
 def _scene_js(color: str, title: str) -> bytes:
     return f"""export function renderScene(ctx, t, dur, w, h) {{
   ctx.fillStyle = '{color}';
@@ -162,7 +190,13 @@ def _install_fixture_providers(
                     for part in item.get("content", []):
                         if part.get("type") == "input_image" and vision_seen is not None:
                             vision_seen.append(True)
-            if "main_message" in schema_props:
+            if "script_notes" in schema_props:
+                out = {"script_notes": [{"scene_id": "scene-1", "criterion": "hook",
+                                         "problem": "Opening lacks visible stakes.",
+                                         "repair": "Stage a hesitant launch before the wingbeat."}]}
+            elif "main_message" in schema_props:
+                assert "subject-specific visual premise" in json.dumps(inp)
+                assert "verified observation from an authored illustration" in json.dumps(inp)
                 out = {
                     "title": "Why Fireflies Glow",
                     "audience": "Curious learners",
@@ -226,7 +260,13 @@ def _install_fixture_providers(
                 inp_str = inp if isinstance(inp, str) else json.dumps(inp)
                 ctx = json.loads(inp_str.split("SCREENPLAY CONTEXT:\n", 1)[1].split("\n\nACTIVE SPECIALIST SKILLS:", 1)[0])
                 sched = ctx["scene_schedule"]
-                if len(sched) == 2 and "Treat the schedule times as suggestions" in inp_str:
+                if not ctx["valid_claim_ids"] and len(sched) == 1 and schema_props["scenes"].get("maxItems", 1) > 1:
+                    assert "Choose between one and" in inp_str
+                    sched = [{"id": "scene-1", "start_seconds": 0, "end_seconds": 2.5},
+                             {"id": "scene-2", "start_seconds": 2.5, "end_seconds": ctx["duration_target_seconds"]}]
+                elif len(sched) == 2 and (
+                    "Treat the schedule times as suggestions" in inp_str or "Choose between one and" in inp_str
+                ):
                     cut = sched[0]["end_seconds"] - 1
                     sched[0]["end_seconds"] = cut
                     sched[1]["start_seconds"] = cut
@@ -241,7 +281,7 @@ def _install_fixture_providers(
                             "end_seconds": s["end_seconds"],
                             "purpose": f"Beat {idx + 1}",
                             "narration": (
-                                "Lumi borrowed the moon for one impossible night."
+                                ("Lumi borrowed the moon." if idx == 0 else "")
                                 if not ctx["valid_claim_ids"] else "Tiny fireflies mix luciferin and oxygen for cool bright light."
                             ),
                             "emotional_tone": "curious",
@@ -251,7 +291,10 @@ def _install_fixture_providers(
                     ],
                 }
             elif "shots" in schema_props:
+                if fact_check_length_probe == "failed_repair":
+                    assert "Stage a hesitant launch" in json.dumps(inp)
                 inp_str = inp if isinstance(inp, str) else json.dumps(inp)
+                assert "what motivates the next cut" in inp_str
                 ctx = json.loads(inp_str.split("STORYBOARD CONTEXT:\n", 1)[1].split("\n\nACTIVE SPECIALIST SKILLS:", 1)[0])
                 scenes = ctx["screenplay"]["scenes"]
                 out = {
@@ -289,6 +332,15 @@ def _install_fixture_providers(
                     "affected_scene_ids": [],
                     "subjective_judgments": [],
                 }
+                if fact_check_length_probe == "failed_repair" and "subjective_judgments" in schema_props:
+                    finding = schema_props["subjective_judgments"]["items"]["properties"]
+                    out = {"overall_verdict": "revise", "affected_scene_ids": ["scene-1"],
+                           "subjective_judgments": [{
+                               "issue_id": "opening", "severity": "warning", "affected_scene_ids": ["scene-1"],
+                               "criterion": "hook", "confidence": .8, "summary": "Static opening",
+                               "evidence": "Wide empty opening", "proposed_repair": "Open on the wings",
+                               "sample_ids": finding["sample_ids"]["items"]["enum"][:1], "repair_route": "source_code",
+                           }]}
             return httpx.Response(
                 200,
                 json={
@@ -310,6 +362,40 @@ def _install_fixture_providers(
             settings = json.loads(mounted["settings.json"])
             sid = f"sess_lg_{turn_counter}"
             files = _full_project_files(title=f"Glow {turn_counter}")
+            if fact_check_length_probe == "failed_repair":
+                files.update(_flight_stems())
+                mounted_skills = json.loads(mounted["skill_guidance.json"])["read_only_resources"]
+                resource = next(entry for entry in mounted_skills.values() if "execution" in entry)
+                curve = resource["files"]["generated/motion.json"]
+                assert hashlib.sha256(curve.encode()).hexdigest() == resource["execution"]["output_sha256"]
+                wing = json.loads(resource["files"]["wing.json"])["path"]
+                files["src/scenes/scene.js"] = ("""
+export function renderScene(ctx,t,dur,w,h) {
+  const track = """ + curve + """;
+  const wing = new Path2D(""" + json.dumps(wing) + """);
+  const i = Math.min(60, Math.round(t*32));
+  const rise = track.samples[i];
+  const sky = ctx.createLinearGradient(0,0,0,h);
+  sky.addColorStop(0,'#081737'); sky.addColorStop(1,'#214655');
+  ctx.fillStyle = sky; ctx.fillRect(0,0,w,h);
+  ctx.save(); ctx.translate(w/2,h*(.84-.35*rise)+Math.sin(4*t)*25);
+  ctx.scale(w/720,w/720);
+  const halo = ctx.createRadialGradient(0,60,0,0,60,110+40*Math.sin(5*t));
+  halo.addColorStop(0,'#fff690'); halo.addColorStop(1,'#ffd95300');
+  ctx.fillStyle=halo; ctx.fillRect(-180,-120,360,360);
+  for (const sign of [-1,1]) {
+    ctx.save(); ctx.scale(sign,1); ctx.rotate(.4*Math.cos(22*t));
+    ctx.fillStyle='#b7f9f0ad'; ctx.strokeStyle='#ecffff'; ctx.lineWidth=2;
+    ctx.fill(wing); ctx.stroke(wing); ctx.restore();
+  }
+  for (const [x,y,a,b,c] of [[0,30,27,63,'#ffc63f'],[0,-8,32,50,'#172639'],
+      [0,-57,45,38,'#142136'],[-18,-62,10,13,'white'],[18,-62,10,13,'white'],
+      [-16,-66,5,8,'#09182b'],[20,-66,5,8,'#09182b']]) {
+    ctx.beginPath();ctx.ellipse(x,y,a,b,0,0,Math.PI*2);ctx.fillStyle=c;ctx.fill();
+  }
+  ctx.restore();
+}
+""").encode()
             zbytes = _zip_bytes(files)
             manifest = _manifest_for(files, zbytes, settings, sid)
             sessions[sid] = {
@@ -371,7 +457,7 @@ def test_agent_model_policy_permissions_and_skills():
     assert any(s["id"] == "documentary-storytelling" and s["state"] == "delivered" for s in res["delivered"])
 
 
-@pytest.mark.parametrize("fact_check_length_probe", ["schema", "invalid", "fiction"])
+@pytest.mark.parametrize("fact_check_length_probe", ["schema", "invalid", "fiction", "failed_repair"])
 def test_langgraph_production_pipeline_interrupt_resume_and_security(tmp_path: Path, monkeypatch, fact_check_length_probe):
     if not dynamic_renderer_status()["web_canvas_ready"]:
         pytest.skip("Node + Playwright + FFmpeg required")
@@ -384,6 +470,18 @@ def test_langgraph_production_pipeline_interrupt_resume_and_security(tmp_path: P
     slug = bootstrap(conf, "LG Studio", "admin@lg.test", "Very Secure Password 123")
     other_slug = bootstrap(conf, "Other Studio", "other@lg.test", "Very Secure Password 456")
 
+    failed_repair = fact_check_length_probe == "failed_repair"
+    if failed_repair:
+        from studio.agents.graphs import production
+        from studio.contracts import Error
+        original = production.run_video_coder
+
+        def fail_second(*args, **kwargs):
+            if kwargs.get("repair_error"):
+                raise Error("RENDER_FAILED", "Injected failure in second render.", 422)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(production, "run_video_coder", fail_second)
     vision_seen: list[bool] = []
     coding_inputs: list[dict] = []
     _install_fixture_providers(
@@ -391,6 +489,8 @@ def test_langgraph_production_pipeline_interrupt_resume_and_security(tmp_path: P
         fact_check_length_probe=fact_check_length_probe,
     )
 
+    if failed_repair:
+        fact_check_length_probe = "fiction"
     app = create_app(conf)
     client = TestClient(app, base_url="http://127.0.0.1:5173")
     login = client.post(
@@ -433,6 +533,23 @@ def test_langgraph_production_pipeline_interrupt_resume_and_security(tmp_path: P
     ref_file.parent.mkdir(parents=True, exist_ok=True)
     ref_file.write_bytes(png_bytes)
 
+    skill_ids = []
+    if failed_repair:
+        package = _zip_bytes({
+            "SKILL.md": b"---\nname: wing-beat\ndescription: Lift and settle\navs-motion: 1.0\nlicense: MIT\n---\nUse the supplied wing contour and motion track for takeoff.",
+            "motion.avs": b"1 t -6 * exp t 12 * cos * -",
+            "wing.json": b'{"path":"M 8 -8 C 45 -126 215 -156 164 -78 Q 123 -16 8 -8 Z M 8 -8 Q 95 -65 160 -104 M 74 -49 Q 105 -48 131 -49 M 91 -59 L 112 -108"}',
+        })
+        headers = {"x-studio-request": "1"}
+        pkg = client.post("/api/v1/skills/import", params={"supported_roles": "video_coder"},
+                          headers=headers | {"Content-Type": "application/zip"}, content=package).json()["data"]
+        v = pkg["active_version"]
+        decision = client.post(f"/api/v1/skills/{pkg['id']}/versions/{v['id']}/security-review", headers=headers,
+                               json={"decision": "approved", "package_sha256": v["package_sha256"],
+                                     "reason": "Reviewed fixture arithmetic and vector paths."})
+        assert decision.status_code == 200
+        skill_ids.append(pkg["id"])
+
     # Queue a LangGraph-enabled job with creative plan review gate
     create_res = client.post(
         "/api/v1/videos",
@@ -442,6 +559,7 @@ def test_langgraph_production_pipeline_interrupt_resume_and_security(tmp_path: P
             "entry_mode": "manual",
             "project_id": proj["id"],
             "reference_asset_ids": [asset_id],
+            "skill_ids": skill_ids,
             "reference_vision": True,
             "topic": "A firefly borrows the moon" if fact_check_length_probe == "fiction" else "Why do fireflies glow?",
             "genre": "fictional_comedy" if fact_check_length_probe == "fiction" else "science",
@@ -462,7 +580,8 @@ def test_langgraph_production_pipeline_interrupt_resume_and_security(tmp_path: P
                 "multi_agent_stage1": True,
                 "reference_vision": True,
                 "scene_parallel": False,
-                "creative_critic": False,
+                "script_review": failed_repair,
+                "creative_critic": fact_check_length_probe == "fiction",
                 "max_repair_cycles": 1,
             },
         },
@@ -495,6 +614,9 @@ def test_langgraph_production_pipeline_interrupt_resume_and_security(tmp_path: P
     assert plan_roles >= {"director", "reference_continuity", "screenwriter", "storyboard"}
     if fact_check_length_probe == "fiction":
         assert plan_roles.isdisjoint({"researcher", "fact_checker"})
+        assert [(scene["start_seconds"], scene["end_seconds"]) for scene in job_after_interrupt["spec"]["scenes"]] == [
+            (0, 2.5), (2.5, 6.0),
+        ]
     else:
         assert plan_roles >= {"researcher", "fact_checker"}
 
@@ -541,6 +663,7 @@ def test_langgraph_production_pipeline_interrupt_resume_and_security(tmp_path: P
     if fact_check_length_probe == "fiction":
         assert delivered_spec["source_claims"] == []
         assert all(not scene["source_claim_ids"] for scene in delivered_spec["scenes"])
+        assert delivered_spec["scenes"][1]["narration"] == delivered_spec["scenes"][1]["caption_text"] == ""
     assert len(coding_inputs[0]["director_brief.md"].strip()) >= 300
     assert b"macro rack focus" in coding_inputs[0]["director_brief.md"]
 
@@ -549,6 +672,28 @@ def test_langgraph_production_pipeline_interrupt_resume_and_security(tmp_path: P
     assert {ar["agent_id"] for ar in final_run["agent_runs"]} >= plan_roles | {"audio_director", "video_coder", "critic"}
     assert {ca["artifact_type"] for ca in final_run["creative_artifacts"]} >= {"creative_bible", "evidence_ledger", "reference_spec", "continuity_bible", "screenplay", "shot_plan", "audio_plan", "critique_report"}
     if fact_check_length_probe == "fiction":
+        version = final_job["versions"][0]
+        critique = version["qa"]["creative_qa"]
+        assert critique["analysis_basis"] == "ordered_frame_samples"
+        if failed_repair:
+            with db(conf) as session:
+                saved = session.get(Job, job_id).applied["repair_recovery"]
+                assert saved["failure"] == "RENDER_FAILED"
+                assert saved["restored_sha256"] == version["sha256"]
+            assert critique["overall_verdict"] == "revise"
+            audio = version["qa"]["audio_info"]
+            assert audio["stem_mix_version"] == "1.1"
+            assert audio["sfx_stem"] and audio["music_stem"] and len(audio["stems"]) == 3
+            assert final_job["creative_plan"]["script_review"]["script_notes"][0]["criterion"] == "hook"
+            assert any(a["artifact_type"] == "script_review" for a in final_run["creative_artifacts"])
+        else:
+            assert critique["overall_verdict"] == "human_review_required"
+        assert critique["coverage"]["video_sha256"] == version["sha256"]
+        assert not critique["coverage"]["full_av_review"]
+        audio_plan = next(item["payload"] for item in final_run["creative_artifacts"] if item["artifact_type"] == "audio_plan")
+        first, second = audio_plan["narration_segments"]
+        assert first["speech"] == "planned" and first["measured_duration_seconds"] > 0
+        assert second["speech"] == "absent" and "measured_duration_seconds" not in second
         preview = next(item for item in final_run["creative_artifacts"] if item["artifact_type"] == "production_preview")
         assert preview["payload"]["technical_qa_passed"]
         assert preview["payload"]["width"] == 540
@@ -561,7 +706,7 @@ def test_langgraph_production_pipeline_interrupt_resume_and_security(tmp_path: P
     assert "fixture-openai-key" not in json.dumps(final_run)
     director_run = next(ar for ar in final_run["agent_runs"] if ar["node_name"] == "creative_director")
     manifest = director_run["context_manifest"]
-    assert manifest["system_prompt"]["version"] == "2.0.0"
+    assert manifest["system_prompt"]["version"] == ("2.1.0" if fact_check_length_probe == "fiction" else "2.0.0")
     assert manifest["estimated_input_tokens"] > 0
     assert len(manifest["resolved_prompt_sha256"]) == 64
 

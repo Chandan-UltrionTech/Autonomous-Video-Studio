@@ -96,7 +96,7 @@ export function NotificationsPage() {
                 <span>Mark all read</span>
               </Button>
             ) : null}
-            <Link to="/settings?tab=notifications">
+            <Link to="/settings?section=notifications">
               <Button variant="outline">
                 <Settings className="h-4 w-4" aria-hidden="true" />
                 <span>Alert preferences</span>
@@ -151,7 +151,7 @@ export function NotificationsPage() {
                   <div
                     className={
                       actionNeeded
-                        ? "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[#ebd1a1] bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]"
+                        ? "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]"
                         : "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-info)]"
                     }
                   >

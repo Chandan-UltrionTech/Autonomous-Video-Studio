@@ -5,6 +5,8 @@ from datetime import timedelta
 
 from sqlalchemy import func, select
 
+from studio import spending
+
 from .connections import resolve
 from .contracts import Error, digest, utcnow
 from .db import (
@@ -179,6 +181,7 @@ def enqueue(session, conf, actor, body, key):
         if current.operation_type != body.operation_type or current.request_hash != request_hash:
             raise Error("IDEMPOTENCY_CONFLICT", "This key was used for another intelligence request.", 409)
         return current
+    spending.require_remote()
     active = session.scalar(select(func.count(IntelligenceOperation.id)).where(
         IntelligenceOperation.workspace_id == workspace_id, IntelligenceOperation.operation_type.in_(PAID_TYPES),
         IntelligenceOperation.status.in_(STATES),
@@ -274,6 +277,8 @@ def _unknown(session, row, call, *, usage=None, request_id=None):
 
 
 def process_paid_intelligence(conf):
+    if spending.no_spend():
+        return False
     images, media_error = [], None
     with db(conf) as session:
         candidate = session.scalar(select(IntelligenceOperation).where(

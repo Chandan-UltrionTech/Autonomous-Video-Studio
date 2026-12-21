@@ -296,6 +296,10 @@ def run_speech_audition(
             _AUDITION_CACHE.move_to_end(cache_id)
             return cached | {"cached": True}
 
+    if provider_id != "local_system":
+        from .spending import require_remote
+
+        require_remote()
     with db(conf) as session:
         adapter = get_speech_adapter(provider_id)
         _, _, creds, _ = resolve_speech_credentials(session, conf, actor.workspace_id, provider_id)

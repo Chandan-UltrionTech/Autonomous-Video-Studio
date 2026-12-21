@@ -13,7 +13,7 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
 from .contracts import Error, read_contract_schema
 
-SUPPORTED_ENGINES = {"web_canvas", "python_frame", "remotion"}
+SUPPORTED_ENGINES = {"web_canvas", "python_frame", "remotion", "manim"}
 EXECUTABLE_SOURCE_SUFFIXES = {".js", ".mjs", ".ts", ".tsx", ".jsx", ".html", ".css", ".py"}
 FORBIDDEN_SUFFIXES = {
     ".exe",

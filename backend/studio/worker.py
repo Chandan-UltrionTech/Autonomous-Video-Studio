@@ -13,6 +13,8 @@ from time import monotonic, sleep
 from sqlalchemy import func, inspect, or_, select, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
+from studio import spending
+
 from . import providers
 from .autopilot import ranked_topics, schedule
 from .capacity import (
@@ -156,6 +158,8 @@ def _studio_source_fingerprint() -> dict[str, tuple[int, int]]:
 
 
 def claim(conf, owner):
+    if spending.no_spend():
+        return None
     with db(conf, write=True) as session:
         global_active = int(
             session.scalar(
@@ -246,6 +250,8 @@ class Worker:
                 )
 
     def process_one(self):
+        if spending.no_spend():
+            return False
         if self.schema_drifted():
             LOGGER.error(
                 "Worker %s detected database schema drift from %s; refusing to claim jobs.",
@@ -355,6 +361,10 @@ class Worker:
     def run_langgraph(self, job):
         from .agents.graphs.production import execute_production_graph
 
+        if job.status in {"queued", "revision_requested"}:
+            from .runtime_adapters import preflight_required_runtime
+
+            preflight_required_runtime((job.applied or {}).get("execution") or {})
         execute_production_graph(self.conf, job.id, lease_owner=self.owner)
 
     def fail(self, identifier, known, problem, *, diagnostics: dict[str, object] | None = None):
@@ -976,9 +986,12 @@ class Worker:
                 if observations:
                     inputs["reference_observations"] = observations
                 try:
-                    result = providers.get_coding_driver(provider).start_execution(
-                        creds, ref, inputs, model=model_for_submission
-                    )
+                    from .upload_cleanup import tracking
+
+                    with tracking(self.conf, job.id, provider, creds):
+                        result = providers.get_coding_driver(provider).start_execution(
+                            creds, ref, inputs, model=model_for_submission
+                        )
                 except Exception as exc:
                     err_code = getattr(exc, "code", "REMOTE_SUBMISSION_UNKNOWN")
                     with db(self.conf, write=True) as session:
@@ -1277,6 +1290,8 @@ class Worker:
                 manifest_bytes,
                 archive_bytes,
                 output,
+                motion_lock=(job.applied.get("cp2") or {}).get("committed_runtime"),
+                motion_cache=self.conf.data_dir / "motion-cache" / job.workspace_id / job.id,
                 options=options,
                 asset_inventory=inventory,
                 stems_dir=stems_dir if stems_dir.is_dir() else None,
@@ -1347,6 +1362,7 @@ class Worker:
         options = job.applied["render"] | {"preset": job.config["generation"]["preset"], "narration": True}
         render_authored_project(job.spec, manifest_bytes, archive_bytes, output, options=options,
                                 asset_inventory=inventory, stems_dir=stems_dir,
+                                motion_lock=(job.applied.get("cp2") or {}).get("committed_runtime"),
                                 preserved_visuals=(paths["video"], paths["thumbnail"]),
                                 base_audio_project=paths["project"], authored_spec=source.spec)
         copyfile(paths["agent_project"], directory / "agent_project.zip")
@@ -1579,9 +1595,14 @@ def main():
     arguments = parser.parse_args()
     conf = Config()
     logging.basicConfig(level=logging.INFO)
+    if not arguments.publisher and not os.getenv("STUDIO_MOTION_SOCKET") and not os.getenv("STUDIO_RENDER_SOCKET"):
+        from .media.motion_guard import recover
+
+        recover()
     with db(conf, write=True) as session:
         reclaim_stale_leases(session)
     interval = 0.0
+    cleanup_at = 0.0
     stale_check_at = 0.0
     prefer_discovery = True
     worker = Worker(conf)
@@ -1602,6 +1623,14 @@ def main():
             if arguments.publisher:
                 worked = youtube.process_one(conf) or instagram.process_one(conf)
             else:
+                if monotonic() >= cleanup_at:
+                    from .upload_cleanup import recover_one
+
+                    try:
+                        cleanup_at = monotonic() + (1 if recover_one(conf) else 10)
+                    except Exception:
+                        cleanup_at = monotonic() + 30
+                        LOGGER.warning("Upload cleanup deferred until the next worker scan.")
                 if monotonic() >= interval:
                     schedule(conf)
                     interval = monotonic() + 20
@@ -1625,6 +1654,8 @@ def main():
 
 
 def _process_one_video_op(conf: Config) -> bool:
+    if spending.no_spend():
+        return False
     from .video_gen_service import ACTIVE_OP_STATES, advance_video_operation
 
     with db(conf) as session:

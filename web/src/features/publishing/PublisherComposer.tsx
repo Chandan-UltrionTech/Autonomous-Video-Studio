@@ -483,9 +483,9 @@ export function PublisherComposer({ jobId, open, onOpenChange, accounts, user }:
           ) : job ? (
             <div className="space-y-5">
               {/* Video preview & safe-zone */}
-              <Surface padded="none" className="overflow-hidden bg-[#14232b]">
+              <Surface padded="none" className="overflow-hidden bg-[var(--color-stage-dark)]">
                 {previewVideoUrl ? (
-                  <div className="relative flex items-center justify-center bg-[#14232b] p-3">
+                  <div className="relative flex items-center justify-center bg-[var(--color-stage-dark)] p-3">
                     <div className="relative max-h-[340px] w-full flex justify-center">
                       <video
                         controls
@@ -658,7 +658,7 @@ export function PublisherComposer({ jobId, open, onOpenChange, accounts, user }:
                 <Surface
                   role="alert"
                   padded="sm"
-                  className="border-[#ebd1a1] bg-[var(--color-warning-soft)] space-y-2"
+                  className="border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] space-y-2"
                 >
                   <div className="flex items-start gap-2.5">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-warning-ink)]" aria-hidden="true" />
@@ -745,7 +745,7 @@ export function PublisherComposer({ jobId, open, onOpenChange, accounts, user }:
                         Need to authorize a YouTube or Instagram channel?
                       </span>
                       <Link
-                        to="/connections?tab=publishing"
+                        to="/connections/social"
                         className="font-semibold text-[var(--color-primary-ink)] hover:underline"
                       >
                         Set up in Connections
@@ -852,7 +852,7 @@ export function PublisherComposer({ jobId, open, onOpenChange, accounts, user }:
                 <Surface
                   role="status"
                   padded="sm"
-                  className="border-[#b8dacb] bg-[var(--color-success-soft)] text-[13px] text-[var(--color-success-ink)] flex items-center gap-2"
+                  className="border-[var(--color-border-success)] bg-[var(--color-success-soft)] text-[13px] text-[var(--color-success-ink)] flex items-center gap-2"
                 >
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{actionNotice}</span>

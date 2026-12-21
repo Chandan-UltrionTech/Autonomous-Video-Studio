@@ -13,8 +13,10 @@ from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 
+from studio import spending
+
 from .contracts import Error
-from .db import MediaAsset, Project, db, now
+from .db import MediaAsset, Project, db, lock_workspace, now
 from .media.project_python import python_sandbox_ready
 from .reference_media import MAX_UPLOAD, check_capacity, inspect_image
 from .storage import artifact_path, file_hash, store_file
@@ -137,7 +139,7 @@ def validate_catalog_url(catalog_id: str, url: str, *, allow_landing: bool = Fal
 
 def _fetch_catalog_json(url: str, params: dict[str, Any]) -> dict[str, Any]:
     try:
-        with httpx.Client(follow_redirects=False, trust_env=False, timeout=15) as client:
+        with spending.http_client(follow_redirects=False, trust_env=False, timeout=15) as client:
             resp = client.get(url, params=params, headers={"User-Agent": "Autonomous-Video-Studio/2.0"})
             if resp.status_code != 200:
                 raise Error("CATALOG_UNAVAILABLE", f"Catalog returned HTTP {resp.status_code}.", 503, True)
@@ -151,7 +153,7 @@ def _fetch_catalog_json(url: str, params: dict[str, Any]) -> dict[str, Any]:
 
 def _fetch_catalog_bytes(url: str, max_bytes: int) -> bytes:
     try:
-        with httpx.Client(follow_redirects=False, trust_env=False, timeout=20) as client:
+        with spending.http_client(follow_redirects=False, trust_env=False, timeout=20) as client:
             with client.stream("GET", url, headers={"User-Agent": "Autonomous-Video-Studio/2.0"}) as resp:
                 if resp.status_code != 200:
                     raise Error("CATALOG_UNAVAILABLE", f"Catalog media fetch returned HTTP {resp.status_code}.", 503, True)
@@ -368,6 +370,7 @@ def acquire_catalog_asset(
         details = facts.model_dump() | {"catalog_provenance": provenance}
 
         with db(conf, write=True) as session:
+            lock_workspace(session, actor.workspace_id)
             scoped(session, Project, project_id, actor.workspace_id)
             existing = session.get(MediaAsset, identifier)
             if existing is not None:

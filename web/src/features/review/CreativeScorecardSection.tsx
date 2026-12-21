@@ -92,7 +92,7 @@ export function CreativeScorecardSection({
             Creative quality scorecard (14 criteria)
           </label>
           <p className="text-[12px] text-[var(--color-text-muted)]">
-            Optional structured 1–5 evaluation attached to your review record.
+            Optional 1 to 5 score attached to this review.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -144,11 +144,11 @@ export function CreativeScorecardSection({
                     }
                     className="mt-2 min-h-[36px] text-[13px]"
                   >
-                    <option value="5">5 — Exceptional</option>
-                    <option value="4">4 — Strong</option>
-                    <option value="3">3 — Acceptable</option>
-                    <option value="2">2 — Needs work</option>
-                    <option value="1">1 — Failing</option>
+                    <option value="5">5: Exceptional</option>
+                    <option value="4">4: Strong</option>
+                    <option value="3">3: Acceptable</option>
+                    <option value="2">2: Needs work</option>
+                    <option value="1">1: Failing</option>
                   </SelectNative>
                 </div>
               );

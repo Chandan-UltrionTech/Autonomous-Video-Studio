@@ -80,7 +80,7 @@ export function Overview({ user }: { user: Identity }) {
             <div><strong>Scheduled discovery</strong><p>{rules.data ? `${rules.data.filter(rule => rule.enabled).length} active rules` : 'Checking rules…'}</p></div>
           </div><ErrorNotice error={rules.error} /></div>
         </Panel>}
-        <Panel title="Provider readiness" actions={admin && <Link className="text-link" to="/connections">Manage</Link>}>
+        <Panel title="Provider readiness" actions={admin && <Link className="text-link" to="/connections/ai">Manage</Link>}>
           {providers.isPending && <Loading />}
           <ErrorNotice error={providers.error} />
           {providers.data && <div className="side-panel provider-summary">

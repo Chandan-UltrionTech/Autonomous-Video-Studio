@@ -155,7 +155,7 @@ export function UsagePage() {
           </div>
           <ErrorNotice error={scenario.error} />
           {scenario.data && <div className="kpi-strip">
-            <div className="kpi-card"><small>Per video (expected)</small><strong>{usd(scenario.data.per_video?.expected_usd)}</strong><small>Low {usd(scenario.data.per_video?.low_usd)} – High {usd(scenario.data.per_video?.conservative_usd)}</small></div>
+            <div className="kpi-card"><small>Per video (expected)</small><strong>{usd(scenario.data.per_video?.expected_usd)}</strong><small>Low {usd(scenario.data.per_video?.low_usd)} to High {usd(scenario.data.per_video?.conservative_usd)}</small></div>
             <div className="kpi-card"><small>Daily forecast ({scenario.data.videos_per_day}/day)</small><strong>{usd(scenario.data.periods?.daily_expected_usd)}</strong></div>
             <div className="kpi-card"><small>30-day rolling forecast</small><strong>{usd(scenario.data.periods?.rolling_30d_expected_usd)}</strong></div>
             <div className="kpi-card"><small>Shared-source reuse savings</small><strong>{usd(scenario.data.per_video?.reuse_savings_usd)} / video</strong></div>
@@ -250,7 +250,7 @@ export function UsagePage() {
         </table></div> : <Empty title="No itemized usage records" />}
         {page && page.total > page.limit && <div className="panel-body actions">
           <button className="button" disabled={!page.offset} onClick={() => goTo(Math.max(0, page.offset - page.limit))}>Previous</button>
-          <span>{page.offset + 1}–{Math.min(page.offset + page.limit, page.total)} of {page.total}</span>
+          <span>{page.offset + 1} to {Math.min(page.offset + page.limit, page.total)} of {page.total}</span>
           <button className="button" disabled={page.offset + page.limit >= page.total} onClick={() => goTo(page.offset + page.limit)}>Next</button>
         </div>}
       </Panel>

@@ -5,6 +5,8 @@ from datetime import timedelta
 
 from sqlalchemy import func, select
 
+from studio import spending
+
 from .autopilot import ranked_topics
 from .contracts import AutopilotInput, Error, digest, utcnow
 from .db import IntelligenceOperation, Rule, db, lock_row, lock_workspace, now, uid, with_skip_locked
@@ -38,6 +40,7 @@ def enqueue_discovery(session, actor, body, key):
         if existing.request_hash != request_hash:
             raise Error("IDEMPOTENCY_CONFLICT", "This key was used for another discovery request.", 409)
         return existing
+    spending.require_remote()
     pending = session.scalar(select(func.count()).select_from(IntelligenceOperation).where(
         IntelligenceOperation.workspace_id == actor.workspace_id,
         IntelligenceOperation.status.in_(ACTIVE),
@@ -85,6 +88,8 @@ def cancel_discovery(session, actor, identifier):
 
 
 def process_discovery(conf):
+    if spending.no_spend():
+        return False
     with db(conf, write=True) as session:
         row = session.scalar(with_skip_locked(
             select(IntelligenceOperation).where(

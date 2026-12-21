@@ -263,11 +263,11 @@ export function MyVideosPage() {
                 >
                   {video.display_title}
                 </Link>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-[var(--color-text-muted)]">
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-[12px] text-[var(--color-text-muted)]">
                   <span>{styleLabel}</span>
-                  {video.aspect_ratio ? <span>· {video.aspect_ratio}</span> : null}
+                  {video.aspect_ratio ? <span>{video.aspect_ratio}</span> : null}
                   {video.duration_seconds != null && video.duration_seconds > 0 ? (
-                    <span className="tabular-nums">· {formatElapsed(video.duration_seconds)}</span>
+                    <span className="tabular-nums">{formatElapsed(video.duration_seconds)}</span>
                   ) : null}
                 </div>
               </div>
@@ -387,8 +387,8 @@ export function MyVideosPage() {
         title={isJobsAlias ? "Activity & videos" : "My videos"}
         subtitle={
           isJobsAlias
-            ? "Follow queued, active, and completed video productions across your workspace."
-            : "Search, filter, and manage every video production and versioned export."
+            ? "Queued, active, and finished runs."
+            : "All runs and exported versions."
         }
         actions={
           canProduce ? (
@@ -528,7 +528,7 @@ export function MyVideosPage() {
           <EmptyState
             icon={<Film className="h-5 w-5" aria-hidden="true" />}
             title="No videos created yet"
-            description="Start your first video production from a topic, creative brief, or project template."
+            description="Start a brief to render your first cut."
             action={
               canProduce ? (
                 <Link to="/create">
@@ -566,7 +566,7 @@ export function MyVideosPage() {
                       <th
                         key={header.id}
                         scope="col"
-                        className="px-4 py-3 text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-muted)]"
+                        className="px-4 py-3 text-[12px] font-semibold text-[var(--color-text-muted)]"
                       >
                         {header.isPlaceholder
                           ? null
@@ -602,12 +602,12 @@ export function MyVideosPage() {
             {videos.length > 0 ? (
               totalCount !== null ? (
                 <>
-                  Showing <span className="font-medium text-[var(--color-text)]">{rangeStart}–{rangeEnd}</span>{" "}
+                  Showing <span className="font-medium text-[var(--color-text)]">{rangeStart} to {rangeEnd}</span>{" "}
                   of <span className="font-medium text-[var(--color-text)]">{totalCount}</span> videos
                 </>
               ) : (
                 <>
-                  Showing <span className="font-medium text-[var(--color-text)]">{rangeStart}–{rangeEnd}</span>
+                  Showing <span className="font-medium text-[var(--color-text)]">{rangeStart} to {rangeEnd}</span>
                 </>
               )
             ) : (

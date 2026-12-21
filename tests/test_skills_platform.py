@@ -2,17 +2,164 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import stat
 import zipfile
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
+from studio.agents.context import compile_context
 from studio.agents.registry import resolve_skills_for_role
 from studio.api import create_app
 from studio.config import Config
-from studio.db import Job, bootstrap, create_schema, db
-from studio.skills_service import coding_skill_resources
+from studio.contracts import CreateVideo
+from studio.db import Job, ProductionQuote, bootstrap, create_schema, db
+from studio.providers.production import _inputs, _task
+from studio.skill_policy import required_skill_ids
+from studio.skills_registry import coding_skill_manifest, resolve_skills
+from studio.skills_service import coding_skill_resources, role_skill_resources
+
+
+@pytest.mark.parametrize(("fields", "mimes", "expected"), [
+    ({"topic": "Make 3 videos about clouds"}, [], []),
+    ({"topic": "Explain the history of 3D printing"}, [], []),
+    ({"topic": "Make 3D videos about clouds", "brief": "Add volumetric lighting and shaders."}, [],
+     ["threejs-fundamentals", "threejs-animation", "threejs-lighting", "threejs-shaders", "webapp-testing"]),
+    ({"topic": "A 3D animation pitch", "brief": "Make it 2D only."}, [], []),
+    ({"topic": "An original space story"}, ["video/mp4"], ["watch"]),
+    ({"topic": "An original space story", "brief": "Break it down shot by shot."}, ["video/mp4"], ["watch", "rea-video"]),
+    ({"topic": "Analyze this video shot-by-shot"}, [], ["watch", "rea-video"]),
+    ({"topic": "Build a browser-based demo"}, [], ["webapp-testing"]),
+    ({"entry_mode": "autonomous", "genre": "fiction"}, [], ["shot-director"]),
+])
+def test_required_skill_routing_uses_production_intent_and_reference_type(fields, mimes, expected):
+    assert required_skill_ids(CreateVideo.model_validate(fields), [{"mime": mime} for mime in mimes]) == expected
+
+
+def test_preinstalled_skills_are_available_across_workspaces_and_pinned_on_selection(tmp_path):
+    conf = Config(database_url="", data_dir=tmp_path, permit_http=True)
+    create_schema(conf)
+    password = "A long fixture password"
+    bootstrap(conf, "Skills Alpha", "alpha@example.test", password)
+    bootstrap(conf, "Skills Beta", "beta@example.test", password)
+    app = create_app(conf)
+    headers = {"X-Studio-Request": "1"}
+    with TestClient(app) as alpha, TestClient(app) as beta, TestClient(app) as viewer:
+        for client, workspace, email in (
+            (alpha, "skills-alpha", "alpha@example.test"),
+            (beta, "skills-beta", "beta@example.test"),
+        ):
+            assert client.post("/api/v1/auth/login", headers=headers, json={
+                "workspace": workspace, "email": email, "password": password,
+            }).status_code == 200
+        assert alpha.post("/api/v1/settings/members", headers=headers, json={
+            "email": "viewer@example.test", "password": password, "roles": ["viewer"],
+        }).status_code == 201
+        assert viewer.post("/api/v1/auth/login", headers=headers, json={
+            "workspace": "skills-alpha", "email": "viewer@example.test", "password": password,
+        }).status_code == 200
+
+        catalog = alpha.get("/api/v1/skills").json()["data"]
+        assert catalog == beta.get("/api/v1/skills").json()["data"]
+        shipped = {skill["id"]: skill for skill in catalog if "upstream" in skill}
+        assert {sid for sid in shipped if not sid.startswith("threejs-")} == {
+            "watch", "rea-video", "shot-director", "webapp-testing",
+        }
+        assert len(shipped) == 17
+        assert all(skill["permissions"] == [] and "guidance" not in skill for skill in shipped.values())
+        ready = {sid for sid, skill in shipped.items() if skill["runtime_status"] == "guidance"}
+        assert ready == shipped.keys() - {"watch"}
+        pinned_originals = {skill["id"]: skill for skill in resolve_skills(sorted(ready), "self_managed_openai")}
+        for sid, skill in shipped.items():
+            download = viewer.get(f"/api/v1/skills/built-in/{sid}/download")
+            assert download.status_code == 200
+            assert download.headers["X-Skill-Sha256"] == hashlib.sha256(download.content).hexdigest() == skill["sha256"]
+            with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+                assert sorted(archive.namelist()) == skill["file_manifest"]
+                original = archive.read("SKILL.md")
+                if sid in ready:
+                    assert original == pinned_originals[sid]["guidance"].encode()
+                if sid == "threejs-animation":
+                    assert hashlib.sha256(original).hexdigest() == "0ab1b79cb977a1b5b03b247f9ef677acc76c3ee80d42904afb1b66838a19c481"
+                    assert len(original) == 21_367
+                if sid == "watch":
+                    assert "scripts/watch.py" in archive.namelist()
+                if sid == "webapp-testing":
+                    assert "scripts/with_server.py" in archive.namelist()
+        viewer_skills = viewer.get("/api/v1/skills").json()["data"]
+        assert shipped.keys() <= {skill["id"] for skill in viewer_skills}
+        assert viewer.get("/api/v1/skills/library").status_code == 403
+        library = alpha.get("/api/v1/skills/library").json()["data"]
+        assert library["my_skills"] == library["team_skills"] == []
+        watch = next(skill for skill in library["built_in"] if skill["id"] == "watch")
+        assert "reference_continuity" in watch["supported_roles"]
+
+        denied = alpha.post("/api/v1/videos", headers=headers | {"Idempotency-Key": uuid4().hex}, json={
+            "topic": "Review an original reference", "skill_ids": ["watch"],
+        })
+        assert denied.status_code == 422
+        assert denied.json()["error"]["code"] == "SKILL_BLOCKED"
+        requested = ["rea-video", "shot-director", "threejs-fundamentals", "webapp-testing"]
+        response = alpha.post("/api/v1/videos", headers=headers | {"Idempotency-Key": uuid4().hex}, json={
+            "topic": "Original astronomy animation",
+            "skill_ids": requested,
+            "stage2": {"provider": "self_managed_openai"},
+        })
+        assert response.status_code == 202, response.text
+        with db(conf) as session:
+            manifest = session.get(Job, response.json()["data"]["job_id"]).applied["skills_manifest"]
+        pins = manifest["skills"]
+        assert [pin["id"] for pin in pins] == requested
+        for pin in pins:
+            assert pin["sha256"] == shipped[pin["id"]]["sha256"]
+            assert pin["upstream"] == shipped[pin["id"]]["upstream"]
+        direction = resolve_skills_for_role("director", provider="openai", pinned_skills=pins)
+        assert {skill["id"] for skill in direction["delivered"]} & set(requested) == set(requested[:2])
+        assert [skill["id"] for skill in coding_skill_manifest(manifest)["skills"]] == requested
+
+        auto_request = {
+            "topic": "A 3D animation of a new telescope",
+            "genre": "fiction",
+            "brief": "Break down this reference video shot by shot and apply the techniques to an original scene.",
+            "stage2": {"provider": "self_managed_openai"},
+        }
+        quote_response = alpha.post("/api/v1/production-quotes", headers=headers, json=auto_request)
+        assert quote_response.status_code == 201, quote_response.text
+        quote = quote_response.json()["data"]
+        assert alpha.post(
+            f"/api/v1/production-quotes/{quote['id']}/authorize", headers=headers | {"Idempotency-Key": uuid4().hex},
+        ).status_code == 200
+        admission = alpha.post("/api/v1/videos", headers=headers | {"Idempotency-Key": uuid4().hex}, json=auto_request | {
+            "quote_id": quote["id"], "quote_hash": quote["quote_hash"],
+        })
+        assert admission.status_code == 202, admission.text
+        with db(conf) as session:
+            job = session.get(Job, admission.json()["data"]["job_id"])
+            assert not job.config.get("skill_ids")
+            routed = job.applied["skills_manifest"]
+            quoted = session.get(ProductionQuote, quote["id"]).request_snapshot["applied"]["skills"]
+        expected = {"threejs-fundamentals", "threejs-animation", "watch", "rea-video", "shot-director", "webapp-testing"}
+        assert {skill["id"] for skill in quoted if skill["required"]} == expected
+        assert next(skill for skill in quoted if skill["id"] == "watch")["state"] == "blocked_review"
+        assert quoted == [{k: v for k, v in skill.items() if k != "guidance"} for skill in routed["skills"]]
+        creative = resolve_skills_for_role("director", provider="openai", pinned_skills=routed["skills"])
+        context = compile_context("director", "openai", "Brief", {"type": "object"}, {"max_output_tokens": 100},
+                                  creative["delivered"], guarded=True)
+        assert "Required AVS skills for this role: rea-video, shot-director." in context.instructions
+        assert context.manifest["system_prompt"]["version"] == "2.1.0"
+        coding_manifest = coding_skill_manifest(routed)
+        with db(conf) as session:
+            original_resources = coding_skill_resources(session, conf, coding_manifest["skills"])
+        shot_archive = original_resources[shipped["shot-director"]["sha256"]]
+        assert "references/moves.md" in shot_archive["files"]
+        browser_archive = original_resources[shipped["webapp-testing"]["sha256"]]
+        assert "scripts/with_server.py" in browser_archive["withheld"]
+        assert "scripts/with_server.py" not in browser_archive["files"]
+        coding = _inputs({"skills_manifest": coding_manifest, "skill_resources": original_resources})
+        assert {skill["id"] for skill in json.loads(coding["skill_guidance.json"])["skills"] if skill["required"]} == expected - {"watch"}
+        assert "apply every AVS built-in marked required" in _task("/job-input", "/outputs")
 
 
 def _build_skill_zip(
@@ -61,6 +208,12 @@ def test_folder_import_preserves_resources_and_uses_archive_review(tmp_path):
         assert version["file_manifest"] == ["SKILL.md", "references/pacing.md", "scripts/helper.py"]
         assert version["approval_status"] == "pending_review"
         assert version["supported_roles"] == ["screenwriter"]
+        downloaded = client.get(f"/api/v1/skills/{package['id']}/download")
+        assert downloaded.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(downloaded.content)) as archive:
+            assert {path: archive.read(path) for path in archive.namelist()} == {
+                member["path"]: b64decode(member["content_base64"]) for member in files
+            }
         review = client.post(f"/api/v1/skills/{package['id']}/versions/{version['id']}/security-review",
                              headers=headers, json={
                                  "decision": "approved", "package_sha256": version["package_sha256"],
@@ -76,6 +229,68 @@ def test_folder_import_preserves_resources_and_uses_archive_review(tmp_path):
             "files": {"references/pacing.md": "Use a motivated cut."},
             "withheld": ["scripts/helper.py"],
         }}
+
+
+def test_wrapped_zip_reaches_the_assigned_agent_without_truncating_references(tmp_path):
+    conf = Config(database_url="", data_dir=tmp_path, permit_http=True)
+    create_schema(conf)
+    bootstrap(conf, "Wrapped Studio", "wrapped@example.test", "A long fixture password")
+    headers = {"X-Studio-Request": "1"}
+    slug = "wrapped-skill"
+    resource = ("".join(f"Shot {i} begins with a deliberate change in framing.\n" for i in range(110))
+                + "END OF PACING REFERENCE.").encode()
+    script = b"print('helper preserved for download')"
+    raw = _build_skill_zip(slug, extra_files={
+        f"{slug}/references/pacing.md": resource,
+        f"{slug}/roles/critic/notes.md": b"Critic-only notes.",
+        f"{slug}/scripts/helper.py": script,
+    })
+    with TestClient(create_app(conf)) as client:
+        login = client.post("/api/v1/auth/login", headers=headers, json={
+            "workspace": "wrapped-studio", "email": "wrapped@example.test", "password": "A long fixture password",
+        })
+        assert login.status_code == 200
+        actor = login.json()["data"]
+        imported = client.post("/api/v1/skills/import", params={"supported_roles": "screenwriter,video_coder"},
+                               headers=headers | {"Content-Type": "application/zip"}, content=raw)
+        assert imported.status_code == 201, imported.text
+        pkg = imported.json()["data"]
+        version = pkg["active_version"]
+        downloaded = client.get(f"/api/v1/skills/{pkg['id']}/download")
+        assert downloaded.content == raw
+        assert downloaded.headers["X-Skill-Sha256"] == hashlib.sha256(raw).hexdigest()
+        reviewed = client.post(f"/api/v1/skills/{pkg['id']}/versions/{version['id']}/security-review",
+                               headers=headers, json={
+                                   "decision": "approved", "package_sha256": version["package_sha256"],
+                                   "reason": "Reviewed for the fixture.",
+                               })
+        assert reviewed.status_code == 200, reviewed.text
+        with db(conf) as session:
+            pins = resolve_skills([pkg["id"]], "auto", session=session, workspace_id=actor["workspace_id"],
+                                  actor_id=actor["id"])
+            chosen = resolve_skills_for_role("screenwriter", provider="openai", pinned_skills=pins)["delivered"]
+            resources = role_skill_resources(session, conf, chosen, "screenwriter")
+            expected = {"files": {"references/pacing.md": resource.decode()}, "withheld": ["scripts/helper.py"]}
+            assert resources[version["package_sha256"]] == expected
+            assert coding_skill_resources(session, conf, pins)[version["package_sha256"]] == expected
+        context = compile_context("screenwriter", "openai", "Brief", {"type": "object"}, {"max_output_tokens": 100},
+                                  chosen, guarded=True, skill_resources=resources)
+        assert resource.decode() in context.prompt
+        assert "Critic-only notes" not in context.prompt and script.decode() not in context.prompt
+        assert context.manifest["delivered_resource_paths"] == ["references/pacing.md"]
+
+
+def test_corrupt_support_file_rejects_the_whole_package():
+    from studio.contracts import Error
+    from studio.skills_service import inspect_skill_zip
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("SKILL.md", "---\nname: demo\ndescription: Demo skill\n---\nKeep the first shot steady.")
+        archive.writestr("references/style.txt", "A supporting file")
+    damaged = buffer.getvalue().replace(b"A supporting file", b"A corrupted  file")
+    with pytest.raises(Error, match="damaged file"):
+        inspect_skill_zip(damaged)
 
 
 def test_skills_lifecycle_security_isolation_and_pinning(tmp_path):
@@ -355,3 +570,54 @@ def test_private_skill_permissions_and_pinned_revocation(tmp_path):
                 assert error.code == "SKILL_BLOCKED"
             else:
                 raise AssertionError("revoked skill unexpectedly remained executable")
+
+
+@pytest.mark.parametrize("source", [b"open", b"t +", b"NaN", b"inf", b"900 exp", b"9", b"t " * 129, b"x" * 4097])
+def test_closed_motion_interpreter_rejects_invalid_programs(source):
+    from studio.contracts import Error
+    from studio.motion_skill import motion_resource
+
+    with pytest.raises(Error):
+        motion_resource(source)
+
+
+def test_motion_import_review_coding_delivery_and_revocation(tmp_path):
+    from studio.contracts import Error
+    from studio.skills_registry import coding_resource_summary
+
+    conf = Config(database_url="", data_dir=tmp_path, permit_http=True)
+    create_schema(conf)
+    bootstrap(conf, "Motion", "motion@example.test", "A long fixture password")
+    headers = {"X-Studio-Request": "1"}
+    raw = _build_skill_zip("spring", description="Damped spring\navs-motion: 1.0",
+                           extra_files={"spring/motion.avs": b"1 t -6 * exp t 12 * cos * -"})
+    with TestClient(create_app(conf)) as client:
+        actor = client.post("/api/v1/auth/login", headers=headers, json={
+            "workspace": "motion", "email": "motion@example.test", "password": "A long fixture password",
+        }).json()["data"]
+        pkg = client.post("/api/v1/skills/import", params={"supported_roles": "video_coder"},
+                          headers=headers | {"Content-Type": "application/zip"}, content=raw).json()["data"]
+        v = pkg["active_version"]
+        assert v["execution_policy"] == "motion_v1"
+        url = f"/api/v1/skills/{pkg['id']}/versions/{v['id']}/security-review"
+        digest = hashlib.sha256(raw).hexdigest()
+
+        def decide(decision):
+            response = client.post(url, headers=headers, json={
+                "decision": decision, "package_sha256": digest, "reason": "Motion test decision.",
+            })
+            assert response.status_code == 200, response.text
+
+        decide("approved")
+        with db(conf) as session:
+            pins = resolve_skills([pkg["id"]], "auto", session=session, workspace_id=actor["workspace_id"],
+                                  actor_id=actor["id"])
+            resources = coding_skill_resources(session, conf, pins)
+            track = resources[digest]["files"]["generated/motion.json"]
+            record = coding_resource_summary(resources)[digest]["execution"]
+            assert record["output_sha256"] == hashlib.sha256(track.encode()).hexdigest()
+            samples = json.loads(track)["samples"]
+            assert len(samples) == 61 and samples[0] == 0 and max(samples) > 1 and abs(samples[-1]-1) < .005
+        decide("revoked")
+        with db(conf) as session, pytest.raises(Error, match="no longer approved"):
+            coding_skill_resources(session, conf, pins)

@@ -21,8 +21,8 @@ export function ErrorState({ error, onRetry, retrying = false, className }: Erro
       className={cn(
         "border",
         isAttention
-          ? "border-[#ebd1a1] bg-[var(--color-warning-soft)]"
-          : "border-[#e9bcbc] bg-[var(--color-danger-soft)]",
+          ? "border-[var(--color-border-warning)] bg-[var(--color-warning-soft)]"
+          : "border-[var(--color-border-danger)] bg-[var(--color-danger-soft)]",
         className
       )}
     >
@@ -32,8 +32,8 @@ export function ErrorState({ error, onRetry, retrying = false, className }: Erro
             className={cn(
               "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border bg-white",
               isAttention
-                ? "border-[#ebd1a1] text-[var(--color-warning-ink)]"
-                : "border-[#e9bcbc] text-[var(--color-danger-ink)]"
+                ? "border-[var(--color-border-warning)] text-[var(--color-warning-ink)]"
+                : "border-[var(--color-border-danger)] text-[var(--color-danger-ink)]"
             )}
           >
             <AlertTriangle className="h-4 w-4" aria-hidden="true" />

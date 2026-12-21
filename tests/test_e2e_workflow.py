@@ -515,6 +515,20 @@ def test_full_v2_pipeline_with_repair_and_revision(tmp_path: Path, monkeypatch) 
         assert source.status_code == 200 and "__AVS_RENDER_FRAME__" in source.json()["data"]["text"]
         assert api.get(f"{project['url']}/text", params={"member": "../src/main.js"}).status_code == 404
 
+        link = f"/api/v1/videos/{job_id}/versions/{v1['id']}/evidence"
+        exported = api.get(link)
+        assert exported.status_code == 200, exported.text[:200] if exported.status_code != 200 else ""
+        with zipfile.ZipFile(io.BytesIO(exported.content)) as package:
+            manifest = json.loads(package.read("evidence.json"))
+            assert manifest["cost_snapshot"]["scope"] == "whole_job"
+            assert manifest["version_id"] == v1["id"]
+            assert hashlib.sha256(package.read("artifacts/video.mp4")).hexdigest() == v1["sha256"]
+            assert "artifacts/agent_project.zip" in package.namelist()
+            assert "artifacts/qa.json" in package.namelist()
+            for entry in manifest["files"]:
+                assert hashlib.sha256(package.read(entry["path"])).hexdigest() == entry["sha256"]
+        assert api.get(link.replace(v1["id"], str(uuid4()))).status_code == 404
+
         # Approve v1
         assert api.post(
             f"/api/v1/videos/{job_id}/reviews",
@@ -559,6 +573,9 @@ def test_full_v2_pipeline_with_repair_and_revision(tmp_path: Path, monkeypatch) 
         v2 = row2["versions"][0]
         assert v2["number"] == 2
         assert v2["sha256"] != v1["sha256"]
+        # The immutable export keeps the original selection after revision.
+        with zipfile.ZipFile(io.BytesIO(api.get(link).content)) as archived:
+            assert hashlib.sha256(archived.read("artifacts/video.mp4")).hexdigest() == v1["sha256"]
         # Old approval cannot publish v2
         assert (
             api.post(
@@ -603,4 +620,16 @@ def test_full_v2_pipeline_with_repair_and_revision(tmp_path: Path, monkeypatch) 
         assert auto_job["status"] == "awaiting_review", auto_job.get("error")
         assert auto_job["topic"] == "How beetles use light signals"
         assert auto_job["entry_mode"] == "autonomous" and auto_job["versions"][0]["qa"]["passed"]
+        assert api.get(link.replace(job_id, auto_job["id"])).status_code == 404
+        from studio.db import Artifact
+        from studio.storage import artifact_path
+
+        with db(config) as session:
+            archived_project = artifact_path(config, session.get(Artifact, project["id"]).storage_key)
+        original = archived_project.read_bytes()
+        try:
+            archived_project.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+            assert api.get(link).status_code == 409
+        finally:
+            archived_project.write_bytes(original)
         assert not auto_job["reviews"]

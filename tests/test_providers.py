@@ -363,7 +363,28 @@ def test_openai_collect_checks_turn_scope_path_and_byte_count(sandbox_http):
 CLAUDE = {**KEY, "agent_id": "agent_1", "environment_id": "env_1"}
 
 
-def test_claude_session_pins_only_stock_sandbox_tools_and_mounts_files(sandbox_http):
+@pytest.mark.parametrize("with_media", [False, True])
+def test_claude_session_pins_only_stock_sandbox_tools_and_mounts_files(sandbox_http, tmp_path, with_media):
+    import hashlib
+    import wave
+
+    from backend.studio.agents.services.licensed_assets import VerifiedUpload
+
+    inputs = {"budget_cents": 25, "reasoning_effort": "medium"}
+    mount = "authorized_assets/ambience.wav"
+    if with_media:
+        path = tmp_path / "ambience.wav"
+        with wave.open(str(path), "wb") as wav:
+            wav.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            wav.writeframes(b"\x00\x00" * 48000 * 20)
+        raw = path.read_bytes()
+        assert len(raw) > 1_500_000
+        digest = hashlib.sha256(raw).hexdigest()
+        inputs["licensed_assets"] = {
+            "assets": [{"path": mount, "sha256": digest, "kind": "audio", "mime": "audio/wav"}],
+            "files": {mount: VerifiedUpload(path, len(raw), digest, "audio/wav")},
+        }
+
     def respond(request):
         assert request.headers["anthropic-beta"] == "managed-agents-2026-04-01"
         if request.url.path.endswith("/env_1"):
@@ -383,9 +404,16 @@ def test_claude_session_pins_only_stock_sandbox_tools_and_mounts_files(sandbox_h
             )
         if request.url.path.endswith("/files"):
             assert "multipart/form-data" in request.headers["content-type"]
+            if b'filename="ambience.wav"' in request.content:
+                assert with_media and b"Content-Type: audio/wav" in request.content
+                assert raw in request.content
+                return httpx.Response(201, json={"id": "file_audio"})
             return httpx.Response(201, json={"id": "file_1"})
         assert request.url.path == "/v1/sessions"
         body = json.loads(request.content)
+        if with_media:
+            assert {"type": "file", "file_id": "file_audio", "mount_path": "/job-input/" + mount} in body["resources"]
+            assert len(request.content) < 100_000
         assert body["agent"]["version"] == 2
         assert body["agent"]["model"] == {"id": "claude-sonnet-5-5", "effort": "medium"}
         assert body["agent"]["mcp_servers"] == []
@@ -408,7 +436,7 @@ def test_claude_session_pins_only_stock_sandbox_tools_and_mounts_files(sandbox_h
     sandbox_http(respond)
     session = providers.submit(
         "claude_managed", CLAUDE, "attempt-1",
-        {"budget_cents": 25, "reasoning_effort": "medium"}, model="claude-sonnet-5-5",
+        inputs, model="claude-sonnet-5-5",
     )
     assert session["remote_id"] == "sesn_1"
     assert session["agent_version"] == 2

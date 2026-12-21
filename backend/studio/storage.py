@@ -45,7 +45,7 @@ def artifact_path(config, key: str):
     return path
 
 
-def store_file(config, key, source):
+def store_file(config, key, source, *, expected_sha256: str | None = None, expected_size: int | None = None):
     path = artifact_path(config, key)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
@@ -54,7 +54,10 @@ def store_file(config, key, source):
         temp = Path(stream.name)
     try:
         copyfile(source, temp)
+        digest, size = file_hash(temp), temp.stat().st_size
+        if (expected_sha256 is not None and digest != expected_sha256) or (expected_size is not None and size != expected_size):
+            raise Error("ARTIFACT_INVALID", "The staged bytes failed integrity verification.", 409)
         temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)
-    return file_hash(path), path.stat().st_size
+    return digest, size

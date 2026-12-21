@@ -666,7 +666,7 @@ export function SettingsPage() {
           padded="md"
           className={
             pausedDraft
-              ? "border-[#ebd1a1] bg-[var(--color-warning-soft)]"
+              ? "border-[var(--color-border-warning)] bg-[var(--color-warning-soft)]"
               : "border-[var(--color-border)] bg-[var(--color-surface-subtle)]"
           }
         >
@@ -692,7 +692,7 @@ export function SettingsPage() {
             />
           </div>
           {pausedDraft ? (
-            <div className="mt-3 flex items-start gap-2 rounded-[8px] border border-[#ebd1a1] bg-white/80 p-2.5 text-[12px] text-[var(--color-warning-ink)]">
+            <div className="mt-3 flex items-start gap-2 rounded-[8px] border border-[var(--color-border-warning)] bg-white/80 p-2.5 text-[12px] text-[var(--color-warning-ink)]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 Production is flagged to pause. Saving this change immediately blocks new job queuing across the team.
@@ -959,7 +959,7 @@ export function SettingsPage() {
             Need to change default Stage 1 research or Stage 2 coding agent models? Configure workspace model defaults in
             Connections.
           </div>
-          <Link to="/connections">
+          <Link to="/connections/ai">
             <Button variant="outline" size="sm" className="bg-white">
               Manage AI model defaults
             </Button>
@@ -1071,7 +1071,7 @@ export function SettingsPage() {
 
             <Surface
               padded="sm"
-              className="space-y-2 border-[#ebd1a1] bg-[var(--color-warning-soft)]"
+              className="space-y-2 border-[var(--color-border-warning)] bg-[var(--color-warning-soft)]"
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-0.5">
@@ -1089,7 +1089,7 @@ export function SettingsPage() {
                   onCheckedChange={setAllowVoiceCloningDraft}
                 />
               </div>
-              <div className="flex items-start gap-2 rounded-[6px] border border-[#ebd1a1] bg-white/80 p-2 text-[12px] text-[var(--color-warning-ink)]">
+              <div className="flex items-start gap-2 rounded-[6px] border border-[var(--color-border-warning)] bg-white/80 p-2 text-[12px] text-[var(--color-warning-ink)]">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
                   Rights notice: Voice replication remains subject to individual consent verification and revocation
@@ -1200,9 +1200,10 @@ export function SettingsPage() {
                     <span className="font-semibold text-[var(--color-text)]">{preset.name}</span>
                     <Badge intent="neutral">{words(preset.video.generation.preset)}</Badge>
                   </div>
-                  <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">
-                    Style: {words(preset.video.style_id)} · {preset.video.target_duration_seconds}s · Cap{" "}
-                    {formatUsd(preset.video.generation.max_cost)}
+                  <p className="flex flex-wrap gap-x-2 mt-1 text-[12px] text-[var(--color-text-muted)]">
+                    <span>Style: {words(preset.video.style_id)}</span>
+                    <span>{preset.video.target_duration_seconds}s</span>
+                    <span>Cap {formatUsd(preset.video.generation.max_cost)}</span>
                   </p>
                 </div>
               ))}
@@ -1641,7 +1642,7 @@ export function SettingsPage() {
                   onClick={() => setCategory(cat.id)}
                   className={`flex min-h-[42px] w-full items-center justify-between gap-2 rounded-[8px] px-3 py-2 text-left text-[14px] font-medium transition-colors cursor-pointer ${
                     isSelected
-                      ? "border border-[#bfd9d2] bg-[var(--color-primary-soft)] text-[var(--color-primary-ink)]"
+                      ? "border border-[var(--color-border-brand)] bg-[var(--color-primary-soft)] text-[var(--color-primary-ink)]"
                       : "border border-transparent text-[var(--color-text-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]"
                   }`}
                 >

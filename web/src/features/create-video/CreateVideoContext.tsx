@@ -43,7 +43,6 @@ import {
   computePayloadSignature,
   createInitialFormState,
   resolveEffectivePreview,
-  type AgentCapabilitiesResponse,
   type CreateStepIndex,
   type CreateVideoFormState,
   type CreateVideoSubmission,
@@ -166,7 +165,19 @@ function sanitizePersistedDraft(raw: unknown): Partial<CreateVideoFormState> | n
 
   if (r.workflowEngine === "langgraph_v1" || r.workflowEngine === "legacy") safe.workflowEngine = r.workflowEngine;
   if (typeof r.multiAgentStage1 === "boolean") safe.multiAgentStage1 = r.multiAgentStage1;
+  if (typeof r.creativeProduction2 === "boolean") safe.creativeProduction2 = r.creativeProduction2;
+  if (r.creativeMode === "director" || r.creativeMode === "autonomous") safe.creativeMode = r.creativeMode;
+  if (r.qualityPreset === "fast" || r.qualityPreset === "balanced" || r.qualityPreset === "studio" || r.qualityPreset === "custom") {
+    safe.qualityPreset = r.qualityPreset;
+  }
+  if (typeof r.maxTurns === "number") safe.maxTurns = Math.max(1, Math.min(64, Math.trunc(r.maxTurns)));
+  if (typeof r.conceptCount === "number") safe.conceptCount = Math.max(1, Math.min(5, Math.trunc(r.conceptCount)));
+  if (r.requiredRuntime === "auto" || r.requiredRuntime === "manim" || r.requiredRuntime === "remotion" ||
+      r.requiredRuntime === "web_canvas" || r.requiredRuntime === "python_frame" || r.requiredRuntime === "webgl_three_gsap") {
+    safe.requiredRuntime = r.requiredRuntime;
+  }
   if (typeof r.sceneParallel === "boolean") safe.sceneParallel = r.sceneParallel;
+  if (typeof r.scriptReview === "boolean") safe.scriptReview = r.scriptReview;
   if (typeof r.creativeCritic === "boolean") safe.creativeCritic = r.creativeCritic;
   if (typeof r.agentEditor === "boolean") safe.agentEditor = r.agentEditor;
   if (typeof r.referenceVideoFrames === "boolean") safe.referenceVideoFrames = r.referenceVideoFrames;
@@ -273,8 +284,16 @@ function formStateFromVideoConfig(
     stage2ExecutionMode: video.stage2?.execution_mode ?? "hybrid",
 
     workflowEngine: video.execution?.workflow_engine ?? "langgraph_v1",
+    creativeProduction2: video.execution?.graph_version === "3.0.0",
+    creativeMode: video.execution?.mode ?? "autonomous",
+    conceptCount: video.execution?.concepts ?? 3,
+    qualityPreset: video.execution?.quality_preset ?? "balanced",
+    maxTurns: video.execution?.max_turns ?? 6,
+    requiredRuntime: video.execution?.required_runtime ?? "auto",
+    nativeReview: false,
     multiAgentStage1: video.execution?.multi_agent_stage1 ?? true,
     sceneParallel: Boolean(video.execution?.scene_parallel),
+    scriptReview: Boolean(video.execution?.script_review),
     creativeCritic: Boolean(video.execution?.creative_critic),
     agentEditor: Boolean(video.execution?.agent_editor),
     referenceVideoFrames: Boolean(video.execution?.reference_video_frames),
@@ -328,7 +347,6 @@ export interface CreateVideoContextValue {
   providersLoading: boolean;
   providersError: unknown;
   connections: Connection[];
-  agentCapabilities: AgentCapabilitiesResponse | undefined;
   readiness: WorkflowReadinessSummary | undefined;
   modelPreferences: ModelPreferences | undefined;
   templates: Template[];
@@ -456,11 +474,6 @@ export function CreateVideoProvider({ children }: { children: ReactNode }) {
   const readinessQuery = useQuery({
     queryKey: queryKeys.readiness(workspaceId),
     queryFn: () => getWorkflowReadiness(),
-  });
-
-  const agentCapabilitiesQuery = useQuery({
-    queryKey: queryKeys.capabilities(),
-    queryFn: () => request<AgentCapabilitiesResponse>("/agents/capabilities"),
   });
 
   const connectionsQuery = useQuery({
@@ -986,7 +999,6 @@ export function CreateVideoProvider({ children }: { children: ReactNode }) {
     providersLoading: providersQuery.isLoading,
     providersError: providersQuery.error,
     connections: connectionsQuery.data ?? [],
-    agentCapabilities: agentCapabilitiesQuery.data,
     readiness: readinessQuery.data,
     modelPreferences: modelPrefsQuery.data,
     templates: templatesQuery.data ?? [],

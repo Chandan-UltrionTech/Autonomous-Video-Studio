@@ -65,31 +65,6 @@ export interface ProviderWithCapabilities extends Provider {
   model_capabilities?: ModelCapabilityEntry[];
 }
 
-export interface AgentCapabilitiesResponse {
-  specialists: Array<{
-    agent_id: string;
-    version: string;
-    display_name: string;
-    responsibility: string;
-    required_capabilities: string[];
-    allowed_tools: string[];
-    allowed_skills: string[];
-    max_budget_usd: number;
-    timeout_seconds: number;
-    max_retries: number;
-    requires_human_review?: boolean;
-  }>;
-  skills: Array<{
-    id: string;
-    name: string;
-    version: string;
-    purpose?: string;
-    supported_roles?: string[];
-    compatible_providers?: string[];
-  }>;
-  providers: Record<string, Provider>;
-}
-
 export interface PreflightResult {
   stage1: { provider: string; model: string; reasoning_effort?: string | null };
   stage2: { provider: string; model: string; reasoning_effort?: string | null };
@@ -173,10 +148,18 @@ export interface CreateVideoFormState {
   workflowEngine: "langgraph_v1" | "legacy";
   multiAgentStage1: boolean;
   sceneParallel: boolean;
+  scriptReview: boolean;
   creativeCritic: boolean;
   agentEditor: boolean;
   referenceVideoFrames: boolean;
   maxRepairCycles: number;
+  creativeProduction2: boolean;
+  creativeMode: "autonomous" | "director";
+  qualityPreset: "fast" | "balanced" | "studio" | "custom";
+  conceptCount: number;
+  maxTurns: number;
+  requiredRuntime: "auto" | "web_canvas" | "webgl_three_gsap" | "python_frame" | "manim" | "remotion";
+  nativeReview: boolean;
   agentModelPolicy: Partial<Record<SpecialistRoleKey, SpecialistOverrideDraft>>;
   skillIds: string[];
 
@@ -408,10 +391,18 @@ export function createInitialFormState(): CreateVideoFormState {
     workflowEngine: "langgraph_v1",
     multiAgentStage1: true,
     sceneParallel: false,
+    scriptReview: false,
     creativeCritic: false,
     agentEditor: false,
     referenceVideoFrames: false,
     maxRepairCycles: 1,
+    creativeProduction2: false,
+    creativeMode: "autonomous",
+    qualityPreset: "balanced",
+    conceptCount: 3,
+    maxTurns: 6,
+    requiredRuntime: "auto",
+    nativeReview: false,
     agentModelPolicy: {},
     skillIds: [],
 
@@ -556,9 +547,23 @@ export function buildCreateVideoPayload(
           reference_vision: state.referenceVision,
           reference_video_frames: isRecommended ? false : state.referenceVideoFrames,
           scene_parallel: isRecommended ? false : state.sceneParallel,
+          ...(state.scriptReview && !isRecommended ? { script_review: true } : {}),
           creative_critic: isRecommended ? false : state.creativeCritic,
           agent_editor: isRecommended ? false : state.agentEditor,
           max_repair_cycles: isRecommended ? 1 : state.maxRepairCycles,
+          ...(state.creativeProduction2
+            ? {
+                graph_version: "3.0.0" as const,
+                quality_preset: state.qualityPreset,
+                mode: state.creativeMode,
+                concepts: state.qualityPreset === "fast" ? 1 : state.conceptCount,
+                max_turns: state.maxTurns,
+                ...(state.requiredRuntime !== "auto" ? { required_runtime: state.requiredRuntime } : {}),
+                ...(state.nativeReview ? { av_evaluator: {
+                  provider: "gemini" as const, model: "gemini-3.5-flash-lite", authorized: true,
+                } } : {}),
+              }
+            : {}),
         }
       : {
           workflow_engine: "legacy",

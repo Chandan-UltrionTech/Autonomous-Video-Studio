@@ -741,8 +741,8 @@ export function UsagePage() {
               padded="sm"
               className={
                 alert.level === "warning"
-                  ? "border-[#ebd1a1] bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]"
-                  : "border-[#bfd6e4] bg-[var(--color-info-soft)] text-[var(--color-info-ink)]"
+                  ? "border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]"
+                  : "border-[var(--color-border-info)] bg-[var(--color-info-soft)] text-[var(--color-info-ink)]"
               }
             >
               <div className="flex items-start gap-2.5 text-[13px]">
@@ -1193,7 +1193,7 @@ export function UsagePage() {
                 </div>
                 <div className="h-2.5 w-full overflow-hidden rounded-[4px] border border-[var(--color-border)] bg-[var(--color-surface-muted)]">
                   <div
-                    className={`h-full transition-all ${
+                    className={`h-full transition-colors ${
                       capUtilizationPct >= 90
                         ? "bg-[var(--color-danger)]"
                         : capUtilizationPct >= 75
@@ -1249,7 +1249,7 @@ export function UsagePage() {
               <p className="text-[14px] text-[var(--color-text)]">
                 Evaluated across <strong>{forecast.quote_evaluation.sample_count}</strong> reconciled job(s).{" "}
                 <strong>{Math.round((forecast.quote_evaluation.coverage ?? 0) * 100)}%</strong> landed within the quoted
-                low–conservative range. Mean absolute error:{" "}
+                low to conservative range. Mean absolute error:{" "}
                 <strong className="tabular-nums">
                   {forecast.quote_evaluation.mean_absolute_error_usd != null
                     ? formatUsd(forecast.quote_evaluation.mean_absolute_error_usd)
@@ -1318,7 +1318,7 @@ export function UsagePage() {
                   Estimate prospective daily and 30-day run rates using tariff cards and shared-render reuse.
                 </p>
               </div>
-              <Badge intent="attention">Forecast / Estimated — NOT actual spend</Badge>
+              <Badge intent="attention">Forecast / Estimated (not actual spend)</Badge>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1435,7 +1435,7 @@ export function UsagePage() {
             {scenarioMutation.isError ? <ErrorState error={scenarioMutation.error} /> : null}
 
             {scenarioMutation.data ? (
-              <div className="space-y-3 rounded-[8px] border border-[#ebd1a1] bg-[var(--color-warning-soft)] p-4">
+              <div className="space-y-3 rounded-[8px] border border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[13px] font-semibold text-[var(--color-warning-ink)]">
                     Simulated forecast output (Estimated — not actual billed charges)
@@ -1747,7 +1747,7 @@ export function UsagePage() {
             {pageMeta && pageMeta.total > pageMeta.limit ? (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-3 text-[13px]">
                 <span className="tabular-nums text-[var(--color-text-muted)]">
-                  {pageMeta.offset + 1}–{Math.min(pageMeta.offset + pageMeta.limit, pageMeta.total)} of {pageMeta.total}
+                  {pageMeta.offset + 1} to {Math.min(pageMeta.offset + pageMeta.limit, pageMeta.total)} of {pageMeta.total}
                 </span>
                 <div className="flex items-center gap-2">
                   <Button

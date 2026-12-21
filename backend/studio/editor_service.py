@@ -332,6 +332,9 @@ def _generative_edit_estimate(provider, model, duration):
 
 
 def _checkpoint_model_edit_plan(conf, actor, rev, assets, instruction, target_clip_id):
+    from studio.spending import require_remote
+
+    require_remote()
     from .connections import resolve
 
     doc = rev.timeline_json
@@ -509,6 +512,10 @@ def execute_edit_session(
         est = float(edit.estimated_cost_usd or 0.0)
         if _finalize_plan(edit.edit_plan["summary"], edit.edit_plan["operations"])["estimated_cost_usd"] > est:
             raise Error("EDIT_PLAN_BUDGET", "Current provider estimates exceed the saved plan. Re-plan before continuing.")
+        if est > 0:
+            from studio.spending import require_remote
+
+            require_remote()
         if est > 0 and not confirm_budget:
             edit.status = "awaiting_authorization"
             edit.updated_at = now()
@@ -868,6 +875,9 @@ def execute_edit_session(
 
 
 def advance_generative_edit(conf, actor, edit_id, *, polls=1) -> tuple[EditSession, TimelineRevision | None]:
+    from studio.spending import require_remote
+
+    require_remote()
     with db(conf, write=True) as session:
         edit = scoped(session, EditSession, edit_id, actor.workspace_id)
         if edit.status == "completed" and edit.target_revision_id:
@@ -914,7 +924,7 @@ def advance_generative_edit(conf, actor, edit_id, *, polls=1) -> tuple[EditSessi
         operation_type=edit_op_type,
         prompt=prompt_text,
         duration_seconds=dur_s,
-        aspect_ratio="9:16" if doc["width"] < doc["height"] else "16:9",
+        aspect_ratio="9:16" if doc["width"] < doc["height"] else ("1:1" if doc["width"] == doc["height"] else "16:9"),
         resolution="1080p" if doc["width"] >= 1080 else "720p",
         reference_asset_ids=ref_ids,
         confirm_budget=True,
@@ -1011,6 +1021,10 @@ def advance_generative_edit(conf, actor, edit_id, *, polls=1) -> tuple[EditSessi
 
 
 def process_pending_edit(conf) -> bool:
+    from studio.spending import no_spend
+
+    if no_spend():
+        return False
     with db(conf) as session:
         row = session.scalar(select(ProviderOperation).where(
             ProviderOperation.domain == "edit_execution",

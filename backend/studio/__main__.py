@@ -12,6 +12,24 @@ from .db import bootstrap, rotate_admin_password
 METADATA_PROVIDERS = ("openai", "anthropic", "gemini", "openai_agents", "claude_managed", "self_managed_openai")
 
 
+def local_status():
+    """Inspect this process without opening a database, probing providers or starting containers."""
+    import shutil
+
+    from .media.audio import speech_engine
+    from .media.sandbox_runner import PLAYWRIGHT_ENTRY, RUNNER_SCRIPT
+    from .runtime_adapters import ADAPTERS
+    from .spending import no_spend
+
+    return {
+        "scope": "current_process", "no_spend": no_spend(),
+        "system_speech_engine": speech_engine(), "ffmpeg": bool(shutil.which("ffmpeg")),
+        "ffprobe": bool(shutil.which("ffprobe")), "node": bool(shutil.which("node")),
+        "browser_runner_files": PLAYWRIGHT_ENTRY.is_file() and RUNNER_SCRIPT.is_file(),
+        "webgl_bundle_probe": ADAPTERS["webgl_three_gsap"].probe().available,
+    }
+
+
 def verify_provider_metadata(args) -> int:
     managed = args.provider in {"openai_agents", "claude_managed", "self_managed_openai"}
     stage = "production" if managed else "research"
@@ -35,9 +53,11 @@ def verify_provider_metadata(args) -> int:
         from .contracts import Error
         from .db import Workspace, db
         from .providers import ProviderError, get_coding_driver, probe_research_model
+        from .spending import require_remote
 
         conf = Config()
         try:
+            require_remote()
             with db(conf) as session:
                 workspace_id = session.scalar(select(Workspace.id).where(Workspace.slug == args.workspace))
                 if not workspace_id:
@@ -59,6 +79,7 @@ def verify_provider_metadata(args) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Autonomous Video Studio operator commands")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("local-status", help="Check local tools and spending policy without contacting providers")
     setup = commands.add_parser("bootstrap", help="Create a workspace and its initial administrator")
     setup.add_argument("--name", required=True, help="Workspace name")
     setup.add_argument("--email", required=True, help="Administrator email")
@@ -79,6 +100,9 @@ def main() -> None:
     gc_cmd.add_argument("--grace-seconds", type=int, default=3600)
     gc_cmd.add_argument("--quarantine-seconds", type=int, default=86400)
     args = parser.parse_args()
+    if args.command == "local-status":
+        print(json.dumps(local_status(), indent=2))
+        return
     if args.command == "verify-provider-metadata":
         raise SystemExit(verify_provider_metadata(args))
     if args.command == "seed-ceo-demo":

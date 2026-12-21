@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-const SCREENSHOT_DIR = path.resolve(process.cwd(), "..", "test-results", "ux-screenshots");
+const SCREENSHOT_DIR = process.env.AVS_SCREENSHOT_DIR || path.resolve(process.cwd(), "..", "test-results", "ux-screenshots");
 fs.mkdirSync(path.join(SCREENSHOT_DIR, "desktop"), { recursive: true });
 fs.mkdirSync(path.join(SCREENSHOT_DIR, "mobile"), { recursive: true });
 

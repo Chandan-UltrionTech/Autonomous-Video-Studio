@@ -85,7 +85,8 @@ def narration_plan(duration, previous=None):
     ]
 
 
-def validate(spec, facts, expected, previous=None, targeted=None, timeline=None, *, evidence_required=True):
+def validate(spec, facts, expected, previous=None, targeted=None, timeline=None, *, evidence_required=True,
+             allow_silent_scenes=False, narration_expected=True):
     if not Draft202012Validator(schema()).is_valid(spec):
         raise ValueError("Response failed the canonical VideoSpec schema.")
     if any(spec.get(key) != value for key, value in expected.items()):
@@ -124,15 +125,23 @@ def validate(spec, facts, expected, previous=None, targeted=None, timeline=None,
         if SENSITIVE.search(claim["claim"]) and len({references[url]["publisher"] for url in claim["source_urls"]}) < 2:
             raise ValueError("Sensitive factual claims require two distinct relevant source publishers.")
     linked = set()
+    spoken_scene = False
     for scene in scenes:
         available_time = scene["end_seconds"] - scene["start_seconds"]
         count = len(scene["narration"].split())
         maximum = max(5, int(available_time * 2.7))
         if count > maximum:
             raise ValueError(f"Scene {scene['id']} used {count} spoken words. Limit: {maximum} words.")
-        if not scene["narration"].strip() or not scene["caption_text"].strip():
+        has_speech = bool(scene["narration"].strip())
+        has_captions = bool(scene["caption_text"].strip())
+        spoken_scene |= has_speech
+        if not allow_silent_scenes and (not has_speech or not has_captions):
             raise ValueError("Each scene requires narration and caption text.")
+        if allow_silent_scenes and has_speech != has_captions:
+            raise ValueError("Spoken scenes require caption text, and scenes with no spoken words use empty speech captions.")
         linked.update(scene["source_claim_ids"])
+    if allow_silent_scenes and narration_expected and not spoken_scene:
+        raise ValueError("Include at least one spoken scene when narration is enabled.")
     if (evidence_required and not linked) or linked - claim_ids:
         raise ValueError("Scene annotations must reference known claims.")
     return spec

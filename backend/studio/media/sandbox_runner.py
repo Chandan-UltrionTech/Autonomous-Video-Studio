@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -64,6 +65,26 @@ def dynamic_renderer_status() -> dict:
     }
 
 
+def speech_envelope(active):
+    """Hold through zero crossings and short pauses to avoid pumping between syllables."""
+    attack = 1 - math.exp(-1 / (.008 * SAMPLE_RATE))
+    release = 1 - math.exp(-1 / (.180 * SAMPLE_RATE))
+    hold = round(.080 * SAMPLE_RATE)
+    until, level = -1, 0.0
+    for index, voiced in enumerate(active):
+        if voiced:
+            until = index + hold
+        level += (1 - level) * attack if index <= until else -level * release
+        yield level
+
+
+def soft_peak(sample):
+    magnitude = abs(sample)
+    if magnitude <= 27000:
+        return round(sample)
+    return round(math.copysign(27000 + 5767 * math.tanh((magnitude - 27000) / 5767), sample))
+
+
 def _mix_audio_timeline(
     spec: dict,
     asset_inventory: dict,
@@ -98,7 +119,17 @@ def _mix_audio_timeline(
             timeout=60,
         )
 
-    if direct_mix.is_file() and direct_mix.stat().st_size > 44:
+    for stem in asset_inventory.get("catalog_stems", []):
+        name = {"music": "music.wav", "sfx": "sfx.wav"}[stem["role"]]
+        path = project_dir / "assets" / "audio" / name
+        if not path.is_file() or _hash(path) != stem["sha256"]:
+            raise Error("ARTIFACT_INVALID", "Catalog audio differs from its reviewed digest.", 409)
+        if stem["role"] == "music":
+            music_wav = path
+        else:
+            sfx_wav = path
+
+    if direct_mix.is_file() and direct_mix.stat().st_size > 44 and not asset_inventory.get("catalog_stems"):
         norm_out = work_dir / "audio.wav"
         res = run_local(
             [
@@ -142,6 +173,9 @@ def _mix_audio_timeline(
             raise Error("RENDER_FAILED", "Narration was requested but no narration stems were synthesized.", 422)
         return None, [None] * len(spec["scenes"]), {"mode": "silent"}, warnings
 
+    smooth = asset_inventory.get("stem_mix_version") == "1.1"
+    stem_evidence = []
+
     def read_pcm_mono(path: Path) -> array:
         norm = work_dir / f"norm_{path.stem}.wav"
         conv = run_local(
@@ -168,10 +202,16 @@ def _mix_audio_timeline(
             timeout=25,
         )
         if conv.returncode or not norm.is_file():
+            if smooth:
+                raise Error("RENDER_FAILED", "A selected audio stem could not be decoded.", 422)
             return array("h")
         data = norm.read_bytes()
         arr = array("h")
         arr.frombytes(data[: len(data) - (len(data) % 2)])
+        if smooth:
+            with path.open("rb") as stream:
+                stem_evidence.append({"name": path.name, "samples": len(arr),
+                                      "sha256": hashlib.file_digest(stream, "sha256").hexdigest()})
         return arr
 
     timeline_voice = [0.0] * total_frames
@@ -204,7 +244,18 @@ def _mix_audio_timeline(
         out.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
         chunk = array("h")
         duck_gain = 0.55
+        envelope = speech_envelope(speech_active)
         for idx in range(total_frames):
+            if smooth:
+                level = next(envelope)
+                voice = timeline_voice[idx]
+                music = music_samples[idx] * (.58 - .34 * level) if idx < len(music_samples) else 0.
+                effects = sfx_samples[idx] * (.90 - .35 * level) if idx < len(sfx_samples) else 0.
+                chunk.append(soft_peak(voice + music + effects))
+                if len(chunk) >= 16384:
+                    out.writeframesraw(chunk.tobytes())
+                    chunk = array("h")
+                continue
             target_duck = 0.24 if speech_active[idx] else 0.58
             duck_gain += (target_duck - duck_gain) * 0.002
             v = timeline_voice[idx]
@@ -244,12 +295,42 @@ def _mix_audio_timeline(
 
     audio_info = {
         "mode": "stems_mixed",
+        **({"stem_mix_version": "1.1", "stems": stem_evidence, "sample_rate": SAMPLE_RATE,
+            "duck_ms": {"attack": 8, "hold": 80, "release": 180}} if smooth else {}),
         "tts_provider": asset_inventory.get("tts_provider"),
         "fallback_used": asset_inventory.get("fallback_used", False),
         "music_stem": has_music,
         "sfx_stem": has_sfx,
         "narration_stems": len(narration_assets),
     }
+    if asset_inventory.get("audio_timeline"):
+        from .audio_timeline import align_to_beats, onsets, parse_timeline, tempo
+
+        timeline = parse_timeline(asset_inventory["audio_timeline"])
+        if timeline.stem_fingerprints() != asset_inventory.get("stem_fingerprints"):
+            raise Error("AUDIO_INVALID", "Cue changes require refreshed narration stems.", 409)
+        measured = {item["sha256"] for item in stem_evidence}
+        if any(c.asset_sha256 not in measured for c in timeline.cues if c.role == "speech"):
+            raise Error("AUDIO_INVALID", "Mixed narration differs from the measured speech.", 409)
+        audio_info["stem_fingerprints"] = timeline.stem_fingerprints()
+        audio_info["catalog_stems"] = asset_inventory.get("catalog_stems", [])
+        if has_sfx and asset_inventory.get("sfx_anchors"):
+            from .audio_timeline import match_sfx
+
+            effects_path = work_dir / "measured_effects.wav"
+            with wave.open(str(effects_path), "wb") as effects:
+                effects.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
+                effects.writeframes(sfx_samples[:total_frames].tobytes())
+            audio_info["sfx_alignment"] = match_sfx(
+                asset_inventory["sfx_anchors"], onsets(effects_path)["onsets_seconds"])
+        if has_music:
+            normalized = work_dir / "measured_music.wav"
+            with wave.open(str(normalized), "wb") as music:
+                music.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
+                music.writeframes(music_samples[:total_frames].tobytes())
+            beats = onsets(normalized)["onsets_seconds"]
+            audio_info["music_tempo"] = tempo(normalized)
+            audio_info["onset_alignment"] = align_to_beats([float(s["start_seconds"]) for s in spec["scenes"]], beats)
     return final_audio, timings, audio_info, warnings
 
 
@@ -272,7 +353,7 @@ def _render_web_canvas(
     timeout_sec = max(120, min(1800, round(duration * 12)))
     if socket_path():
         execute(
-            project_dir, {path.name: path for path in (out_video, out_thumb)},
+            project_dir, {path.name: path for path in (out_video, out_thumb, work_dir / "render-reads.json")},
             profile="web_canvas", timeout=timeout_sec, audio=audio_path,
             settings={
                 "width": settings["width"], "height": settings["height"], "fps": settings["fps"],
@@ -394,17 +475,22 @@ def _render_python_frame(
         {raw_video.name: raw_video},
         timeout=max(120, min(1800, round(duration * 12))),
     )
+    return _finish_visual(raw_video, settings, duration, audio_path, out_video, out_thumb, out_log, "python_frame")
+
+
+def _finish_visual(raw_video, settings, duration, audio_path, out_video, out_thumb, out_log, engine):
     if not raw_video.is_file():
         raise Error("SOURCE_UNVERIFIED", "Generated Python did not return a video file.", 422)
     probe = run_local(
         ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mov",
          "-select_streams", "v:0", "-show_entries", "stream=width,height",
-         "-of", "csv=p=0", str(raw_video)],
+         "-of", "json", str(raw_video)],
         timeout=25,
     )
-    if probe.returncode or probe.stdout.strip() != f"{settings['width']},{settings['height']}".encode():
-        raise Error("RENDER_FAILED", "Generated Python must render at the requested dimensions.", 422)
-    out_log.write_text("The isolated Python runtime returned the requested video file.\n", encoding="utf-8")
+    streams = [] if probe.returncode else json.loads(probe.stdout).get("streams", [])
+    if len(streams) != 1 or any(streams[0].get(k) != settings[k] for k in ("width", "height")):
+        raise Error("RENDER_FAILED", f"{engine} must render at the requested dimensions.", 422)
+    out_log.write_text(f"The isolated {engine} runtime returned the requested video file.\n", encoding="utf-8")
 
     ff_args = [
         "ffmpeg",
@@ -422,6 +508,8 @@ def _render_python_frame(
     ]
     if audio_path and audio_path.is_file():
         ff_args += ["-i", str(audio_path), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "160k"]
+    if engine == "remotion":
+        ff_args += ["-vf", "scale=in_range=auto:out_range=tv,format=yuv420p", "-color_range", "tv"]
     ff_args += [
         "-r",
         str(settings["fps"]),
@@ -462,6 +550,8 @@ def render_authored_project(
     preserved_visuals: tuple[Path, Path] | None = None,
     base_audio_project: Path | None = None,
     authored_spec: dict | None = None,
+    motion_lock: dict | None = None,
+    motion_cache: Path | None = None,
     on_progress=None,
 ) -> dict:
     """Validate and execute a cloud-authored v2.0.0 video project inside an isolated temporary sandbox."""
@@ -475,6 +565,11 @@ def render_authored_project(
 
     manifest, entries = validate_project_bundle(manifest_raw, archive_bytes)
     engine = manifest["runtime"]["engine"]
+    motion_receipt = None
+    if engine in {"manim", "remotion"}:
+        from ..runtime_adapters import validate_runtime_package
+        lock = motion_lock or {}
+        validate_runtime_package(lock, manifest, entries)
 
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -543,7 +638,7 @@ def render_authored_project(
 
         if not used_cloud_mp4:
             audio_path, timings, audio_info, warnings = _mix_audio_timeline(
-                spec, inventory, project_dir, work_dir, settings, run_audio_script=not preserved_visuals
+                spec, inventory, project_dir, work_dir, settings, run_audio_script=not preserved_visuals and engine not in {"manim", "remotion"}
             )
             if preserved_visuals:
                 video, thumbnail = preserved_visuals
@@ -561,6 +656,17 @@ def render_authored_project(
                 (work_dir / "render-log.txt").write_text("Copied the base video stream and remixed audio.\n", "utf-8")
             elif engine == "web_canvas":
                 _render_web_canvas(project_dir, manifest, settings, duration, audio_path, work_dir, on_progress)
+            elif engine in {"manim", "remotion"}:
+                from .motion import render_motion
+                raw = work_dir / "motion.mp4"
+                if "avs-scenes.json" in entries:
+                    from .scene_motion import render_scenes
+                    motion_receipt = render_scenes(entries, raw, lock, manifest["runtime"], settings, spec,
+                                                   on_progress, motion_cache)
+                else:
+                    motion_receipt = render_motion(project_dir, raw, lock, manifest["runtime"], settings, duration, on_progress)
+                _finish_visual(raw, settings, duration, audio_path, work_dir / FILE_NAMES["video"],
+                               work_dir / FILE_NAMES["thumbnail"], work_dir / "render-log.txt", engine)
             elif engine == "python_frame":
                 _render_python_frame(project_dir, manifest, settings, duration, audio_path, work_dir)
             else:
@@ -583,6 +689,18 @@ def render_authored_project(
             speech_expected=settings["narration"],
             technical_warnings=warnings,
         )
+        reads = work_dir / "render-reads.json"
+        if engine == "web_canvas" and not used_cloud_mp4 and not preserved_visuals and reads.is_file():
+            if reads.stat().st_size > 80_000:
+                raise Error("ARTIFACT_INVALID", "Oversized browser read evidence.", 409)
+            receipt = json.loads(reads.read_bytes())
+            hashes = receipt.get("sha256")
+            if (receipt.get("version") != 1 or not isinstance(hashes, list) or len(hashes) > 1024
+                    or any(not isinstance(h, str) or len(h) != 64 or set(h) - set("0123456789abcdef") for h in hashes)):
+                raise Error("ARTIFACT_INVALID", "Malformed browser read evidence.", 409)
+            qa["browser_read_sha256"] = hashes
+        if motion_receipt:
+            qa["motion_render"] = motion_receipt
         qa["authored_source_verified"] = True
         qa["generated_source_count"] = len(manifest["generated_source_files"])
         qa["generated_source_files"] = [item["path"] for item in manifest["generated_source_files"]]
@@ -604,6 +722,10 @@ def render_authored_project(
             _write_json(project_dir / "audio_revision_inventory.json", inventory)
         if inv.get("licensed_assets"):
             _write_json(project_dir / "authorized_asset_inventory.json", inv["licensed_assets"])
+        if engine in {"manim", "remotion"}:
+            (project_dir / "avs-render.json").unlink(missing_ok=True)
+            _write_json(project_dir / "avs-motion.json", {"profile": 1, "runtime": manifest["runtime"],
+                                                          "image": lock["probe"]["image"], "settings": settings})
         self_contained_zip = work_dir / FILE_NAMES["project"]
         shutil.make_archive(str(self_contained_zip.with_suffix("")), "zip", root_dir=project_dir)
 
@@ -613,6 +735,7 @@ def render_authored_project(
             "render_mode": qa["render_mode"],
             "execution_boundary": (
                 "managed_provider" if used_cloud_mp4 else "media_remux" if preserved_visuals
+                else "motion_" + motion_receipt["isolation"] if motion_receipt
                 else "render_socket_v1" if socket_path() else "development"
             ),
             "remote_session_id": manifest["remote_session_id"],
@@ -624,6 +747,7 @@ def render_authored_project(
             "assets": manifest.get("assets", []),
             **({"licensed_assets": inv["licensed_assets"]} if inv.get("licensed_assets") else {}),
             "render_elapsed_seconds": round(time.monotonic() - started, 3),
+            **({"motion_render": motion_receipt} if motion_receipt else {}),
             "files": {},
             **({"source_video_spec_sha256": manifest["video_spec_sha256"], "video_spec_sha256": digest(spec),
                 "visual_stream_reused": True} if preserved_visuals else {}),
@@ -655,6 +779,7 @@ def rerender_authored_project(
     project_zip_path: Path,
     output_dir: Path,
     *,
+    motion_cache: Path | None = None,
     options: dict | None = None,
     on_progress=None,
 ) -> dict:
@@ -665,6 +790,18 @@ def rerender_authored_project(
         raise Error("SOURCE_UNVERIFIED", "Saved project.zip is missing bundled video_spec.json or settings.json.", 422)
     spec = json.loads(entries["video_spec.json"].decode("utf-8"))
     saved_settings = json.loads(entries["settings.json"].decode("utf-8"))
+    motion_lock = None
+    if "avs-motion.json" in entries:
+        try:
+            saved = json.loads(entries["avs-motion.json"])
+            runtime = saved["runtime"]
+            if saved["profile"] != 1 or runtime["engine"] not in {"manim", "remotion"}:
+                raise ValueError
+            motion_lock = {"runtime": runtime["engine"], "adapter_version": runtime["version"],
+                           "probe": {"image": saved["image"]}}
+            saved_settings = saved["settings"]
+        except (ValueError, TypeError, KeyError):
+            raise Error("SOURCE_UNVERIFIED", "Invalid saved motion profile.", 422) from None
     merged_options = {
         key: saved_settings[key]
         for key in ("width", "height", "fps", "concurrency", "crf", "codec", "narration", "caption", "music", "preset", "voice_id")
@@ -708,6 +845,8 @@ def rerender_authored_project(
         "rendered_mp4_sha256": None,
         "source_artifact_sha256": hashlib.sha256(archive_bytes).hexdigest(),
     }
+    if motion_lock:
+        synthetic_manifest["runtime"] = runtime
     narration_assets = [
         {
             "path": p,
@@ -731,6 +870,8 @@ def rerender_authored_project(
         archive_bytes,
         output_dir,
         options=merged_options,
+        motion_lock=motion_lock,
+        motion_cache=motion_cache,
         asset_inventory=inventory,
         on_progress=on_progress,
     )

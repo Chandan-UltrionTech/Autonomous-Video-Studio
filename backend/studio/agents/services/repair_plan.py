@@ -23,3 +23,10 @@ def plan_source_repair(report, scene_ids, *, scene_parallel):
         "repair_audio": any(finding.repair_route == "audio" for finding in findings),
         "guidance": summary,
     }
+
+
+def narration_targets(plan, scene_ids):
+    """Keep visual-only and mix-only findings outside the speech broker's paid work."""
+    affected = {sid for item in plan if item["repair_class"] == "audio_regenerate"
+                for sid in item["scene_ids"]}
+    return [sid for sid in scene_ids if sid in affected]

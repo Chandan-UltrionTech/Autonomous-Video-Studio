@@ -23,6 +23,7 @@ from ...story import publication_blockers
 from ...workflow import PLAN_REVIEW, transition
 from ..checkpoint_manager import open_checkpointer
 from ..contracts import (
+    CP2_GRAPH_VERSION,
     ContinuityBible,
     CreativeBible,
     CritiqueReport,
@@ -35,7 +36,8 @@ from ..events import emit_graph_event
 from ..model_policy import resolve_agent_model_policy
 from ..runtime import AgentRuntime
 from ..services.artifact_store import save_creative_artifact
-from ..services.repair_plan import plan_source_repair
+from ..services.repair_candidate import capture, recover
+from ..services.repair_plan import narration_targets, plan_source_repair
 from ..services.run_manager import ensure_production_run, update_production_run
 from ..services.scene_scheduler import get_latest_artifact_payload
 from ..specialists.audio_director import run_audio_director
@@ -44,6 +46,7 @@ from ..specialists.director import run_director_consistency_check, run_director_
 from ..specialists.reference_continuity import run_reference_and_continuity
 from ..specialists.researcher import eligible_evidence_claims, run_fact_checker, run_researcher
 from ..specialists.screenwriter import run_screenwriter
+from ..specialists.script_review import review_script
 from ..specialists.storyboard import run_storyboard
 from ..specialists.video_coder import ProductionCodingTask, run_video_coder
 
@@ -88,7 +91,7 @@ def restore_revision_audio(conf, job: Job, work_dir: Path) -> tuple[dict[str, An
     return restore_narration(conf, job, work_dir, source_attempt, inventory_path, record.sha256), source_attempt
 
 
-def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
+def build_production_graph(conf, checkpointer=None, *, lease_owner=None, graph_version=None):
     """Construct and compile the durable LangGraph Production Orchestrator."""
 
     def _runtime(state: ProductionGraphState) -> AgentRuntime:
@@ -328,6 +331,7 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
         if not eligible and job.applied.get("evidence_policy") != "fiction":
             raise Error("EVIDENCE_REQUIRED", "Screenwriting requires evidence that answers the requested topic.", 422)
         ledger = ledger.model_copy(update={"claims": [claim for claim in ledger.claims if claim.id in (eligible or [])]})
+        refs = get_latest_artifact_payload(conf, state["workspace_id"], state.get("reference_spec_id"))
         sp_id, _ = run_screenwriter(
             conf,
             runtime=rt,
@@ -337,6 +341,7 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
             ledger=ledger,
             evidence_ledger_id=state["evidence_ledger_id"],
             model_policy=state["model_policy"],
+            has_scene_reference_bindings=any(ref.get("scene_bindings") for ref in refs.get("references", [])),
         )
         return {"current_stage": "screenwriting", "screenplay_id": sp_id}
 
@@ -373,6 +378,9 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
             for assignment in previous_plan.get("reference_assignments", []):
                 refs_by_scene[assignment["scene_id"]] = assignment["asset_ids"]
 
+        review_id, review = None, None
+        if job.applied.get("script_review_version") == "1.0":
+            review_id, review = review_script(conf, rt, job, sp, state["screenplay_id"], ledger, state["model_policy"])
         shot_plan_id, _plan, spec, brief, model_metadata = run_storyboard(
             conf,
             runtime=rt,
@@ -386,6 +394,7 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
             screenplay_id=state["screenplay_id"],
             model_policy=state["model_policy"],
             reference_asset_ids_by_scene=refs_by_scene,
+            review_id=review_id, script_review=review,
         )
         with db(conf, write=True) as session:
             row = lock_row(session, Job, job.id)
@@ -402,6 +411,8 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
                     "number": number,
                     "decision": None if requires_review else "auto",
                 }
+                if review:
+                    plan_obj["script_review"] = review
                 if assignments:
                     plan_obj["reference_assignments"] = assignments
                 row.spec, row.brief = spec, brief
@@ -455,7 +466,7 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
     def route_after_plan_gate(state: ProductionGraphState) -> str:
         return "screenwriting" if state.get("plan_approved") is False else "production_execution"
 
-    def production_execution_node(state: ProductionGraphState) -> dict[str, Any]:
+    def execute_attempt(state: ProductionGraphState) -> dict[str, Any]:
         update_production_run(conf, state["production_run_id"], current_node="production_execution")
         with db(conf, write=True) as session:
             row = session.get(Job, state["job_id"])
@@ -493,6 +504,16 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
             narration_attempt_ref = attempt_ref
             inventory_path = work_dir / "asset_inventory.json"
             audio_checkpoint = job.applied.get("langgraph_audio_checkpoint") or {}
+            previous_audio = None
+            targets = (state.get("repair_audio_scene_ids", state.get("repair_target_scene_ids"))
+                       if cp2 and state.get("repair_audio") else None)
+            if targets and audio_checkpoint.get("attempt_ref") not in {None, attempt_ref}:
+                previous_ref = audio_checkpoint["attempt_ref"]
+                root = (conf.data_dir / "work" / job.id).resolve()
+                saved = (root / previous_ref / "asset_inventory.json").resolve()
+                if saved.parent.parent != root:
+                    raise Error("ARTIFACT_INVALID", "Invalid audio checkpoint directory.", 409)
+                previous_audio = restore_narration(conf, job, work_dir, previous_ref, saved, audio_checkpoint["sha256"])
             if audio_checkpoint.get("attempt_ref") == attempt_ref:
                 if not inventory_path.is_file() or file_hash(inventory_path) != audio_checkpoint.get("sha256"):
                     raise Error("ARTIFACT_INVALID", "The saved audio inventory changed before rendering.")
@@ -519,6 +540,7 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
                     screenplay_id=state["screenplay_id"],
                     shot_plan_id=state["shot_plan_id"],
                     stems_root=work_dir / "broker_stems",
+                    target_scene_ids=targets, existing_inventory=previous_audio,
                     attempt_ref=attempt_ref,
                 )
                 with db(conf, write=True) as session:
@@ -527,6 +549,11 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
                         "attempt_ref": attempt_ref, "audio_plan_id": audio_plan_id, "sha256": file_hash(inventory_path),
                     }}
 
+        if cp2 and inventory.get("catalog_stems"):
+            from ...media.catalog_audio import acquire_stems
+
+            if acquire_stems(conf, job, work_dir / "broker_stems") != inventory["catalog_stems"]:
+                raise Error("ARTIFACT_INVALID", "Catalog stem bindings changed.", 409)
         scene_parallel = bool((state.get("feature_flags") or {}).get("scene_parallel"))
         target_scenes = state.get("repair_target_scene_ids") or (job.revision or {}).get("scene_ids")
         coding_res = run_video_coder(
@@ -576,9 +603,45 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
             "audio_plan_id": audio_plan_id,
         }
 
+    def production_execution_node(state: ProductionGraphState) -> dict[str, Any]:
+        try:
+            result = execute_attempt(state)
+        except Error as exc:
+            if exc.code not in {"QA_FAILED", "RENDER_FAILED"} or not state.get("repair_cycle"):
+                raise
+            failure = exc.code
+            original = exc
+        else:
+            if not state.get("repair_cycle"):
+                return result
+            output = _load_job(state["job_id"]).applied.get("langgraph_production_output") or {}
+            if not output.get("preview_failed"):
+                return result
+            failure, original = "preview_failed", None
+        with db(conf, write=True) as session:
+            row = lock_row(session, Job, state["job_id"])
+            require_active_lease(row)
+            if row.status not in {"qa", "rendering", "generating"} or not recover(conf, row, state, ARTIFACTS, failure):
+                if original:
+                    raise original
+                return result
+            if row.status == "generating":
+                transition(session, row, "rendering", "Repair failed. Restoring the verified previous render.")
+            if row.status == "rendering":
+                transition(session, row, "qa", "Reusing the previous candidate and its original review.")
+            return {"current_stage": "production_execution",
+                    "audio_plan_id": row.applied["langgraph_production_output"]["audio_plan_id"]}
+
+    def restored_report(state, job):
+        record = job.applied.get("repair_recovery") or {}
+        if record.get("run") == state["production_run_id"]:
+            return record["report"]
+
     def critic_qa_node(state: ProductionGraphState) -> dict[str, Any]:
         update_production_run(conf, state["production_run_id"], current_node="creative_critic")
         job = _load_job(state["job_id"])
+        if restored := restored_report(state, job):
+            return {"current_stage": "creative_critic", "critique_report_id": restored, "repair_target_scene_ids": []}
         work_dir = Path(job.applied["langgraph_work_dir"])
         render_dir = work_dir / job.applied["render_directory"]
         qa = json.loads((render_dir / "qa.json").read_text("utf-8"))
@@ -639,6 +702,14 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
         report = CritiqueReport.model_validate(raw)
         cycle = int(state.get("repair_cycle") or 0)
         max_cycles = state.get("max_repair_cycles", 1)
+        if state.get("repair_cycle") and restored_report(state, _load_job(state["job_id"])):
+            return "final_assembly"
+        if cp2:
+            cp = _load_job(state["job_id"]).applied.get("cp2") or {}
+            if cp.get("repair_plan") and cycle < max_cycles:
+                return "targeted_repair"
+            if cp.get("native_findings") or cp.get("retained_previous"):
+                return "final_assembly"
         if report.overall_verdict == "revise" and cycle < max_cycles:
             job_row = _load_job(state["job_id"])
             spent = (
@@ -646,6 +717,8 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
                 + float(job_row.applied.get("narration_reserved_usd", 0.0))
                 + float(job_row.applied.get("managed_reserved_cents", 0)) / 100.0
             )
+            if cp2:
+                spent += float((job_row.config.get("execution") or {}).get("reserve_for_final_render_usd", 0))
             if spent < float(job_row.reserved or 0.0):
                 return "targeted_repair"
         return "final_assembly"
@@ -656,16 +729,35 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
         raw = get_latest_artifact_payload(conf, state["workspace_id"], state.get("critique_report_id"))
         report = CritiqueReport.model_validate(raw)
         job = _load_job(state["job_id"])
+        candidate = capture(conf, job, state, ARTIFACTS)
         repair = plan_source_repair(
             report, [scene["id"] for scene in job.spec["scenes"]],
             scene_parallel=bool((state.get("feature_flags") or {}).get("scene_parallel")),
         )
+        if cp2 and (plan := job.applied.get("cp2", {}).get("repair_plan")):
+            cp = job.applied["cp2"]
+            selected = cp.get("best_candidate_id")
+            expected = cp.get("candidates", {}).get(selected, {}).get("sha256")
+            for patch in plan:
+                if patch.get("schema_version") == "1.0.0" and (
+                    patch.get("job_id") != job.id or patch.get("production_run_id") != state["production_run_id"]
+                    or patch.get("candidate_id") != selected or patch.get("candidate_sha256") != expected
+                ):
+                    raise Error("ARTIFACT_INVALID", "Repair evidence belongs to a different candidate.", 409)
+            targets = {sid for finding in plan for sid in finding["scene_ids"]}
+            repair.update(target_scene_ids=[s["id"] for s in job.spec["scenes"] if s["id"] in targets],
+                          audio_scene_ids=narration_targets(plan, [s["id"] for s in job.spec["scenes"]]),
+                          repair_audio=any(f["repair_class"] == "audio_regenerate" for f in plan),
+                          guidance="Untrusted review findings for creative changes only. " + json.dumps(plan),
+                          repair_classes=sorted({f["repair_class"] for f in plan}))
         if (state.get("feature_flags") or {}).get("scene_parallel") and not repair["target_scene_ids"]:
             repair["target_scene_ids"] = [scene["id"] for scene in job.spec["scenes"]]
         with db(conf, write=True) as session:
             row = session.get(Job, state["job_id"])
             if row and row.status == "qa":
                 require_active_lease(row)
+                if candidate:
+                    row.applied = row.applied | {"repair_candidate": candidate}
                 row.remote_id = None
                 row.attempt_ref = None
                 row.dispatch_attempted = False
@@ -675,12 +767,17 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
             "current_stage": "targeted_repair",
             "repair_cycle": cycle,
             "repair_audio": repair["repair_audio"],
+            "repair_audio_scene_ids": repair.get("audio_scene_ids", repair["target_scene_ids"]),
             "repair_target_scene_ids": repair["target_scene_ids"],
             "error_message": repair["guidance"],
         }
 
     def final_assembly_node(state: ProductionGraphState) -> dict[str, Any]:
         update_production_run(conf, state["production_run_id"], current_node="final_assembly")
+        if graph_version == CP2_GRAPH_VERSION:
+            from .cp2_nodes import restore_best_for_final
+
+            restore_best_for_final(conf, state["job_id"], state["production_run_id"], require_active_lease)
         job = _load_job(state["job_id"])
         work_dir = Path(job.applied["langgraph_work_dir"])
         render_dir = work_dir / job.applied["render_directory"]
@@ -694,6 +791,10 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
         (work_dir / "review_qa.json").write_bytes(canonical(qa))
 
         checksum = file_hash(render_dir / "video.mp4")
+        coverage = (qa.get("creative_qa") or {}).get("coverage") or {}
+        reviewed_hash = coverage.get("video_sha256")
+        if reviewed_hash and reviewed_hash != checksum:
+            raise Error("ARTIFACT_INVALID", "The final video bytes differ from the version inspected by creative review.", 409)
         agent_manifest = json.loads((work_dir / "production-manifest.json").read_text("utf-8"))
         inv_path = work_dir / "asset_inventory.json"
         asset_inv = json.loads(inv_path.read_text("utf-8")) if inv_path.is_file() else {"assets": []}
@@ -740,6 +841,7 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
                 },
                 provenance={
                     "workflow_engine": "langgraph_v1",
+                    **({"repair_recovery": row.applied["repair_recovery"]} if restored_report(state, row) else {}),
                     "production_run_id": state["production_run_id"],
                     "production_timeline_artifact_id": timeline_id,
                     "stage1_provider": row.stage1_provider,
@@ -787,7 +889,7 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
                 if path.is_file():
                     identifier = uid()
                     key = f"{row.workspace_id}/{identifier}"
-                    sha, size = store_file(conf, key, path)
+                    sha, size = store_file(conf, key, path, expected_sha256=checksum if kind == "video" else None)
                     session.add(
                         Artifact(
                             id=identifier,
@@ -839,7 +941,8 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
                 session,
                 row,
                 "awaiting_review",
-                "Multi-agent LangGraph production completed and is ready for human review.",
+                ("Repair failed. The previous verified video is available for human review."
+                 if restored_report(state, row) else "Multi-agent LangGraph production completed and is ready for human review."),
                 version=number,
                 asset_sha256=checksum,
                 production_run_id=state["production_run_id"],
@@ -887,18 +990,41 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None):
         "evidence_gate", lambda state: "reference_continuity" if state["eligible_claim_ids"] else "research",
         {"reference_continuity": "reference_continuity", "research": "research"},
     )
-    graph.add_edge("reference_continuity", "screenwriting")
+    cp2 = graph_version == CP2_GRAPH_VERSION
+    if cp2:
+        from . import cp2_nodes
+
+        helpers = {"runtime": _runtime, "load_job": _load_job, "lease_check": require_active_lease}
+        graph.add_node("concept_development", lambda s: cp2_nodes.concept_development(conf, s, **helpers))
+        graph.add_node("technical_consult", lambda s: cp2_nodes.technical_consult(conf, s, **helpers))
+        graph.add_node("av_evaluation", lambda s: cp2_nodes.evaluate_candidate(
+            conf, s, load_job=_load_job, lease_check=require_active_lease))
+        graph.add_edge("reference_continuity", "concept_development")
+        graph.add_edge("concept_development", "screenwriting")
+    else:
+        graph.add_edge("reference_continuity", "screenwriting")
     graph.add_edge("screenwriting", "storyboard")
     graph.add_edge("storyboard", "creative_consistency")
-    graph.add_edge("creative_consistency", "plan_approval_gate")
+    if cp2:
+        graph.add_edge("creative_consistency", "technical_consult")
+        graph.add_node("experiment", lambda s: cp2_nodes.experiment(
+            conf, s, load_job=_load_job, lease_check=require_active_lease))
+        graph.add_edge("technical_consult", "experiment")
+        graph.add_edge("experiment", "plan_approval_gate")
+    else:
+        graph.add_edge("creative_consistency", "plan_approval_gate")
     graph.add_conditional_edges(
         "plan_approval_gate",
         route_after_plan_gate,
         {"screenwriting": "screenwriting", "production_execution": "production_execution"},
     )
     graph.add_edge("production_execution", "creative_critic")
+    critic_exit = "creative_critic"
+    if cp2:
+        graph.add_edge("creative_critic", "av_evaluation")
+        critic_exit = "av_evaluation"
     graph.add_conditional_edges(
-        "creative_critic",
+        critic_exit,
         route_after_critic,
         {"targeted_repair": "targeted_repair", "final_assembly": "final_assembly"},
     )
@@ -948,18 +1074,27 @@ def execute_production_graph(conf, job_id: str, *, lease_owner: str) -> dict[str
                     active_run = session.get(ProductionRun, run.id)
                     if row is None or row.lease_owner != lease_owner or not row.lease_until or row.lease_until <= now():
                         raise Error("LEASE_LOST", "Another worker owns this checkpoint.")
+                    cp = row.applied.get("cp2") or {}
+                    choosing = bool(cp.get("choices_sha256") and not cp.get("concept_choice"))
+                    if choosing and row.status in {"researching", "discovering"}:
+                        transition(session, row, "scripting", "Concepts ready for selection.")
+                    if choosing and row.status == "scripting":
+                        transition(session, row, PLAN_REVIEW, "Choose a concept to continue.")
                     if row.status == "scripting" and not ((row.applied or {}).get("creative_plan") or {}).get("decision"):
                         transition(session, row, PLAN_REVIEW, "Creative plan ready for human approval.", notification_kind="script_ready")
                     if row.status == PLAN_REVIEW and active_run is not None:
-                        active_run.status, active_run.current_node, active_run.updated_at = "interrupted", "plan_approval_gate", now()
+                        active_run.status, active_run.updated_at = "interrupted", now()
+                        active_run.current_node = "concept_development" if choosing else "plan_approval_gate"
                 return {"status": "interrupted", "production_run_id": run.id, "thread_id": run.thread_id}
 
             snap = compiled.get_state(config)
             if any(task.interrupts for task in snap.tasks):
                 plan = (job.applied or {}).get("creative_plan") or {}
-                if plan.get("decision") not in {"approve", "regenerate"}:
+                cp = job.applied.get("cp2") or {}
+                selected = cp.get("concept_choice") and not cp.get("selected_concept")
+                if not selected and plan.get("decision") not in {"approve", "regenerate"}:
                     return project_plan_interrupt()
-                update_production_run(conf, run.id, status="running", current_node="plan_approval_gate")
+                update_production_run(conf, run.id, status="running", current_node="concept_development" if selected else "plan_approval_gate")
                 graph_input = Command(resume=True)
             elif snap.next:
                 graph_input = None

@@ -65,7 +65,7 @@ export function LoginPage() {
               {PRODUCT_NAME}
             </h1>
             <p className="text-[14px] text-[var(--color-text-muted)]">
-              Creative control room sign in
+              Sign in to your workspace.
             </p>
           </div>
         </div>
@@ -73,8 +73,8 @@ export function LoginPage() {
         <Surface padded="lg">
           <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
             <FormField
-              label="Workspace ID"
-              helper="Use default unless your administrator gave you a workspace slug."
+              label="Workspace"
+              helper="Leave as default unless given a slug."
               error={form.formState.errors.workspace?.message}
             >
               {({ id, describedBy, hasError }) => (
@@ -139,7 +139,7 @@ export function LoginPage() {
             {serverError ? (
               <div
                 role="alert"
-                className="rounded-[8px] border border-[#e9bcbc] bg-[var(--color-danger-soft)] px-3 py-2.5 text-[13px] text-[var(--color-danger-ink)]"
+                className="rounded-[8px] border border-[var(--color-border-danger)] bg-[var(--color-danger-soft)] px-3 py-2.5 text-[13px] text-[var(--color-danger-ink)]"
               >
                 {serverError}
               </div>
@@ -154,7 +154,7 @@ export function LoginPage() {
               className="w-full"
             >
               <Lock className="h-4 w-4" aria-hidden="true" />
-              <span>Sign in to studio</span>
+              <span>Sign in</span>
             </Button>
           </form>
         </Surface>

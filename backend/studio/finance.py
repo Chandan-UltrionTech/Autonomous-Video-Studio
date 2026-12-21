@@ -12,7 +12,17 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, select
 
-from .contracts import PRODUCTION_PLAN_VERSION, CreateVideo, Error, Settings, digest, utcnow
+from .contracts import (
+    CRITIQUE_EVIDENCE_VERSION,
+    CRITIQUE_MAX_OUTPUT_TOKENS,
+    CRITIQUE_MAX_SAMPLES,
+    PRODUCTION_PLAN_VERSION,
+    CreateVideo,
+    Error,
+    Settings,
+    digest,
+    utcnow,
+)
 from .db import (
     BillableEvent,
     BudgetMovement,
@@ -37,6 +47,7 @@ from .platform_profiles import (
     resolve_target_dimensions,
     validate_duration_for_profile,
 )
+from .reference_delivery import VISION_TOKENS_PER_IMAGE
 from .story import RATES as LEGACY_STAGE1_RATES
 
 ACTIVE_RESERVATION_JOB_STATUSES = {
@@ -645,11 +656,15 @@ def build_quote_breakdown(
     if plan:
         langgraph = plan["execution"]["workflow_engine"] == "langgraph_v1"
     scene_count = max(2, round(duration / 6.0))
+    max_screenplay_scenes = int(plan["applied"].get("max_screenplay_scenes", scene_count)) if plan else scene_count
     source_budget = int(applied.get("source_budget", 6))
+    quote_critic = bool(plan and plan["applied"].get("critique_evidence_version") == CRITIQUE_EVIDENCE_VERSION)
 
     unknown_components: list[dict[str, str]] = []
     if plan and langgraph:
         for role, specialist in role_policy.items():
+            if role == "critic" and quote_critic:
+                continue
             if role != "video_coder" and (
                 specialist["provider"], specialist["model"], specialist["reasoning_effort"]
             ) != (s1["provider"], s1["model"], s1["effort"]):
@@ -659,6 +674,67 @@ def build_quote_breakdown(
                 })
     tariff_snapshot: dict[str, Any] = {}
     line_items: list[dict[str, Any]] = []
+    critic_expected = critic_high = 0
+    if quote_critic:
+        critic = role_policy.get("critic") or {}
+        if critic.get("capabilities", {}).get("vision"):
+            provider, model = critic["provider"], critic["model"]
+            card = lookup_price_card(session, provider=provider, model=model, capability="llm", as_of=as_of)
+            if card:
+                tariff_snapshot[f"creative_critique:{provider}:{model}"] = {
+                    "id": card.id, "input_micro_usd": card.input_micro_usd, "output_micro_usd": card.output_micro_usd,
+                    "source_url": card.source_url, "verified_status": card.verified_status,
+                }
+                critic_expected = compute_token_cost_micro(
+                    card, input_tokens=CRITIQUE_MAX_SAMPLES * VISION_TOKENS_PER_IMAGE + 3500,
+                    output_tokens=CRITIQUE_MAX_OUTPUT_TOKENS,
+                )
+                critic_high = int(critic_expected * 1.55) * (1 + int(plan["execution"]["max_repair_cycles"]))
+            else:
+                unknown_components.append({"stage": "creative_critique", "provider": provider, "model": model,
+                                           "reason": "No verified price card for the frame-based creative review."})
+            line_items.append({
+                "category": "creative_critique", "scope": "shared", "provider": provider, "model": model,
+                "low_micro_usd": 0, "expected_micro_usd": critic_expected,
+                "conservative_micro_usd": critic_high, "known": card is not None,
+            })
+
+    if plan and plan["applied"].get("script_review_version"):
+        reviewer = role_policy["critic"]
+        provider, model = reviewer["provider"], reviewer["model"]
+        card = lookup_price_card(session, provider=provider, model=model, capability="llm", as_of=as_of)
+        expected = compute_token_cost_micro(card, input_tokens=6000, output_tokens=1600) if card else 0
+        if card:
+            tariff_snapshot[f"script_review:{provider}:{model}"] = {
+                "id": card.id, "input_micro_usd": card.input_micro_usd, "output_micro_usd": card.output_micro_usd,
+                "source_url": card.source_url, "verified_status": card.verified_status,
+            }
+        else:
+            unknown_components.append({"stage": "script_review", "provider": provider, "model": model,
+                                       "reason": "No verified price card for screenplay review."})
+        line_items.append({"category": "script_review", "scope": "shared", "provider": provider, "model": model,
+                           "low_micro_usd": 0, "expected_micro_usd": expected,
+                           "conservative_micro_usd": 2 * expected, "known": card is not None})
+        critic_expected += expected
+        critic_high += 2 * expected
+
+    native = request.execution.av_evaluator if request.execution else None
+    if native and native.authorized:
+        from .evaluation.dispatch import estimate
+
+        if not langgraph or request.execution.graph_version != "3.0.0":
+            raise Error("UNSUPPORTED_CAPABILITY", "Native review requires production graph 3.", 422)
+        forecast, tariff = estimate(session, native.model, duration)
+        if native.max_cost_usd is not None and forecast > usd_to_micro(native.max_cost_usd):
+            raise Error("QUOTA_EXCEEDED", "Native review forecast exceeds the selected per-cut limit.", 402)
+        cycles = plan["execution"]["max_repair_cycles"] if plan else request.execution.max_repair_cycles
+        maximum = forecast * (1 + cycles)
+        tariff_snapshot[f"av_evaluation:gemini:{native.model}"] = {"id": tariff}
+        line_items.append({"category": "av_evaluation", "scope": "shared", "provider": "gemini", "model": native.model,
+                           "low_micro_usd": 0, "expected_micro_usd": forecast,
+                           "conservative_micro_usd": maximum, "known": True})
+        critic_expected += forecast
+        critic_high += maximum
 
     # 1. Stage 1 Research + Creative Agents
     tier = request.stage1.service_tier
@@ -793,7 +869,12 @@ def build_quote_breakdown(
             include_fixed=True,
         )
         s2_low = int(s2_exp * 0.65)
-        s2_high = int(s2_exp * 1.90)
+        s2_upper_inputs = 45_000 + max(scene_count, max_screenplay_scenes) * 14_000
+        s2_upper_outputs = int((6_500 + max(scene_count, max_screenplay_scenes) * 2_200) * s2_mult)
+        s2_high = int(compute_token_cost_micro(
+            s2_card, input_tokens=s2_upper_inputs, output_tokens=s2_upper_outputs,
+            cached_read_tokens=int(s2_upper_inputs * 0.40), include_fixed=True,
+        ) * 1.90)
         if s2_card.verified_status == "estimated_session":
             unknown_components.append(
                 {
@@ -941,10 +1022,10 @@ def build_quote_breakdown(
         }
     )
 
-    shared_expected = s1_expected + tts_exp + s2_exp + canon_render_exp + retry_exp
+    shared_expected = s1_expected + tts_exp + s2_exp + canon_render_exp + retry_exp + critic_expected
     low_total = s1_low + tts_low + s2_low + int(canon_render_exp * 0.8) + inc_low
     exp_total = shared_expected + inc_exp
-    high_total = s1_high + tts_high + s2_high + int(canon_render_exp * 1.4) + inc_high + retry_high
+    high_total = s1_high + tts_high + s2_high + int(canon_render_exp * 1.4) + inc_high + retry_high + critic_high
 
     confidence = "contains_unknowns" if unknown_components else "heuristic"
 
@@ -955,7 +1036,7 @@ def build_quote_breakdown(
     if cheap_s1_card and cheap_s2_card:
         alt_s1 = compute_token_cost_micro(cheap_s1_card, input_tokens=s1_in, output_tokens=int(s1_out / max(1.0, s1_mult)))
         alt_s2 = compute_token_cost_micro(cheap_s2_card, input_tokens=s2_in, output_tokens=int(s2_out / max(1.0, s2_mult)), cached_read_tokens=s2_cached)
-        alt_expected = alt_s1 + tts_exp + alt_s2 + canon_render_exp + inc_exp
+        alt_expected = alt_s1 + tts_exp + alt_s2 + canon_render_exp + inc_exp + critic_expected
 
     return {
         "stage1": s1,
@@ -980,6 +1061,7 @@ def build_quote_breakdown(
         "assumptions": {
             "duration_seconds": duration,
             "scene_count": scene_count,
+            "max_screenplay_scenes": max_screenplay_scenes,
             "langgraph_multi_agent": langgraph,
             "stage1_reasoning_effort": s1["effort"],
             "stage2_reasoning_effort": s2["effort"],
@@ -1159,8 +1241,14 @@ def workspace_budget_exposure(session, workspace_id: str) -> int:
     """UTC usage-day charges plus the remaining exposure of all open commitments."""
     start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
     today_charges = session.scalar(select(func.coalesce(func.sum(BillableEvent.cost_micro_usd), 0)).where(
-        BillableEvent.workspace_id == workspace_id, BillableEvent.created_at >= start,
-        BillableEvent.cost_basis.in_(("estimated", "observed_estimate", "provider_reported", "settled_actual", "settled", "invoice_reconciled")),
+        BillableEvent.workspace_id == workspace_id,
+        # Forecast events consume their reservation when recorded. Keep uncertain
+        # dispatches counted across midnight until actual usage replaces them.
+        ((BillableEvent.created_at >= start) & BillableEvent.cost_basis.in_((
+            "forecast", "estimated", "observed_estimate", "provider_reported", "settled_actual", "settled",
+            "invoice_reconciled",
+        ))) | ((BillableEvent.cost_basis == "forecast")
+               & BillableEvent.state.in_(("pending", "reconciliation_required"))),
     ))
     reservations = list(session.scalars(select(BudgetReservation).where(BudgetReservation.workspace_id == workspace_id)))
     remaining = sum(
@@ -1245,6 +1333,7 @@ def authorize_job_budget_change(session, job, *, actor_id, reason, additional_mi
 
 def production_headroom_usd(session, job, already_committed_usd=0):
     """Apply the stricter of runtime commitments and observed ledger consumption."""
+    already_committed_usd += float(job.applied.get("native_review_reserved_usd", 0))
     if not job.applied.get("production_plan"):
         return job.reserved - already_committed_usd
     reservation = session.scalar(select(BudgetReservation).where(
@@ -1322,6 +1411,10 @@ def authorize_budget_reservation(
         if quote.authorization_status != "pending":
             raise Error("QUOTE_STALE", "The quote authorization has no active reservation.", 409)
 
+    if amount_micro_usd > 0:
+        from .spending import require_remote
+
+        require_remote()
     _release_expired_quote_holds(session, workspace_id)
     require_incremental_budget(
         session, workspace_id, project_id, amount_micro_usd, exclude_job_id=exclude_job_id,
@@ -1365,6 +1458,9 @@ def authorize_budget_reservation(
 
 
 def reserve_intelligence_budget(session, operation, *, project_id, ceiling_micro):
+    from .spending import require_remote
+
+    require_remote()
     lock_workspace(session, operation.workspace_id)
     _release_expired_quote_holds(session, operation.workspace_id)
     require_incremental_budget(session, operation.workspace_id, project_id, ceiling_micro)

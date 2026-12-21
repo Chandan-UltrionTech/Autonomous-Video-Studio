@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from .agents.contracts import AgentRoleId
 from .contracts import Error
 from .db import IntelligenceOperation, Project, db
+from .skills_registry import export_bundled_skill
 from .skills_service import (
     MAX_SKILL_ARCHIVE_BYTES,
     MAX_SKILL_MEMBER_COUNT,
@@ -290,6 +291,19 @@ def register_skills(app, conf, Actor):
                 format=parsed["format"],
             )
             return data(request, saved)
+
+    @app.get(f"{BASE}/skills/built-in/{{skill_id}}/download")
+    def download_built_in_skill(skill_id: str, actor: Actor):
+        raw, digest_sha = export_bundled_skill(skill_id)
+        return Response(
+            raw,
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="{skill_id}.zip"',
+                "X-Skill-Sha256": digest_sha,
+                "Cache-Control": "private, no-store",
+            },
+        )
 
     @app.get(f"{BASE}/skills/{{package_id}}/download")
     def get_download_skill(package_id: str, actor: Actor, version_id: str | None = None):

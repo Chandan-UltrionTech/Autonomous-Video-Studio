@@ -171,7 +171,10 @@ def test_phase_i_restore_with_inflight_and_uncertain_operations_on_postgresql(tm
             ws = session.scalar(select(Workspace).where(Workspace.slug == slug))
             user = session.scalar(select(User).where(User.workspace_id == ws.id))
             media = tmp_path / "source_video.mp4"
-            media.write_bytes(b"\x00\x00\x00\x20ftypmp42" + b"RESTORE" * 64)
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                            "testsrc2=size=320x180:rate=24:duration=1", "-f", "lavfi", "-i",
+                            "sine=frequency=440:duration=1", "-c:v", "libx264", "-c:a", "aac",
+                            "-movflags", "+faststart", str(media)], check=True, timeout=30)
             vkey = f"{ws.id}/{uuid4()}"
             vsha, vsz = store_file(conf_src, vkey, media)
 
@@ -219,16 +222,20 @@ def test_phase_i_restore_with_inflight_and_uncertain_operations_on_postgresql(tm
 
         # Snapshot DB via pg_dump & media objects directory
         dump_sql = tmp_path / "backup.sql"
-        pg_src_conn = base_url.set(database=src_db, drivername="postgresql").render_as_string(hide_password=False)
-        pg_dst_conn = base_url.set(database=dst_db, drivername="postgresql").render_as_string(hide_password=False)
-        subprocess.run([pg_dump, "--no-owner", "--no-privileges", "-f", str(dump_sql), pg_src_conn], check=True, timeout=60)
+        pg_env = {**os.environ, "PGPASSWORD": base_url.password or ""}
+        cli_url = base_url._replace(password=None)
+        pg_src_conn = cli_url.set(database=src_db, drivername="postgresql").render_as_string(hide_password=False)
+        pg_dst_conn = cli_url.set(database=dst_db, drivername="postgresql").render_as_string(hide_password=False)
+        subprocess.run([pg_dump, "--no-owner", "--no-privileges", "-f", str(dump_sql), pg_src_conn], env=pg_env, check=True, timeout=60)
         shutil.copytree(src_dir / "objects", dst_dir / "objects")
-        subprocess.run([psql, "-v", "ON_ERROR_STOP=1", "-f", str(dump_sql), pg_dst_conn], check=True, stdout=subprocess.DEVNULL, timeout=60)
+        subprocess.run([psql, "-v", "ON_ERROR_STOP=1", "-f", str(dump_sql), pg_dst_conn], env=pg_env, check=True, stdout=subprocess.DEVNULL, timeout=60)
 
         # Verify restored state preserves artifact hashes, protects GC, and refuses blind duplicate coding/publishing
         conf_dst = Config(database_url=dst_url, data_dir=dst_dir, permit_http=True, encryption_key=key)
         restored_file = dst_dir / "objects" / vkey_saved
         assert restored_file.is_file() and file_hash(restored_file) == vsha_saved
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(restored_file),
+                        "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"], check=True, timeout=30)
         gc_report = run_artifact_gc(conf_dst, dry_run=True, grace_seconds=0, quarantine_seconds=0)
         assert gc_report["referenced_count"] == 1 and gc_report["orphan_candidates"] == []
 

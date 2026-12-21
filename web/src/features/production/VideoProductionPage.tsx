@@ -1,3 +1,4 @@
+import { CreativeDecisions } from "./CreativeDecisions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -665,7 +666,7 @@ export function VideoProductionPage() {
             retrying={retryMutation.isPending}
           />
           {(video.coding_continuation?.sessions?.length ?? 0) > 0 && canProduce ? (
-            <Surface className="flex flex-wrap items-center justify-between gap-3 border-[#ebd1a1] bg-[var(--color-warning-soft)]">
+            <Surface className="flex flex-wrap items-center justify-between gap-3 border-[var(--color-border-warning)] bg-[var(--color-warning-soft)]">
               <div className="min-w-0">
                 <p className="text-[14px] font-semibold text-[var(--color-warning-ink)]">
                   Video coding session reached its authorized session limit
@@ -741,6 +742,7 @@ export function VideoProductionPage() {
       {/* Main 2/3 + 1/3 layout */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          <CreativeDecisions applied={video.applied} id={id} canChoose={canProduce && video.status === "awaiting_plan_review"} />
           {/* Current-stage Hero + Truthful Progress Engine (prominent for active/blocked/stopped runs) */}
           {isActive ||
           video.status === "failed" ||
@@ -750,10 +752,10 @@ export function VideoProductionPage() {
           <Surface padded="lg" className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--color-text-muted)]">
-                  <span>Current production state</span>
+                <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--color-text-muted)]">
+                  <span>Current state</span>
                   {progress?.queue?.position != null ? (
-                    <Badge intent="neutral">Queue position #{progress.queue.position}</Badge>
+                    <Badge intent="neutral">Queue #{progress.queue.position}</Badge>
                   ) : null}
                 </div>
                 <h2 className="text-[20px] font-semibold text-[var(--color-text)]">
@@ -780,10 +782,10 @@ export function VideoProductionPage() {
                   aria-valuemin={0}
                   aria-valuemax={progress.units.total}
                   aria-label={`${progress.units.completed} of ${progress.units.total} ${progress.units.label}`}
-                  className="h-2.5 w-full overflow-hidden rounded-[4px] bg-[#dfe6e3]"
+                  className="h-2.5 w-full overflow-hidden rounded-[4px] bg-[var(--color-track-bg)]"
                 >
                   <div
-                    className="h-full bg-[var(--color-primary)] transition-[width] duration-300"
+                    className="h-full bg-[var(--color-primary)] transition-opacity duration-300"
                     style={{
                       width: `${Math.min(
                         100,
@@ -800,8 +802,8 @@ export function VideoProductionPage() {
             {/* Last meaningful event vs Connection vs Worker Health (explicitly never conflated) */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
-                  Latest real milestone
+                <div className="text-[12px] font-medium text-[var(--color-text-muted)]">
+                  Latest milestone
                 </div>
                 <p className="mt-1 text-[13px] font-medium text-[var(--color-text)]">
                   {lastMeaningful?.title ?? "Waiting for first milestone"}
@@ -817,8 +819,8 @@ export function VideoProductionPage() {
               </div>
 
               <div className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
-                  Production worker
+                <div className="text-[12px] font-medium text-[var(--color-text-muted)]">
+                  Worker
                 </div>
                 <div className="mt-1 flex items-center gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
                   {workerHealthy === true ? (
@@ -848,8 +850,8 @@ export function VideoProductionPage() {
               </div>
 
               <div className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
-                  Live updates channel
+                <div className="text-[12px] font-medium text-[var(--color-text-muted)]">
+                  Live updates
                 </div>
                 <div className="mt-1 flex items-center gap-1.5 text-[13px] font-medium text-[var(--color-text)]">
                   {isActive ? (
@@ -881,7 +883,7 @@ export function VideoProductionPage() {
 
             {/* Honest long-wait / estimate disclosure without ever inventing % or fake ETAs */}
             {isActive ? (
-              <div className="space-y-2 rounded-[8px] border border-[#bfd6e4] bg-[var(--color-info-soft)] p-3 text-[13px] text-[var(--color-info-ink)]">
+              <div className="space-y-2 rounded-[8px] border border-[var(--color-border-info)] bg-[var(--color-info-soft)] p-3 text-[13px] text-[var(--color-info-ink)]">
                 <div className="flex items-start gap-2">
                   <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <div className="space-y-1">
@@ -891,26 +893,26 @@ export function VideoProductionPage() {
                       </p>
                     ) : isLongWaitWithNoRecentEvent || longWaitMinutes >= 2 ? (
                       <p className="font-medium">
-                        Still processing this step — workers remain active. Multi-scene AI coding and video renders commonly take several minutes without intermediate updates.
+                        Still processing this step. Multi-scene builds can take several minutes between updates.
                       </p>
                     ) : (
                       <p className="font-medium">
-                        You may leave this page anytime — production runs durably on the server and alerts appear when review is needed.
+                        You can leave this page. Production runs in the background and alerts you when review is ready.
                       </p>
                     )}
 
                     {progress?.estimate ? (
                       <p>
-                        Typical completion window for comparable runs:{" "}
+                        Typical window:{" "}
                         <strong className="font-semibold">
                           {formatDurationRange(progress.estimate.min_seconds, progress.estimate.max_seconds)}
                         </strong>{" "}
-                        ({progress.estimate.confidence} confidence from {progress.estimate.sample_count} prior workspace videos
-                        {exceedsEmpiricalRange ? " — this run is taking longer than typical" : ""}).
+                        ({progress.estimate.confidence} confidence, {progress.estimate.sample_count} prior workspace videos
+                        {exceedsEmpiricalRange ? ", slower than typical" : ""}).
                       </p>
                     ) : (
                       <p>
-                        Estimated finish time is omitted until at least 5 comparable workspace runs finish, so no unverified completion time is invented.
+                        Estimated finish time is omitted until at least 5 comparable workspace runs finish.
                       </p>
                     )}
                   </div>
@@ -948,15 +950,15 @@ export function VideoProductionPage() {
               <TabsContent value="overview" className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <h3 className="text-[13px] font-semibold uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
-                      Creative topic & prompt
+                    <h3 className="text-[13px] font-semibold text-[var(--color-text-muted)]">
+                      Topic & prompt
                     </h3>
                     <p className="mt-1 whitespace-pre-wrap text-[14px] text-[var(--color-text)]">
                       {video.topic || video.brief || "Generated from workspace topic discovery."}
                     </p>
                   </div>
                   <div>
-                    <h3 className="text-[13px] font-semibold uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
+                    <h3 className="text-[13px] font-semibold text-[var(--color-text-muted)]">
                       Direction & notes
                     </h3>
                     <p className="mt-1 whitespace-pre-wrap text-[14px] text-[var(--color-text-muted)]">
@@ -971,7 +973,7 @@ export function VideoProductionPage() {
                   <div className="space-y-3">
                     {video.spec.hook ? (
                       <div className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
-                        <div className="text-[12px] font-semibold uppercase text-[var(--color-text-muted)]">Opening hook</div>
+                        <div className="text-[12px] font-medium text-[var(--color-text-muted)]">Opening hook</div>
                         <p className="mt-1 text-[14px] font-medium text-[var(--color-text)]">{video.spec.hook}</p>
                       </div>
                     ) : null}
@@ -983,7 +985,7 @@ export function VideoProductionPage() {
                               Scene {idx + 1}: {scene.purpose || "Story beat"}
                             </span>
                             <span className="tabular-nums text-[12px] text-[var(--color-text-muted)]">
-                              {scene.start_seconds}s – {scene.end_seconds}s
+                              {scene.start_seconds}s to {scene.end_seconds}s
                             </span>
                           </div>
                           {scene.narration ? (
@@ -1127,7 +1129,7 @@ export function VideoProductionPage() {
               <img
                 src={latestThumb}
                 alt={`Latest frame for ${displayTitle}`}
-                className="aspect-video w-full rounded-[8px] border border-[var(--color-border)] bg-[#14232b] object-contain"
+                className="aspect-video w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-stage-dark)] object-contain"
               />
             ) : (
               <div className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-center text-[var(--color-text-muted)]">
@@ -1177,7 +1179,7 @@ export function VideoProductionPage() {
           </Surface>
 
           {video.status === "approved" || video.status === "published" ? (
-            <Surface padded="md" className="space-y-2 border-[#b8dacb] bg-[var(--color-success-soft)]">
+            <Surface padded="md" className="space-y-2 border-[var(--color-border-success)] bg-[var(--color-success-soft)]">
               <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--color-success-ink)]">
                 <Activity className="h-4 w-4" aria-hidden="true" />
                 <span>Release status</span>

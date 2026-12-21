@@ -109,7 +109,7 @@ export function SkillsPage() {
   const [dryRunResult, setDryRunResult] = useState<{ name: string; result: SkillDryRunResult } | null>(null);
 
   const libraryQuery = useQuery({
-    queryKey: queryKeys.skills(),
+    queryKey: [...queryKeys.skillsRoot(), "library", "none"],
     queryFn: () => request<SkillsLibraryResponse>("/skills/library"),
     enabled: canProduce,
   });
@@ -137,7 +137,7 @@ export function SkillsPage() {
   }
 
   const publicSkillsQuery = useQuery({
-    queryKey: [...queryKeys.skillsRoot(), "basic"],
+    queryKey: queryKeys.skills(),
     queryFn: () => request<Skill[]>("/skills"),
     enabled: !canProduce,
   });
@@ -181,8 +181,11 @@ export function SkillsPage() {
       const params = new URLSearchParams({ filename: file.name, scope: "personal" });
       return request<SkillPackageInfo>(`/skills/import?${params}`, { method: "POST", body: file });
     },
-    onSuccess: () => {
-      toast.success("Skill imported for security review.");
+    onSuccess: (pkg) => {
+      const version = pkg.active_version;
+      const files = version?.file_manifest?.length ?? 0;
+      const status = version?.approval_status === "flagged" ? "Agent use blocked by security review." : "Pending security review.";
+      toast.success(`Saved ${files} ${files === 1 ? "file" : "files"}. ${status}`);
       setImportOpen(false);
       setSkillUpload(null);
       void qc.invalidateQueries({ queryKey: queryKeys.skillsRoot() });
@@ -326,6 +329,7 @@ export function SkillsPage() {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {filteredPackages.map((pkg) => {
                   const latest = pkg.active_version ?? pkg.versions?.[0];
+                  const packageFiles = latest?.file_manifest ?? [];
                   const isSupported = Boolean(latest && (latest.compatible_providers?.length ?? 0) > 0);
                   const sec = latest?.approval_status ?? "pending";
                   const isApprovedSec = sec === "approved" || sec === "verified";
@@ -365,8 +369,20 @@ export function SkillsPage() {
                           </p>
                         </div>
 
+                        {latest ? (
+                          <details className="text-[13px] text-[var(--color-text-muted)]">
+                            <summary className="cursor-pointer">Package files ({packageFiles.length})</summary>
+                            <ul className="mt-2 max-h-36 list-disc space-y-1 overflow-y-auto break-all pl-5">
+                              {packageFiles.map((path) => <li key={path}>{path}</li>)}
+                            </ul>
+                            <a className="mt-2 inline-block underline"
+                              href={`/api/v1/skills/${encodeURIComponent(pkg.id)}/download?version_id=${encodeURIComponent(latest.id)}`} download>
+                              Download complete package
+                            </a>
+                          </details>
+                        ) : null}
                         {latest?.security_warnings && latest.security_warnings.length > 0 ? (
-                          <div className="rounded-[8px] border border-[#ebd1a1] bg-[var(--color-warning-soft)] p-2.5 text-[12px] text-[var(--color-warning-ink)]">
+                          <div className="rounded-[8px] border border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] p-2.5 text-[12px] text-[var(--color-warning-ink)]">
                             <div className="flex items-center gap-1.5 font-semibold">
                               <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Security inspection notice</span>
@@ -455,9 +471,9 @@ export function SkillsPage() {
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <Badge intent="brand">{categoryLabel(classifySkillCategory(skill))}</Badge>
-                        <Badge intent="success">
+                        <Badge intent={skill.runtime_status === "blocked_review" ? "attention" : "success"}>
                           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Verified · v{skill.version}</span>
+                          <span>{skill.upstream ? "Original package" : "Verified"} · v{skill.version}</span>
                         </Badge>
                       </div>
                       <h3 className="text-[16px] font-semibold text-[var(--color-text)]">{skill.name}</h3>
@@ -472,7 +488,22 @@ export function SkillsPage() {
                           {(skill.compatible_providers ?? []).join(", ") || "All video engines"}
                         </span>
                       </div>
-                      <div>Publisher: {skill.publisher}</div>
+                      {skill.upstream ? (
+                        <div className="space-y-2">
+                          <p>{skill.upstream.license} · {skill.file_manifest?.length ?? 1} files</p>
+                          <p>{skill.runtime_status === "blocked_review"
+                            ? "Agent use is blocked by security review. " + (skill.runtime_note ?? "")
+                            : skill.runtime_note}</p>
+                          <div className="flex flex-wrap gap-x-3">
+                            <a className="underline" href={`/api/v1/skills/built-in/${encodeURIComponent(skill.id)}/download`} download>
+                              Download original package
+                            </a>
+                            <a className="underline" href={skill.upstream.url} target="_blank" rel="noreferrer">
+                              Upstream skill
+                            </a>
+                          </div>
+                        </div>
+                      ) : <div>Publisher: {skill.publisher}</div>}
                     </div>
                   </Surface>
                 ))}
@@ -523,7 +554,7 @@ export function SkillsPage() {
           <DialogContent title={`Review ${reviewVersion.package_name}`} description="Your decision applies to this exact package hash.">
             <div className="space-y-3">
               <p className="break-all font-mono text-xs">{reviewVersion.package_sha256}</p>
-              <p className="text-sm">Execution policy · {reviewVersion.execution_policy}</p>
+              <p className="text-sm">Execution policy · {reviewVersion.execution_policy === "motion_v1" ? "Approval allows motion.avs to generate 61 easing samples for the video coder. No network, file access or shell commands." : reviewVersion.execution_policy}</p>
               <ul className="list-disc pl-5 text-sm">
                 {reviewVersion.file_manifest.map((file) => <li key={file}>{file}</li>)}
               </ul>
@@ -565,7 +596,7 @@ export function SkillsPage() {
           importMutation.reset();
         }
       }}>
-        <DialogContent title="Import skill package" description="Select a SKILL.md file, ZIP archive or skill folder for security review.">
+        <DialogContent title="Import skill package" description="Use a ZIP or folder to include references and other files. After review, agents can use the instructions and supported text references. Scripts are kept for download.">
           <form className="space-y-4" onSubmit={(event) => {
             event.preventDefault();
             if (skillUpload) importMutation.mutate(skillUpload);

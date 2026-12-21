@@ -12,6 +12,8 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 import httpx
 from defusedxml.ElementTree import fromstring
 
+from studio import spending
+
 from .contracts import Error, digest, utcnow
 
 TREND_NS = "{https://trends.google.com/trending/rss}"
@@ -157,7 +159,7 @@ def public_link(value):
 
 def get(source, params=None):
     try:
-        with httpx.Client(follow_redirects=False, timeout=10, headers=HEADERS) as client:
+        with spending.http_client(follow_redirects=False, timeout=10, headers=HEADERS) as client:
             with client.stream("GET", TRUSTED_ENDPOINTS[source], params=params) as response:
                 response.raise_for_status()
                 content = bytearray()
@@ -392,6 +394,75 @@ GENRE_QUERIES = {
 }
 
 
+def extract_format_angles(
+    topic: str,
+    sources: list[dict],
+    *,
+    audience: str = "General audience",
+    genre: str = "educational",
+) -> dict[str, dict]:
+    """Derive deterministic, provenance-backed creative angles for short-form (9:16) and long-form (16:9).
+
+    Uses only the supplied verified source titles/excerpts. Never invents statistics, quotes, or trend scores.
+    """
+    clean_topic = clean(topic, 180)
+    clean_audience = clean(audience, 120) or "General audience"
+    valid_sources = [s for s in (sources or []) if public_link(s.get("url"))]
+    lead = next((s for s in valid_sources if len((s.get("excerpt") or "").strip()) >= 20), valid_sources[0] if valid_sources else None)
+    publishers = sorted({str(s.get("publisher") or "").strip() for s in valid_sources if s.get("publisher")})
+    anchor_excerpt = clean((lead or {}).get("excerpt") or "", 180)
+    anchor_url = (lead or {}).get("url") if lead else None
+    source_count = len(valid_sources)
+
+    return {
+        "short_form": {
+            "aspect_ratio": "9:16",
+            "target_duration_range": [30, 60],
+            "hook_angle": f"Fast visual question on {clean_topic} tailored for {clean_audience}",
+            "opening_frame_cue": f"Lead immediately with the core contrast from {publishers[0] if publishers else genre} sources.",
+            "payoff_focus": anchor_excerpt[:120] if anchor_excerpt else f"Deliver one clear, source-backed insight on {clean_topic}.",
+            "loop_cue": "End on a visual or verbal callback to the opening question.",
+            "grounded_source_url": anchor_url,
+            "source_count": source_count,
+        },
+        "long_form": {
+            "aspect_ratio": "16:9",
+            "target_duration_range": [120, 180],
+            "thesis_angle": f"Deep-dive {genre} breakdown of {clean_topic} for {clean_audience}",
+            "chapter_arc": [
+                "Opening question & why it matters now",
+                f"Evidence overview across {len(publishers) or 1} publisher(s)",
+                "Visual walkthrough of mechanism or timeline",
+                "Key takeaway & open uncertainty notes",
+            ],
+            "evidence_anchor": anchor_excerpt if anchor_excerpt else f"Synthesize verified excerpts on {clean_topic}.",
+            "grounded_source_url": anchor_url,
+            "publishers": publishers[:5],
+            "source_count": source_count,
+        },
+    }
+
+
+def freshness_tier(published_at: str | None, *, now: datetime | None = None) -> str:
+    """Classify source recency without fabricating numeric trend scores."""
+    if not published_at:
+        return "undated"
+    try:
+        dt = datetime.fromisoformat(published_at)
+    except ValueError:
+        return "undated"
+    ref = now or utcnow()
+    dt = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    age_hours = max(0.0, (ref - dt).total_seconds() / 3600)
+    if age_hours <= 24:
+        return "breaking_24h"
+    if age_hours <= 72:
+        return "recent_72h"
+    if age_hours <= 168:
+        return "weekly"
+    return "evergreen"
+
+
 def genre_topic_candidates(genre: str, region: str, audience: str, budget: int = 4) -> list[dict]:
     """Discover real, source-backed topics matching a genre when the user omits a topic (Journey B)."""
     clean_genre = clean(genre, 80) or "educational"
@@ -410,6 +481,9 @@ def genre_topic_candidates(genre: str, region: str, audience: str, budget: int =
         except Error:
             continue
         score = 50 + len(ref_dossier["sources"]) * 8 + (10 if genre_tokens & words(hit["excerpt"]) else 0)
+        angles = extract_format_angles(
+            topic_title, ref_dossier["sources"], audience=audience, genre=clean_genre
+        )
         candidates.append(
             {
                 "topic": topic_title,
@@ -420,6 +494,9 @@ def genre_topic_candidates(genre: str, region: str, audience: str, budget: int =
                 "search_count_floor": None,
                 "origin": TRUSTED_ENDPOINTS["wikipedia"],
                 "score": score,
+                "freshness_tier": freshness_tier(utcnow().isoformat()),
+                "format_angles": angles,
+                "source_diversity_count": len({(s.get("publisher") or "").casefold() for s in ref_dossier["sources"] if s.get("publisher")}),
                 "selection_reason": (
                     f"Selected via source-backed genre discovery for '{clean_genre}' "
                     f"({len(ref_dossier['sources'])} verified references)."
@@ -432,6 +509,11 @@ def genre_topic_candidates(genre: str, region: str, audience: str, budget: int =
         try:
             for item in trend_candidates(region, 168, 2)[:5]:
                 item["score"] = 40 + len(item["sources"]) * 6
+                item["freshness_tier"] = freshness_tier(item.get("published_at"))
+                item["format_angles"] = extract_format_angles(
+                    item["topic"], item["sources"], audience=audience, genre=clean_genre
+                )
+                item["source_diversity_count"] = len({(s.get("publisher") or "").casefold() for s in item["sources"] if s.get("publisher")})
                 item["selection_reason"] = f"Fallback regional trend candidate for genre '{clean_genre}'."
                 item["fingerprint"] = digest(sorted(words(item["topic"])))
                 item["observed_at"] = utcnow().isoformat()

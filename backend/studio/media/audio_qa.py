@@ -113,7 +113,19 @@ def analyze_audio_stem(
             )
 
     word_count = len(transcript.split()) if transcript else 0
-    wps = round(word_count / duration, 2) if word_count > 0 and duration > 0 else None
+    # Preserve interior pauses but exclude leading/trailing padding from the pace.
+    span = None
+    if word_count and sampwidth == 2 and channels == 1 and sample_count:
+        from .audio_timeline import envelope
+
+        hop = max(1, rate // 100)
+        voiced = [i for i, level in enumerate(envelope(samples, hop)) if level > 0.01]
+        if voiced:
+            start = voiced[0] * hop / rate
+            end = min(nframes, (voiced[-1] + 1) * hop) / rate
+            span = {"start_seconds": round(start, 4), "end_seconds": round(end, 4),
+                    "active_seconds": round(end - start, 4)}
+    wps = round(word_count / span["active_seconds"], 2) if span and span["active_seconds"] else None
     if wps is not None and wps > 4.5:
         warnings.append(f"Speech pace ({wps} words/sec) may sound rushed.")
     elif wps is not None and word_count >= 5 and wps < 0.8:
@@ -141,6 +153,7 @@ def analyze_audio_stem(
             "silence_ratio": silence_ratio,
             "discontinuities": discontinuities,
             "words_per_second": wps,
+            "speech_span": span,
             "alignment_coverage": alignment_coverage,
         },
     }

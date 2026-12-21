@@ -12,11 +12,14 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import httpx
 from sqlalchemy import or_, select
 
+from studio import spending
+
 from .contracts import Error, utcnow
 from .db import (
     Account,
     DeliveryVariant,
     Job,
+    OAuthPendingChannel,
     OAuthState,
     OutboxMessage,
     Publication,
@@ -77,7 +80,7 @@ def _configuration(config) -> tuple[str, str, str]:
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(timeout=httpx.Timeout(30, connect=8), follow_redirects=False, trust_env=False)
+    return spending.http_client(timeout=httpx.Timeout(30, connect=8), follow_redirects=False, trust_env=False)
 
 
 def _request(client, method, url, **kwargs):
@@ -199,29 +202,152 @@ def _exchange(client, client_id, client_secret, values: dict) -> dict:
     return result | {"expires_at": (utcnow() + timedelta(seconds=lifetime)).isoformat()}
 
 
-def _channel(client, access: str) -> tuple[str, str]:
+def _channels(client, access: str, max_results: int = 50) -> list[dict]:
     response = _request(
         client,
         "GET",
         f"{API}/channels",
         headers=_headers(access),
-        params={"mine": "true", "part": "id,snippet", "maxResults": 2},
+        params={"mine": "true", "part": "id,snippet", "maxResults": max(1, min(max_results, 50))},
     )
     _check(response)
     items = _json(response).get("items", [])
-    if (
-        not isinstance(items, list)
-        or len(items) != 1
-        or not isinstance(items[0], dict)
-        or not isinstance(items[0].get("id"), str)
-        or not _CHANNEL_ID.fullmatch(items[0]["id"])
-    ):
+    if not isinstance(items, list):
+        raise Error(
+            "YOUTUBE_CHANNEL_REQUIRED", "Google did not return a usable list of YouTube channels.", 422
+        )
+    channels: list[dict] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        cid = item.get("id")
+        if not isinstance(cid, str) or not _CHANNEL_ID.fullmatch(cid) or cid in seen:
+            continue
+        seen.add(cid)
+        snippet = item.get("snippet") or {}
+        title = str(snippet.get("title") or "YouTube channel")[:180]
+        handle = str(snippet.get("customUrl") or "")[:100]
+        thumb = ((snippet.get("thumbnails") or {}).get("default") or {}).get("url")
+        channels.append(
+            {
+                "remote_account_id": cid,
+                "name": title,
+                "handle": handle,
+                "thumbnail_url": str(thumb)[:400] if isinstance(thumb, str) and thumb.startswith("https://") else None,
+                "eligible": True,
+            }
+        )
+    return channels
+
+
+def _channel(client, access: str) -> tuple[str, str]:
+    channels = _channels(client, access, max_results=2)
+    if len(channels) != 1:
         raise Error(
             "YOUTUBE_CHANNEL_REQUIRED", "Choose a Google account and authorize exactly one YouTube channel.", 422
         )
-    item = items[0]
-    title = (item.get("snippet") or {}).get("title") or "YouTube channel"
-    return item["id"], str(title)[:180]
+    return channels[0]["remote_account_id"], channels[0]["name"]
+
+
+def _upsert_youtube_account(session, config, user, channel: dict, credentials: str, oauth_grant_id: str):
+    channel_id = channel["remote_account_id"]
+    account = session.scalar(
+        select(Account).where(
+            Account.workspace_id == user.workspace_id,
+            Account.platform == "youtube",
+            Account.remote_account_id == channel_id,
+        )
+    )
+    if account is None:
+        account = Account(workspace_id=user.workspace_id, platform="youtube", remote_account_id=channel_id)
+        session.add(account)
+    account.name = channel["name"]
+    account.status = "ready"
+    account.encrypted = credentials
+    account.oauth_grant_id = oauth_grant_id
+    account.account_metadata = {
+        **(account.account_metadata or {}),
+        "handle": channel.get("handle") or "",
+        "thumbnail_url": channel.get("thumbnail_url"),
+    }
+    account.last_verified_at = now()
+    session.flush()
+    audit(session, user.workspace_id, user.id, "publish_account.connected", account.id, platform="youtube")
+    return account
+
+
+def list_pending_channels(config, actor, selection_id: str) -> dict:
+    if not _STATE.fullmatch(selection_id or ""):
+        raise Error("YOUTUBE_OAUTH_STATE", "Invalid channel selection token.", 400)
+    identifier = sha256(selection_id.encode()).hexdigest()
+    with db(config) as session:
+        pending = session.get(OAuthPendingChannel, identifier)
+        if (
+            pending is None
+            or pending.platform != "youtube"
+            or pending.workspace_id != actor.workspace_id
+            or pending.expires_at <= now()
+        ):
+            raise Error("YOUTUBE_OAUTH_STATE", "The YouTube channel selection session has expired.", 404)
+        existing_ids = set(
+            session.scalars(
+                select(Account.remote_account_id).where(
+                    Account.workspace_id == actor.workspace_id,
+                    Account.platform == "youtube",
+                    Account.status == "ready",
+                )
+            )
+        )
+        return {
+            "platform": "youtube",
+            "oauth_grant_id": pending.oauth_grant_id,
+            "expires_at": pending.expires_at,
+            "channels": [
+                ch | {"already_connected": ch["remote_account_id"] in existing_ids}
+                for ch in (pending.channels or [])
+            ],
+        }
+
+
+def connect_selected_channels(config, actor, selection_id: str, channel_ids: list[str]) -> list[dict]:
+    if not _STATE.fullmatch(selection_id or ""):
+        raise Error("YOUTUBE_OAUTH_STATE", "Invalid channel selection token.", 400)
+    identifier = sha256(selection_id.encode()).hexdigest()
+    with db(config, write=True) as session:
+        pending = session.get(OAuthPendingChannel, identifier)
+        if (
+            pending is None
+            or pending.platform != "youtube"
+            or pending.workspace_id != actor.workspace_id
+            or pending.expires_at <= now()
+        ):
+            raise Error("YOUTUBE_OAUTH_STATE", "The YouTube channel selection session has expired.", 404)
+        user = session.get(User, actor.id)
+        if not user or user.workspace_id != actor.workspace_id or "admin" not in user.roles:
+            raise Error("FORBIDDEN", "An active workspace administrator must connect YouTube.", 403)
+        by_id = {ch["remote_account_id"]: ch for ch in (pending.channels or [])}
+        chosen = [by_id[cid] for cid in channel_ids if cid in by_id]
+        if not chosen:
+            raise Error("YOUTUBE_CHANNEL_REQUIRED", "Select at least one authorized YouTube channel.", 422)
+        connected = []
+        for ch in chosen:
+            account = _upsert_youtube_account(
+                session, config, user, ch, pending.encrypted, pending.oauth_grant_id
+            )
+            connected.append(
+                {
+                    "id": account.id,
+                    "platform": account.platform,
+                    "name": account.name,
+                    "status": account.status,
+                    "remote_account_id": account.remote_account_id,
+                    "oauth_grant_id": account.oauth_grant_id,
+                    "last_verified_at": account.last_verified_at,
+                }
+            )
+        session.delete(pending)
+        return connected
 
 
 def callback(config, state: str, code: str, *, browser_state: str | None = None):
@@ -269,26 +395,42 @@ def callback(config, state: str, code: str, *, browser_state: str | None = None)
                 "Grant both YouTube upload and read permissions with offline authorization.",
                 403,
             )
-        channel_id, title = _channel(client, token["access_token"])
+        channels = _channels(client, token["access_token"])
+    if not channels:
+        raise Error(
+            "YOUTUBE_CHANNEL_REQUIRED",
+            "No YouTube channels were found for the authorized Google account.",
+            422,
+        )
+    grant_id = sha256(refresh.encode()).hexdigest()[:32]
     credentials = encrypt(config, {name: token[name] for name in ("access_token", "refresh_token", "expires_at")})
+    if len(channels) == 1:
+        with db(config, write=True) as session:
+            user = session.get(User, actor.id)
+            if not user or user.workspace_id != actor.workspace_id or "admin" not in user.roles:
+                raise Error("FORBIDDEN", "An active workspace administrator must connect YouTube.", 403)
+            account = _upsert_youtube_account(session, config, user, channels[0], credentials, grant_id)
+            return {"status": "connected", "account_id": account.id, "channels": channels}
+
+    selection_token = token_urlsafe(32)
+    expires = (utcnow() + timedelta(minutes=10)).isoformat()
     with db(config, write=True) as session:
         user = session.get(User, actor.id)
         if not user or user.workspace_id != actor.workspace_id or "admin" not in user.roles:
             raise Error("FORBIDDEN", "An active workspace administrator must connect YouTube.", 403)
-        account = session.scalar(
-            select(Account).where(
-                Account.workspace_id == user.workspace_id,
-                Account.platform == "youtube",
-                Account.remote_account_id == channel_id,
+        session.add(
+            OAuthPendingChannel(
+                id=sha256(selection_token.encode()).hexdigest(),
+                workspace_id=user.workspace_id,
+                user_id=user.id,
+                platform="youtube",
+                oauth_grant_id=grant_id,
+                encrypted=credentials,
+                channels=channels,
+                expires_at=expires,
             )
         )
-        if account is None:
-            account = Account(workspace_id=user.workspace_id, platform="youtube", remote_account_id=channel_id)
-            session.add(account)
-        account.name, account.status, account.encrypted = title, "ready", credentials
-        account.last_verified_at = now()
-        session.flush()
-        audit(session, user.workspace_id, user.id, "publish_account.connected", account.id, platform="youtube")
+    return {"status": "selection_required", "selection_id": selection_token, "channels": channels}
 
 
 def _claim(config):
@@ -347,8 +489,8 @@ def _guard(session, config, item):
 
 
 def _authorized_channel(client, access, channel_id):
-    found_id, _ = _channel(client, access)
-    if found_id != channel_id:
+    channels = _channels(client, access)
+    if not any(ch["remote_account_id"] == channel_id for ch in channels):
         raise Error(
             "YOUTUBE_CHANNEL_MISMATCH", "The authorization no longer belongs to the approved YouTube channel.", 403
         )
@@ -714,6 +856,8 @@ def _record_failure(config, item_id, lease, error):
 
 
 def process_one(config) -> bool:
+    if spending.no_spend():
+        return False
     claim = _claim(config)
     if claim is None:
         return False

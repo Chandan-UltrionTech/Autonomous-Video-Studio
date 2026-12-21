@@ -1,15 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://autonomous-video-studio.local/schemas/timeline-1.0.0.json",
+  "$id": "https://autonomous-video-studio.local/schemas/timeline-1.1.0.json",
   "title": "AVS Canonical Hybrid Video Timeline",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "fps", "width", "height", "total_frames", "tracks", "transitions", "captions", "audio_mix", "dependencies", "render_plan"],
+  "oneOf": [
+    {"properties": {"schema_version": {"const": "1.0.0"}, "width": {"enum": [720, 1080]}, "height": {"enum": [1280, 1920]}}},
+    {"properties": {"schema_version": {"const": "1.1.0"}, "width": {"const": 1280}, "height": {"const": 720}}},
+    {"properties": {"schema_version": {"const": "1.1.0"}, "width": {"const": 1920}, "height": {"const": 1080}}},
+    {"properties": {"schema_version": {"const": "1.1.0"}, "width": {"const": 720}, "height": {"const": 720}}},
+    {"properties": {"schema_version": {"const": "1.1.0"}, "width": {"const": 1080}, "height": {"const": 1080}}}
+  ],
   "properties": {
-    "schema_version": {"const": "1.0.0"},
+    "schema_version": {"enum": ["1.0.0", "1.1.0"]},
     "fps": {"type": "integer", "enum": [24, 30]},
-    "width": {"type": "integer", "enum": [720, 1080]},
-    "height": {"type": "integer", "enum": [1280, 1920]},
+    "width": {"type": "integer", "enum": [720, 1080, 1280, 1920]},
+    "height": {"type": "integer", "enum": [720, 1080, 1280, 1920]},
     "total_frames": {"type": "integer", "minimum": 1, "maximum": 18000},
     "tracks": {
       "type": "array",

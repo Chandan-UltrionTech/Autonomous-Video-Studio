@@ -44,6 +44,7 @@ def run_audio_director(
     stems_root: Path,
     attempt_ref: str,
     target_scene_ids: list[str] | None = None,
+    existing_inventory: dict | None = None,
 ) -> tuple[str, AudioPlan, dict[str, Any]]:
     """Plan narration/SFX/music cues and synthesize stems via the trusted speech broker."""
     started = time.monotonic()
@@ -103,6 +104,8 @@ def run_audio_director(
             "speaker_id": sc.speaker_id or "narrator",
             "emotional_tone": sc.emotional_tone,
             "word_count": words,
+            **({"speech": "planned" if narration_enabled and words else "absent"}
+               if job.applied.get("creative_direction_version") else {}),
             **({"cast_turns": _dialogue_offsets(sc.start_seconds, sc.end_seconds, sc.dialogue)} if sc.dialogue else {}),
         })
     sfx_cues = [
@@ -148,6 +151,8 @@ def run_audio_director(
                 inventory = synthesize_narration_stems(
                     spec,
                     stems_root,
+                    targeted_scene_ids=set(target_scene_ids) if target_scene_ids else None,
+                    existing_inventory=existing_inventory,
                     narration_enabled=narration_enabled,
                     requested_voice_id=voice_id,
                     openai_api_key=tts_key,
@@ -163,6 +168,8 @@ def run_audio_director(
             inventory = synthesize_narration_stems(
                 spec,
                 stems_root,
+                targeted_scene_ids=set(target_scene_ids) if target_scene_ids else None,
+                existing_inventory=existing_inventory,
                 narration_enabled=narration_enabled,
                 requested_voice_id=voice_id,
                 openai_api_key=tts_key,
@@ -197,6 +204,44 @@ def run_audio_director(
             raise
         raise Error(err.code, str(err), safe_speech_error_status(err), err.retriable) from None
 
+    if (job.config.get("execution") or {}).get("graph_version") == "3.0.0":
+        import hashlib
+
+        from ...media.audio_timeline import SAMPLE_RATE, AudioTimeline, Cue, speech_span
+        from ...media.catalog_audio import acquire_stems
+
+        inventory["catalog_stems"] = acquire_stems(conf, job, stems_root)
+        inventory["sfx_anchors"] = [
+            {"scene_id": cue["scene_id"], "expected": cue["start_frame"] / shot_plan.fps}
+            for cue in sfx_cues
+        ]
+
+        cues = []
+        total = round(float(spec["duration_target_seconds"]) * SAMPLE_RATE)
+        for index, asset in enumerate(inventory.get("assets", [])):
+            if asset.get("kind") != "narration":
+                continue
+            path = (stems_root / asset["path"]).resolve()
+            if not path.is_relative_to(stems_root.resolve()):
+                raise Error("AUDIO_INVALID", "Speech stem escaped the broker directory.", 422)
+            span = asset["speech_span"] = speech_span(path)
+            if not span["voiced"]:
+                raise Error("AUDIO_INVALID", "Requested narration contains no audible speech.", 422)
+            offset = float(asset["start_seconds"])
+            end = min(total, round((offset + span["end_seconds"]) * SAMPLE_RATE))
+            cues.append(Cue(id=f"speech-{index}", role="speech", scene_id=asset["scene_id"],
+                            speaker=str(asset.get("voice_id") or "narrator"),
+                            asset_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                            rights="broker_synthesis", start_sample=round((offset + span["start_seconds"]) * SAMPLE_RATE),
+                            end_sample=end))
+        for stem in inventory["catalog_stems"]:
+            cues.append(Cue(id=stem["role"], role=stem["role"], scene_id="program", start_sample=0,
+                            end_sample=total, asset_sha256=stem["sha256"], library_version_id=stem["version_id"],
+                            rights=stem["rights"]["license"]))
+        timeline = AudioTimeline(total_samples=total, cues=cues)
+        inventory.update(audio_timeline=timeline.model_dump(mode="json"), stem_fingerprints=timeline.stem_fingerprints(),
+                         stem_mix_version="1.1")
+
     with db(conf, write=True) as session:
         row = session.get(Job, job.id)
         if row is not None:
@@ -209,6 +254,9 @@ def run_audio_director(
     for seg in audio_plan.narration_segments:
         stem = measured_by_scene.get(seg["scene_id"]) or {}
         measured_dur = stem.get("duration_seconds")
+        if span := stem.get("speech_span"):
+            seg["speech_span"] = span
+            measured_dur = span["end_seconds"]
         if measured_dur is not None:
             seg["measured_duration_seconds"] = round(float(measured_dur), 3)
             seg["fits_window"] = float(measured_dur) <= float(seg["target_duration_seconds"]) * 1.15
@@ -225,6 +273,8 @@ def run_audio_director(
     }
     audio_plan = audio_plan.model_copy(update={"timing_summary": timing_summary})
     inventory["timing_summary"] = timing_summary
+    if job.applied.get("stem_mix_version"):
+        inventory["stem_mix_version"] = job.applied["stem_mix_version"]
 
     stems_root.parent.mkdir(parents=True, exist_ok=True)
     (stems_root.parent / "asset_inventory.json").write_bytes(canonical(inventory))

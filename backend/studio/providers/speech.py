@@ -113,6 +113,9 @@ class OpenAIRealtimeSpeech:
         usage_payload: dict[str, Any] = {}
         response_id: str | None = None
         deadline = time.monotonic() + 45
+        from studio.spending import require_remote
+
+        require_remote()
         with connect(
             f"wss://api.openai.com/v1/realtime?model={self.model}",
             additional_headers={"Authorization": f"Bearer {self.api_key}"},

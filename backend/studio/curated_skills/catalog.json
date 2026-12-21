@@ -1,0 +1,208 @@
+[
+  {
+    "repository": "CloudAI-X/threejs-skills",
+    "commit": "0e181866f095b5f06d005133876e926515390d95",
+    "license": "MIT",
+    "skills": [
+      {
+        "id": "threejs-fundamentals",
+        "name": "Three.js Fundamentals",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "313c1e31523a612905400dd80d3ecc039833e985fd751c4c0852a3be5746349b",
+        "reviewed_findings": [
+          "SECURITY_SCRIPT_TAG"
+        ]
+      },
+      {
+        "id": "threejs-animation",
+        "name": "Three.js Animation",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "6993a79b6bdf4dc7489f92cf9c47b3e5bce117227140ddb7de4a87101a8df34d"
+      },
+      {
+        "id": "threejs-asset-pipeline",
+        "name": "Three.js Asset Pipeline",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "f4d3ab712955cab422f119f89ff4da5666a8aec0567cb629ba881398eaabe617"
+      },
+      {
+        "id": "threejs-geometry",
+        "name": "Three.js Geometry",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "e8d26316008ecfb7a472b04f3e5ed2f3369d6a7d5b28040b9d3843fff9fd45ca"
+      },
+      {
+        "id": "threejs-interaction",
+        "name": "Three.js Interaction",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "c43c5f9cd63bd4bb4a8cd4f93168c165370863d3539de2978a27078cd0af372b"
+      },
+      {
+        "id": "threejs-lighting",
+        "name": "Three.js Lighting",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "1abe6e1b5fccc1f2c5baef1b538a6a83baeeb1208394d4a323b65b39116c57f4"
+      },
+      {
+        "id": "threejs-loaders",
+        "name": "Three.js Loaders",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "d73cf8c69151a71ffbd5dbc13e9eac8bb2abeb0e9667e3f4e651c637d307933b"
+      },
+      {
+        "id": "threejs-materials",
+        "name": "Three.js Materials",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "a2a50c02a89e6f168f8fde6d10e7cb66a6687a5ed98d08191f0a77a7d9bd32c2"
+      },
+      {
+        "id": "threejs-performance",
+        "name": "Three.js Performance",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "810cf556b1c7bc61da8a8c40139672476e6bfcbc918fad6abb8c54f79d0c27bd"
+      },
+      {
+        "id": "threejs-postprocessing",
+        "name": "Three.js Post-processing",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "a820104a3577d167e2412a299a23c173ff29338be49d82e8eca35b985b8fc762"
+      },
+      {
+        "id": "threejs-react-three-fiber",
+        "name": "React Three Fiber",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "6eabdf425e5b20b0e6484386b47b09a3e71c2ee4ee45af44dddca77c973e7575"
+      },
+      {
+        "id": "threejs-shaders",
+        "name": "Three.js Shaders",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "adcf867a3b60536520cb28bc3ce25496170cb764e1c7205aceb190a54ef79855"
+      },
+      {
+        "id": "threejs-textures",
+        "name": "Three.js Textures",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder"
+        ],
+        "archive_sha256": "9b7a62bfb9e3bdd1e821a70594d315d818e2fd6ad8ce5db52dd1c11e89347af6"
+      }
+    ],
+    "runtime_note": "Original examples are available as guidance. Rendering with Three.js needs approved, offline project dependencies."
+  },
+  {
+    "repository": "bradautomates/claude-video",
+    "commit": "03ceb42f7fa2c4439aca01752118044baabffb8f",
+    "license": "MIT",
+    "skills": [
+      {
+        "id": "watch",
+        "name": "Watch",
+        "version": "2.0.0",
+        "supported_roles": [
+          "director",
+          "reference_continuity",
+          "video_coder",
+          "critic"
+        ],
+        "archive_sha256": "391b247ad506d91eaf7f7a5a04d8d8e421762c5aab5f275a7a82e3106bfc033e"
+      }
+    ],
+    "runtime_note": "Original package installed. Native use needs an isolated media worker and brokered provider access."
+  },
+  {
+    "repository": "JuneYaooo/rea-video",
+    "commit": "db44e3a1490b46250e48dd54df1d7ddc0d386e8b",
+    "license": "Apache-2.0",
+    "skills": [
+      {
+        "id": "rea-video",
+        "name": "REA Video",
+        "version": "2.0.0",
+        "supported_roles": [
+          "director",
+          "storyboard",
+          "reference_continuity",
+          "video_coder"
+        ],
+        "archive_sha256": "d7c6f62be4ca999a74cdaa773f417deec25d7c23c3ef02c9c5cccc1c21bef703"
+      }
+    ],
+    "runtime_note": "Original guidance and eligible references are available. Native analysis needs the pinned REA Video CLI and its media dependencies."
+  },
+  {
+    "repository": "AustinZ21/cinematic-skills",
+    "commit": "0e5b3fe575740cd022d9ffdec7b7568684c885a5",
+    "license": "MIT",
+    "skills": [
+      {
+        "id": "shot-director",
+        "name": "Shot Director",
+        "version": "2.0.0",
+        "supported_roles": [
+          "director",
+          "storyboard",
+          "video_coder",
+          "critic"
+        ],
+        "archive_sha256": "3f3c9c22445948746af66109581ff4f2e7369439fe01a9bc8fabfd45703a12c2"
+      }
+    ],
+    "runtime_note": "Original guidance and eligible cinematography references are available."
+  },
+  {
+    "repository": "anthropics/skills",
+    "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "license": "Apache-2.0",
+    "skills": [
+      {
+        "id": "webapp-testing",
+        "name": "Webapp Testing",
+        "version": "2.0.0",
+        "supported_roles": [
+          "video_coder",
+          "critic"
+        ],
+        "archive_sha256": "e515607e667ed69c92c753be87840fec12e0d4055aa63c019fb30d7dec267b5c"
+      }
+    ],
+    "runtime_note": "Original guidance is available. Running the included examples needs a project-scoped Playwright sandbox."
+  }
+]

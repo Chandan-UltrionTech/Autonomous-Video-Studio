@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppShell } from "./AppShell";
 import { useSession } from "./providers";
 import { PRODUCT_NAME } from "../branding";
@@ -34,8 +34,14 @@ const PublishingPage = lazy(() =>
 const ConnectionsPage = lazy(() =>
   import("../features/connections/ConnectionsPage").then((m) => ({ default: m.ConnectionsPage }))
 );
+const SocialAccountsPage = lazy(() =>
+  import("../features/connections/SocialAccountsPage").then((m) => ({ default: m.SocialAccountsPage }))
+);
 const UsagePage = lazy(() =>
   import("../features/usage/UsagePage").then((m) => ({ default: m.UsagePage }))
+);
+const PricingPage = lazy(() =>
+  import("../features/pricing/PricingPage").then((m) => ({ default: m.PricingPage }))
 );
 const SettingsPage = lazy(() =>
   import("../features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage }))
@@ -72,7 +78,7 @@ class StudioErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <Surface role="alert" padded="lg" className="mx-auto my-8 max-w-xl space-y-3 border-[#e9bcbc] bg-[var(--color-danger-soft)]">
+        <Surface role="alert" padded="lg" className="mx-auto my-8 max-w-xl space-y-3 border-[var(--color-border-danger)] bg-[var(--color-danger-soft)]">
           <BrandLogo size={36} label="" />
           <h2 className="text-[18px] font-semibold text-[var(--color-danger-ink)]">
             This screen ran into an unexpected interface problem
@@ -99,6 +105,19 @@ class StudioErrorBoundary extends Component<
   }
 }
 
+function LegacyConnectionsRedirect() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const tab = params.get("tab");
+  const isSocial = tab === "publish" || tab === "publishing" || params.has("oauth_platform");
+  if (isSocial) {
+    params.delete("tab");
+  }
+  const qs = params.toString();
+  const base = isSocial ? "/connections/social" : "/connections/ai";
+  return <Navigate to={qs ? `${base}?${qs}` : base} replace />;
+}
+
 export function AppRoutes() {
   const { identity, isLoading, isUnauthenticated } = useSession();
 
@@ -114,6 +133,14 @@ export function AppRoutes() {
   if (isUnauthenticated || !identity) {
     return (
       <Routes>
+        <Route
+          path="/pricing"
+          element={
+            <Suspense fallback={<LoadingState variant="detail" label="Loading pricing" />}>
+              <PricingPage standalone />
+            </Suspense>
+          }
+        />
         <Route path="/login" element={<LoginPage />} />
         <Route path="*" element={<LoginPage />} />
       </Routes>
@@ -137,8 +164,11 @@ export function AppRoutes() {
             <Route path="/create" element={<CreateVideoPage />} />
             <Route path="/review" element={<NeedsReviewPage />} />
             <Route path="/publishing" element={<PublishingPage />} />
-            <Route path="/connections" element={<ConnectionsPage />} />
+            <Route path="/connections" element={<LegacyConnectionsRedirect />} />
+            <Route path="/connections/ai" element={<ConnectionsPage />} />
+            <Route path="/connections/social" element={<SocialAccountsPage />} />
             <Route path="/usage" element={<UsagePage />} />
+            <Route path="/pricing" element={<PricingPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/autopilot" element={<AutopilotPage />} />
             <Route path="/skills" element={<SkillsPage />} />

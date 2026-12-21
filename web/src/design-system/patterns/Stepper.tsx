@@ -49,7 +49,7 @@ export function Stepper({
                     isCurrent
                       ? "bg-[var(--color-primary)] text-white"
                       : isDone
-                        ? "bg-[var(--color-success-soft)] text-[var(--color-success-ink)] border border-[#b8dacb]"
+                        ? "bg-[var(--color-success-soft)] text-[var(--color-success-ink)] border border-[var(--color-border-success)]"
                         : "bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
                   )}
                 >

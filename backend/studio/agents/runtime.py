@@ -202,7 +202,7 @@ class AgentRuntime:
             )
             role_resources = role_skill_resources(session, self.conf, skill_info["delivered"], role) if job_row else {}
         skill_versions = [
-            {k: s[k] for k in ("id", "version", "state", "sha256", "package_id") if s.get(k) is not None}
+            {k: s[k] for k in ("id", "version", "state", "sha256", "package_id", "required") if s.get(k) is not None}
             for s in skill_info["delivered"]
         ]
         settings: dict[str, Any] = {"max_output_tokens": max_output_tokens}

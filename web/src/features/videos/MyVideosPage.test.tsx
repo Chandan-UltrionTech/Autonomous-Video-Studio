@@ -101,7 +101,7 @@ describe("MyVideosPage", () => {
     });
 
     // Pagination range without inventing total
-    expect(screen.getByText(/1–2/)).toBeTruthy();
+    expect(screen.getByText(/1 to 2/)).toBeTruthy();
     expect(screen.queryByText(/of 2/)).toBeNull();
 
     // Switch to List view

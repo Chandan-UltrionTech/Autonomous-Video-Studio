@@ -6,6 +6,7 @@ import io
 import re
 import stat
 import zipfile
+import zlib
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
@@ -26,6 +27,9 @@ from .db import (
     now,
     uid,
 )
+from .development import ENTRIES, execute_motion
+from .motion_skill import OUTPUT, motion_resource
+from .skills_registry import read_bundled_package
 from .storage import artifact_path, store_file
 
 MAX_SKILL_ARCHIVE_BYTES = 2 * 1024 * 1024
@@ -173,6 +177,8 @@ def inspect_skill_zip(archive_bytes: bytes) -> dict[str, Any]:
         for info in infos:
             if info.is_dir():
                 continue
+            if info.flag_bits & 1:
+                raise Error("SKILL_INVALID", "Upload an unencrypted skill ZIP.", 422)
             mode = (info.external_attr >> 16) & 0o170000
             if mode == stat.S_IFLNK or mode in (stat.S_IFIFO, stat.S_IFCHR, stat.S_IFBLK, stat.S_IFSOCK):
                 raise Error("SKILL_UNSAFE_ARCHIVE", f"Symlinks or special files rejected: {info.filename}", 422)
@@ -192,10 +198,19 @@ def inspect_skill_zip(archive_bytes: bytes) -> dict[str, Any]:
             members.append(clean)
 
             if PurePosixPath(clean).name == "SKILL.md" and len(PurePosixPath(clean).parts) <= 2:
-                data = zf.read(info.filename)
+                try:
+                    data = zf.read(info)
+                except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError, zlib.error) as exc:
+                    raise Error("SKILL_INVALID", "The skill ZIP contains an unreadable file.", 422) from exc
                 if b"\x00" in data:
                     raise Error("SKILL_INVALID", "SKILL.md contains null bytes.", 422)
                 skill_md_entries.append((clean, data))
+        try:
+            unreadable = zf.testzip()
+        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError, zlib.error) as exc:
+            raise Error("SKILL_INVALID", "The skill ZIP contains an unreadable file.", 422) from exc
+        if unreadable is not None:
+            raise Error("SKILL_INVALID", "The skill ZIP contains a damaged file. Create a new ZIP and try again.", 422)
 
     if len(skill_md_entries) != 1:
         raise Error("SKILL_INVALID", "Archive must contain exactly one top-level SKILL.md or <skill-name>/SKILL.md.", 422)
@@ -216,10 +231,32 @@ def inspect_skill_zip(archive_bytes: bytes) -> dict[str, Any]:
         )
 
     has_scripts, warnings, approval_status = _scan_security(body, frontmatter, members)
+    policy = "instruction_only"
+    if "avs-development" in frontmatter:
+        policy = f"dev_{frontmatter['avs-development']}_v1"
+        base = PurePosixPath(skill_path).parent
+        if (policy not in ENTRIES or "avs-motion" in frontmatter or str(base / OUTPUT) in members
+                or str(base / ENTRIES[policy][1]) not in members):
+            raise Error("SKILL_INVALID", "Expected one Python or Node motion entry point.", 422)
+        warnings = [w for w in warnings if w["code"] != "SCRIPT_NON_EXECUTABLE"]
+        warnings.append({"severity": "warning", "code": "DEVELOPMENT_SCRIPT",
+                         "message": f"Approval permits offline execution of {ENTRIES[policy][1]} in runsc only."})
+    if "avs-motion" in frontmatter:
+        base = PurePosixPath(skill_path).parent
+        source = str(base / "motion.avs")
+        if frontmatter["avs-motion"] != "1.0" or source not in members or str(base / OUTPUT) in members:
+            raise Error("SKILL_INVALID", "Motion 1.0 requires motion.avs and reserves generated/motion.json.", 422)
+        with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+            if archive.getinfo(source).file_size > 4096:
+                raise Error("SKILL_INVALID", "Motion programs cannot exceed 4096 bytes.", 422)
+        policy = "motion_v1"
+        has_scripts = True
+        warnings.append({"severity": "warning", "code": "MOTION_PROGRAM",
+                         "message": "Approval permits bounded arithmetic motion generation for video coding."})
     return {
         "package_sha256": sha256(archive_bytes).hexdigest(),
         "archive_bytes": archive_bytes,
-        "format": "zip",
+        "format": "zip", "execution_policy": policy,
         "frontmatter": frontmatter,
         "instructions": body,
         "file_manifest": sorted(members),
@@ -362,7 +399,7 @@ def _require_executable_version(package, version):
     if (
         package.status != "active" or version is None or version.package_id != package.id
         or version.approval_status != "approved" or not version.approved_by
-        or version.execution_policy != "instruction_only"
+        or version.execution_policy not in {"instruction_only", "motion_v1", *ENTRIES}
     ):
         raise Error("SKILL_BLOCKED", "The selected skill version is disabled or lacks production approval.", 422)
     return version
@@ -486,7 +523,7 @@ def save_skill_package(
         instructions=parsed["instructions"],
         file_manifest=parsed["file_manifest"],
         has_scripts=bool(parsed["has_scripts"]),
-        execution_policy="instruction_only",
+        execution_policy=parsed.get("execution_policy", "instruction_only"),
         security_warnings=parsed["security_warnings"],
         compatible_providers=providers,
         supported_roles=roles,
@@ -555,7 +592,10 @@ def export_skill_package_bytes(session, conf, *, workspace_id: str, actor_id: st
     path = artifact_path(conf, ver.storage_key)
     if not path.is_file():
         raise Error("ARTIFACT_MISSING", "Skill archive missing from storage.", 404)
-    raw = path.read_bytes()
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_SKILL_ARCHIVE_BYTES + 1)
+    if len(raw) > MAX_SKILL_ARCHIVE_BYTES or sha256(raw).hexdigest() != ver.package_sha256:
+        raise Error("SKILL_BLOCKED", "The stored skill failed its recorded integrity check.", 422)
     is_zip = raw[:4] == b"PK\x03\x04"
     ext = "zip" if is_zip else "md"
     mime = "application/zip" if is_zip else "text/markdown"
@@ -607,7 +647,7 @@ def test_skill_dry_run(
     role_ok = role in (ver.supported_roles or [])
     provider_ok = provider == "auto" or provider in (ver.compatible_providers or [])
     preview_block = (
-        f"[Skill: {pkg.slug} v{ver.version_label} sha256:{ver.package_sha256[:12]} execution=instruction_only]\n"
+        f"[Skill: {pkg.slug} v{ver.version_label} sha256:{ver.package_sha256[:12]} execution={ver.execution_policy}]\n"
         f"Topic: {sample_topic}\n"
         f"{ver.instructions[:1200]}"
     )
@@ -698,6 +738,10 @@ def set_project_skill_assignments(
 
 def require_pinned_skill_access(session, job):
     for pinned in (job.applied.get("skills_manifest") or {}).get("skills", []):
+        if pinned.get("trust") == "bundled" and pinned.get("state") != "blocked_review":
+            archive = read_bundled_package(pinned["id"], pinned["sha256"])
+            if archive["markdown"] != pinned.get("guidance"):
+                raise Error("SKILL_BLOCKED", "The pinned guidance does not match the original package.", 422)
         if not pinned.get("package_id"):
             continue
         package = _require_skill(session, job.workspace_id, job.user_id, pinned["package_id"])
@@ -725,34 +769,40 @@ def _extract_skill_resources(session, conf, skills, *, role: str | None = None):
     resources = {}
     remaining = 256 * 1024
     for skill in skills:
-        if not skill.get("package_id"):
-            continue
-        if skill.get("state") == "activated_incompatible":
+        if skill.get("state") in {"activated_incompatible", "blocked_review"}:
             continue
         if role and role not in (skill.get("supported_roles") or ["video_coder"]):
             continue
-        version = session.get(SkillVersion, skill["version_id"])
-        if version is None or version.package_id != skill["package_id"] or version.approval_status != "approved":
-            raise Error("SKILL_BLOCKED", "The selected skill resources are no longer approved.", 422)
-        try:
-            with artifact_path(conf, version.storage_key).open("rb") as stream:
-                raw = stream.read(MAX_SKILL_ARCHIVE_BYTES + 1)
-        except OSError as exc:
-            raise Error("ARTIFACT_MISSING", "The approved skill package could not be read.", 409) from exc
-        if len(raw) > MAX_SKILL_ARCHIVE_BYTES or sha256(raw).hexdigest() != skill["sha256"]:
-            raise Error("SKILL_BLOCKED", "The skill package failed its recorded integrity check.", 422)
+        if skill.get("trust") == "bundled":
+            raw = read_bundled_package(skill["id"], skill["sha256"])["archive_bytes"]
+        elif skill.get("package_id"):
+            raw = _read_approved_skill_package(session, conf, skill)
+        else:
+            continue
         delivered, withheld = {}, []
         if raw.startswith(b"PK\x03\x04"):
             with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                paths = {PurePosixPath(_validate_zip_member_path(member.filename))
+                         for member in archive.infolist() if not member.is_dir()}
+                root = PurePosixPath(".") if PurePosixPath("SKILL.md") in paths else PurePosixPath(skill["id"])
+                preserve_paths = skill.get("resource_delivery") != "1.1"
+                resource_role = role or (None if preserve_paths else "video_coder")
                 for member in sorted(archive.infolist(), key=lambda entry: entry.filename):
                     if member.is_dir():
                         continue
                     path = PurePosixPath(_validate_zip_member_path(member.filename))
                     if path.name == "SKILL.md":
                         continue
-                    parts_lower = [part.casefold() for part in path.parts]
+                    if not preserve_paths and not path.is_relative_to(root):
+                        withheld.append(path.as_posix())
+                        continue
+                    relative = path.relative_to(root) if path.is_relative_to(root) else path
+                    parts_lower = [part.casefold() for part in relative.parts]
+                    if not preserve_paths:
+                        path = relative
                     script = any(part == "scripts" for part in parts_lower)
-                    if role and len(parts_lower) >= 2 and parts_lower[0] == "roles" and parts_lower[1] != role.casefold():
+                    if (resource_role and len(parts_lower) >= 2 and parts_lower[0] == "roles"
+                            and parts_lower[1] != resource_role.casefold()):
                         continue
                     suffix = path.suffix.lower()
                     is_allowed = suffix in APPROVED_SKILL_RESOURCE_SUFFIXES
@@ -773,12 +823,42 @@ def _extract_skill_resources(session, conf, skills, *, role: str | None = None):
                         continue
                     delivered[path.as_posix()] = text
                     remaining -= len(data)
-        resources[skill["sha256"]] = {"files": delivered, "withheld": withheld}
+        entry = {"files": delivered, "withheld": withheld}
+        if (role is None and skill.get("execution_policy") in {"motion_v1", *ENTRIES}
+                and "video_coder" in (skill.get("supported_roles") or ["video_coder"])):
+            version = session.get(SkillVersion, skill["version_id"])
+            package = session.get(SkillPackage, skill["package_id"])
+            _require_executable_version(package, version)
+            if version.execution_policy != skill["execution_policy"] or version.package_sha256 != skill["sha256"]:
+                raise Error("SKILL_BLOCKED", "Motion approval does not match the pinned version.", 409)
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                dev = ENTRIES.get(version.execution_policy)
+                program = archive.read(str(root / (dev[1] if dev else "motion.avs")))
+            output, entry["execution"] = execute_motion(skill, program) if dev else motion_resource(program)
+            if len(output) > remaining:
+                raise Error("SKILL_BLOCKED", "Motion output exceeds the coding resource budget.", 422)
+            delivered[OUTPUT] = output
+            remaining -= len(output)
+        resources[skill["sha256"]] = entry
     return resources
 
 
+def _read_approved_skill_package(session, conf, skill):
+    version = session.get(SkillVersion, skill["version_id"])
+    if version is None or version.package_id != skill["package_id"] or version.approval_status != "approved":
+        raise Error("SKILL_BLOCKED", "The selected skill resources are no longer approved.", 422)
+    try:
+        with artifact_path(conf, version.storage_key).open("rb") as stream:
+            raw = stream.read(MAX_SKILL_ARCHIVE_BYTES + 1)
+    except OSError as exc:
+        raise Error("ARTIFACT_MISSING", "The approved skill package could not be read.", 409) from exc
+    if len(raw) > MAX_SKILL_ARCHIVE_BYTES or sha256(raw).hexdigest() != skill["sha256"]:
+        raise Error("SKILL_BLOCKED", "The skill package failed its recorded integrity check.", 422)
+    return raw
+
+
 def coding_skill_resources(session, conf, skills):
-    """Read approved advisory resources for video_coder without extracting or executing package content."""
+    """Prepare read-only coding inputs, including approved numeric motion tracks."""
     return _extract_skill_resources(session, conf, skills, role=None)
 
 
@@ -815,7 +895,7 @@ def _pinned_skill(package, version, roles):
         "version": version.version_label, "sha256": version.package_sha256, "description": package.description,
         "trust": package.scope, "execution_policy": version.execution_policy,
         "compatible_providers": version.compatible_providers or [], "supported_roles": roles,
-        "guidance": version.instructions,
+        "guidance": version.instructions, "resource_delivery": "1.1",
     }
 
 

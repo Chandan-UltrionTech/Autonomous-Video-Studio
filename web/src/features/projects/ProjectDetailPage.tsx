@@ -488,7 +488,7 @@ export function ProjectDetailPage() {
       {hasDemoArtifact ? (
         <Surface
           padded="sm"
-          className="border-[#ebd1a1] bg-[var(--color-warning-soft)] text-[13px] font-medium text-[var(--color-warning-ink)]"
+          className="border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] text-[13px] font-medium text-[var(--color-warning-ink)]"
         >
           Demo / seeded local artifact detected in this project.
         </Surface>
@@ -787,12 +787,12 @@ export function ProjectDetailPage() {
                 {videos.length > 0 ? (
                   videoTotal !== null ? (
                     <>
-                      Showing <span className="font-medium text-[var(--color-text)]">{videoRangeStart}–{videoRangeEnd}</span>{" "}
+                      Showing <span className="font-medium text-[var(--color-text)]">{videoRangeStart} to {videoRangeEnd}</span>{" "}
                       of <span className="font-medium text-[var(--color-text)]">{videoTotal}</span> videos
                     </>
                   ) : (
                     <>
-                      Showing <span className="font-medium text-[var(--color-text)]">{videoRangeStart}–{videoRangeEnd}</span>
+                      Showing <span className="font-medium text-[var(--color-text)]">{videoRangeStart} to {videoRangeEnd}</span>
                     </>
                   )
                 ) : (
@@ -850,7 +850,7 @@ export function ProjectDetailPage() {
         <TabsContent value="references" className="space-y-6">
           <Surface
             padded="md"
-            className="border-[#bfd6e4] bg-[var(--color-info-soft)]"
+            className="border-[var(--color-border-info)] bg-[var(--color-info-soft)]"
           >
             <div className="flex items-start gap-3">
               <ShieldCheck
@@ -1065,7 +1065,7 @@ export function ProjectDetailPage() {
                 {pendingChangesSummary.length > 0 ? (
                   <Surface
                     padded="sm"
-                    className="border-[#ebd1a1] bg-[var(--color-warning-soft)]"
+                    className="border-[var(--color-border-warning)] bg-[var(--color-warning-soft)]"
                   >
                     <div className="flex items-start gap-2.5">
                       <AlertCircle
@@ -1093,7 +1093,7 @@ export function ProjectDetailPage() {
                 {savedConfirmation ? (
                   <div
                     role="status"
-                    className="flex items-start gap-2.5 rounded-[8px] border border-[#b8dacb] bg-[var(--color-success-soft)] px-3.5 py-2.5 text-[13px] text-[var(--color-success-ink)]"
+                    className="flex items-start gap-2.5 rounded-[8px] border border-[var(--color-border-success)] bg-[var(--color-success-soft)] px-3.5 py-2.5 text-[13px] text-[var(--color-success-ink)]"
                   >
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{savedConfirmation}</span>
@@ -1220,7 +1220,7 @@ export function ProjectDetailPage() {
           ) : (
             <Surface padded="md" muted className="flex flex-wrap items-center justify-between gap-3">
               <div className="text-[13px] text-[var(--color-text-muted)]">
-                Direct clip generation and the Hybrid Timeline Editor unlock once this project has at least one video.
+                Direct clips and the Hybrid Timeline Editor appear after the first video is created.
               </div>
               {canProduce ? (
                 <Link to={createInProjectUrl}>

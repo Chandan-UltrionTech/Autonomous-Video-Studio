@@ -554,8 +554,8 @@ export function VoiceBrowserPanel({
             {customVoices.data.map(cv => (
               <li key={cv.id}>
                 <span>
-                  <strong>{cv.name}</strong> ({words(cv.kind)} · {words(cv.provider_id)})
-                  <small>Consent: {words(cv.consent_status)} · Status: {words(cv.status)}</small>
+                  <strong>{cv.name}</strong> ({words(cv.kind)}, {words(cv.provider_id)})
+                  <small>Consent: {words(cv.consent_status)}, Status: {words(cv.status)}</small>
                 </span>
                 <div className="actions">
                   {cv.status === 'ready' && <button type="button" className="button compact" onClick={() => revokeCustom.mutate(cv.id)}>Revoke</button>}

@@ -1,3 +1,5 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Creative Control Room · redesign: full · v2.0.0 */
+/* Hallmark · pre-emit critique: P5 H5 E5 S4 R5 V4 · weakest: S, anchor screens on live productions and concise single-pass readiness instead of repeated status copy */
 @import "tailwindcss";
 
 /*
@@ -6,41 +8,71 @@
  * Strict non-pill geometry: 4px, 6px, 8px, 12px, 16px radii only.
  */
 :root {
-  --color-canvas: #f7f8f5;
-  --color-surface: #ffffff;
-  --color-surface-muted: #f0f3ef;
-  --color-surface-subtle: #f5f7f4;
+  --color-canvas: #f6f7f3;
+  --color-surface: #fdfdfa;
+  --color-surface-muted: #eef1ec;
+  --color-surface-subtle: #f3f5f1;
+  --color-surface-hover: #e4e9e2;
 
   --color-text: #1b2926;
-  --color-text-muted: #52646e;
-  --color-text-subtle: #5c6e69;
+  --color-text-muted: #4f616a;
+  --color-text-subtle: #5a6c67;
 
-  --color-border: #dce4e1;
-  --color-border-strong: #82948e; /* 3.19:1 on #FFFFFF for input/control boundaries */
-  --color-border-muted-ui: #768983; /* 3.31:1 on #F0F3EF */
+  --color-border: #d9e1de;
+  --color-border-strong: #7b8d87;
+  --color-border-muted-ui: #71847e;
+  --color-border-info: #bfd6e4;
+  --color-border-warning: #ebd1a1;
+  --color-border-success: #b8dacb;
+  --color-border-danger: #e9bcbc;
+  --color-border-brand: #b9d9d1;
 
-  --color-primary: #185c54; /* 7.78:1 with #FFFFFF */
-  --color-primary-hover: #10463e; /* 10.67:1 with #FFFFFF */
-  --color-primary-soft: #e7f2ef; /* 6.80:1 with #185C54 */
+  --color-primary: #185c54;
+  --color-primary-hover: #10463e;
+  --color-primary-soft: #e6f1ee;
   --color-primary-ink: #144d46;
+  --color-on-primary: #fdfdfa;
 
-  --color-info: #255b79; /* 7.37:1 on #FFFFFF */
-  --color-info-soft: #eaf3f8; /* 7.82:1 with #1F4F6B */
+  --color-info: #255b79;
+  --color-info-soft: #eaf3f8;
   --color-info-ink: #1f4f6b;
 
-  --color-success: #22674e; /* 6.73:1 on #FFFFFF */
-  --color-success-soft: #e8f4ee; /* 7.05:1 with #1E5B45 */
+  --color-success: #22674e;
+  --color-success-soft: #e8f4ee;
   --color-success-ink: #1e5b45;
 
-  --color-warning: #9a640e; /* 5.00:1 on #FFFFFF */
-  --color-warning-soft: #fef7e8; /* 6.05:1 with #84540A */
+  --color-warning: #9a640e;
+  --color-warning-soft: #fef7e8;
   --color-warning-ink: #84540a;
 
-  --color-danger: #a63439; /* 6.62:1 on #FFFFFF */
-  --color-danger-soft: #fdf1f2; /* 6.90:1 with #992C31 */
+  --color-danger: #a63439;
+  --color-danger-hover: #8d292d;
+  --color-danger-soft: #fdf1f2;
   --color-danger-ink: #992c31;
 
-  --color-focus: #276eac; /* 5.37:1 on #FFFFFF */
+  --color-focus: #276eac;
+  --color-stage-dark: #14232b;
+  --color-stage-video: #1b2926;
+  --color-stage-deep: #102836;
+  --color-stage-panel: #192320;
+  --color-stage-ink: #dbe6e2;
+  --color-stage-light: #e9f0ec;
+  --color-stage-muted: #b7c8c2;
+  --color-stage-accent: #a9e5d5;
+  --color-stage-success: #82f0be;
+  --color-stage-danger: #ffb3b8;
+  --color-stage-overlay: rgba(27, 41, 38, 0.82);
+  --color-stage-overlay-strong: rgba(20, 35, 43, 0.85);
+  --color-backdrop: rgba(27, 41, 38, 0.4);
+  --color-safe-zone: #38bdf8;
+  --color-safe-zone-soft: rgba(56, 189, 248, 0.08);
+  --color-safe-zone-frame: rgba(253, 253, 250, 0.45);
+  --color-safe-zone-bright: #f0fdff;
+  --color-media-fallback: #e8ede9;
+  --color-skeleton: #e6ebe8;
+  --color-track-bg: #dfe6e3;
+  --color-input-error-bg: #fffafb;
+  --color-youtube: #b42318;
 
   --radius-xs: 4px;
   --radius-control: 8px;
@@ -54,8 +86,8 @@
   --motion-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --motion-standard: 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  --sidebar-width: 236px;
-  --topbar-height: 64px;
+  --sidebar-width: 224px;
+  --topbar-height: 60px;
 }
 
 @theme inline {
@@ -93,8 +125,10 @@
     line-height: 1.5;
     color: var(--color-text);
     background-color: var(--color-canvas);
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    scrollbar-color: var(--color-border-strong) var(--color-surface-muted);
   }
 
   body {
@@ -103,6 +137,12 @@
     background-color: var(--color-canvas);
     color: var(--color-text);
     overflow-x: clip;
+    caret-color: var(--color-primary);
+  }
+
+  ::selection {
+    background-color: var(--color-primary-soft);
+    color: var(--color-primary-ink);
   }
 
   h1,
@@ -110,8 +150,11 @@
   h3,
   h4 {
     color: var(--color-text);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
     font-weight: 600;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+    min-width: 0;
   }
 
   :focus-visible {
@@ -147,10 +190,10 @@
   top: -100px;
   left: 16px;
   z-index: 100;
-  padding: 10px 16px;
+  padding: 12px 16px;
   border-radius: var(--radius-control);
   background: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-on-primary);
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;

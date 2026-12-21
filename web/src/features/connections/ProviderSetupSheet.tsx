@@ -207,7 +207,7 @@ export function ProviderSetupSheet({
                   </p>
                 ) : null}
                 {lastTestMessage ? (
-                  <div className="flex items-center gap-1.5 rounded-[6px] border border-[#b8dacb] bg-[var(--color-success-soft)] px-2.5 py-1.5 text-[12px] text-[var(--color-success-ink)]">
+                  <div className="flex items-center gap-1.5 rounded-[6px] border border-[var(--color-border-success)] bg-[var(--color-success-soft)] px-2.5 py-1.5 text-[12px] text-[var(--color-success-ink)]">
                     <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{lastTestMessage}</span>
                   </div>

@@ -10,7 +10,16 @@ from typing import Any
 from ...autopilot import ranked_topics
 from ...contracts import AutopilotInput, Error, digest
 from ...db import Job, Rule, Topic, db
-from ...research import PRICE_VALUE, SENSITIVE, dossier, fresh_evidence, genre_topic_candidates, research_intent, words
+from ...research import (
+    PRICE_VALUE,
+    SENSITIVE,
+    dossier,
+    extract_format_angles,
+    fresh_evidence,
+    genre_topic_candidates,
+    research_intent,
+    words,
+)
 from ..contracts import EvidenceClaim, EvidenceLedger
 from ..events import emit_graph_event
 from ..runtime import AgentRuntime
@@ -128,7 +137,13 @@ def run_researcher(
 
     with db(conf, write=True) as session:
         row = runtime.require_active_job(session, fence=True)
-        row.research = (row.research or {}) | raw_dossier | {"research_intent": intent}
+        angles = extract_format_angles(
+            topic,
+            raw_dossier["sources"],
+            audience=(row.config or {}).get("audience") or "General audience",
+            genre=(row.config or {}).get("genre") or "educational",
+        )
+        row.research = (row.research or {}) | raw_dossier | {"research_intent": intent, "format_angles": angles}
         row.applied = row.applied | {
             "research_retrieval": {
                 k: v for k, v in (row.applied.get("research_retrieval") or {}).items()

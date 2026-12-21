@@ -270,7 +270,7 @@ export function PublishingPage({ user: propUser }: PublishingPageProps) {
         title="Publishing"
         subtitle="Download approved MP4s offline or publish and schedule verified releases to your connected channels."
         actions={
-          <Link to="/connections?tab=publishing">
+          <Link to="/connections/social">
             <Button variant="outline" size="sm">
               <Plug className="h-4 w-4" aria-hidden="true" />
               <span>Manage channels</span>
@@ -289,7 +289,7 @@ export function PublishingPage({ user: propUser }: PublishingPageProps) {
         <Surface
           role="alert"
           padded="sm"
-          className="border-[#e9bcbc] bg-[var(--color-danger-soft)] text-[14px] text-[var(--color-danger-ink)] flex items-start gap-2.5"
+          className="border-[var(--color-border-danger)] bg-[var(--color-danger-soft)] text-[14px] text-[var(--color-danger-ink)] flex items-start gap-2.5"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
@@ -303,7 +303,7 @@ export function PublishingPage({ user: propUser }: PublishingPageProps) {
         <Surface
           role="status"
           padded="sm"
-          className="border-[#b8dacb] bg-[var(--color-success-soft)] text-[14px] text-[var(--color-success-ink)] flex items-center gap-2.5"
+          className="border-[var(--color-border-success)] bg-[var(--color-success-soft)] text-[14px] text-[var(--color-success-ink)] flex items-center gap-2.5"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
@@ -319,7 +319,7 @@ export function PublishingPage({ user: propUser }: PublishingPageProps) {
       {!accountsQuery.isLoading && !accountsQuery.error && readyAccounts.length === 0 ? (
         <Surface
           padded="md"
-          className="border-[#bfd6e4] bg-[var(--color-info-soft)] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+          className="border-[var(--color-border-info)] bg-[var(--color-info-soft)] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -358,7 +358,7 @@ export function PublishingPage({ user: propUser }: PublishingPageProps) {
                 </Button>
               </>
             ) : null}
-            <Link to="/connections?tab=publishing">
+            <Link to="/connections/social">
               <Button size="sm" variant="primary">
                 <span>Channel setup</span>
               </Button>
@@ -630,7 +630,7 @@ export function PublishingPage({ user: propUser }: PublishingPageProps) {
                             {pub.account_name || accountDisplayName(account, pub.account_id)}
                           </Badge>
                           {pub.remote_post_id ? (
-                            <Badge intent="neutral" className="font-mono text-[11px]">
+                            <Badge intent="neutral" className="text-[11px]">
                               ID: {pub.remote_post_id}
                             </Badge>
                           ) : null}
@@ -747,7 +747,7 @@ export function PublishingPage({ user: propUser }: PublishingPageProps) {
               <Surface
                 role="status"
                 padded="sm"
-                className="border-[#b8dacb] bg-[var(--color-success-soft)] text-[13px] text-[var(--color-success-ink)] flex items-center gap-2"
+                className="border-[var(--color-border-success)] bg-[var(--color-success-soft)] text-[13px] text-[var(--color-success-ink)] flex items-center gap-2"
               >
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{reconcileNotice}</span>
@@ -789,8 +789,8 @@ export function PublishingPage({ user: propUser }: PublishingPageProps) {
                               {pub.account_name || accountDisplayName(account, pub.account_id)}
                             </Badge>
                             {pub.remote_post_id ? (
-                              <Badge intent="info" className="font-mono text-[11px]">
-                                Receipt ID: {pub.remote_post_id}
+                              <Badge intent="info" className="text-[11px]">
+                                Receipt: {pub.remote_post_id}
                               </Badge>
                             ) : null}
                           </div>

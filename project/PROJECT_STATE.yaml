@@ -1,3 +1,44 @@
+# CP2 final remediation state (2026-12-16) - see project/CREATIVE_TRACEABILITY.md for W01-W13
+cp2_final_remediation:
+  motion_safeguards: "Both motion safeguards implemented and verified locally. Hosted checks pending"
+  multi_account_schedules_split_1221: "2026-12-21 | Closed UI, Playwright E2E, and PostgreSQL 18 gaps for Targets 1-4. Added target_account_ids, per_account_daily_cap, and format_class to AutopilotPage.tsx and Rule type. Added global schedule auto-slot toggle + next-slot preview (use_global_schedule) in DeliveryVariantsPanel.tsx. Added 4 Playwright E2E tests in web/tests/control-room.spec.ts (all 26 Playwright tests pass; 25/26 first run + exact locator rerun 1/1). Verified Alembic 0022 upgrade/check/downgrade/upgrade on both SQLite and disposable PostgreSQL 18.3 (port 55362, exit 0) plus 23 PG18 pytest cases (exit 0, 0 skipped). ruff check clean (0), compress.py diff empty, web build clean, Vitest 24 passed."
+  offline_audit: "Final offline audit reconciled 407 Python cases across environments. Live acceptance pending."
+  scenes_cleanup: "Verified bounded repair decisions and the rebuilt client"
+  closure18: "Zero-spend integration verified. Live and independent acceptance pending."
+  admin_spending_button_1217: "2026-12-17 | Added an audited 15-minute admin control in the no-spend banner. Single-workspace loopback installations only. Explicit operator locks win. Local Compose now defaults to local-ui, protected until confirmation. No change to the actual workspace or .env. Backend and real browser 15 passed in 20.06s, Vitest 24, Playwright 22. Build passed with size warning. Ruff, Compose and whitespace clean. See operations/PRODUCT_GUIDE.md. Updated build must be running on API, worker and web."
+  runtime_proof_1217: "2026-12-17 | Final focused checks passed with no skips. Docker Desktop 38 in 125.45s. Ubuntu WSL gVisor repeat 14 in 71.48s. Inspected both 24-frame H.264 renders. Ruff and whitespace clean. Temporary Linux engine stopped and Desktop returned to stopped state. See project/CP2_RUNTIME_VERIFICATION_2026-12-17.md for commands, caches and limitations. AVS-runtime-verification.zip verified. No spend, deployment, production engine change or publication."
+  gvisor_local_1217: "2026-12-17 | Ubuntu WSL2 private Docker 29.1.3 daemon registered gVisor release-20261214.0. AVS development image root layers matched Desktop. STUDIO_DEV_PREVIEWS=1 default runsc, no runc exception. tests/test_development.py and tests/test_cp2_guest_skills.py passed 14 in 74.42s including real preview and isolation. Reusable check in infra/development/verify-runsc.sh. Remotion probe now requires a pinned image and decoded moving fixture. No hosted change."
+  docker_verified_1217: "2026-12-17 | Docker Desktop started for local checks. 31 passed, 2 skipped and one MinIO setup error in docker-local.log. Corrected fixture ordering and disabled pulls for MinIO. S3 parity rerun passed in 9.24s. Manim and reference inspections passed. Guest tests used trusted runc only. Individual Remotion eligibility confirmed by owner. First offline Orbit render produced MP4. gVisor checks pending."
+  local_export_1217: "2026-12-17 | Local timing player and WebM preview verified with real Windows speech, short muted clip, mobile seek, cancellation, re-export, ratio invalidation, VP8/Opus packet timing and full decode. No jobs or reservations. Web build passed with size warning, 24 unit and 21 browser tests passed. Focused pytest 12 passed. See project/CP2_LOCAL_BUILD_2026-12-17.md and .studio-data/zero-budget-1217/export-*.log. Production gates remain open."
+  stable_local_1217: "2026-12-17 | Final unchanged application tree 07:35 IST. PostgreSQL enabled 342 passed, 10 skipped in 1573.87s. SQLite 337 passed, 15 skipped in 1546.90s. No failures. Web build passed with chunk warning, Vitest 24 and Playwright 21 passed. Ruff, Git diff whitespace and both Alembic checks clean. Restored 4 objects and decoded a restored MP4. See project/VERIFICATION.md and .studio-data/zero-budget-1217/stable-{pg,sq}.log. Docker stopped. Skips cover container toolchains, reference media, guest isolation, MinIO, Manim and SQLite-only exclusions. No paid action or deployment."
+  assembly_kill: "2026-12-17 | Disposable graph 3 worker killed at final assembly. Existing lease blocked an early claim, then expiry allowed recovery. One controlled managed session, two turns, one selected candidate and one final version. tests/test_cp2_graph.py -k kill passed 1 in 26.83s. Archived 45s Lake Magadi hash rechecked and 24.7084s of near-static intervals reproduced. Revised dense review windows now include longest hold and payoff. Offline measurement, evaluator and benchmark tests passed 17. First full pg.log 328 passed and 10 skipped, sq.log 323 passed and 15 skipped. Repeating both after late additions."
+  locked_browser_runtime: "2026-12-17 | Graph 3 now retains runtime probe evidence, restricts planning to integrated formats, mounts digest-verified Three.js and GSAP files, checks the returned engine and validates package dependencies and browser receipts. tests/test_cp2_graph.py -k webgl passed 1 in 25.54s. Inspected .studio-data/zero-budget-1217/webgl/frames.png and checked all three browser script hashes. The mechanism is a trusted fixture. Standalone Manim and Remotion remain outside this managed format."
+  no_spend_browser: "2026-12-17 | Real browser test found 429 caused by simultaneous voice enumeration. Added bounded wait and duplicate-request guard. Retest with built UI, real local SAPI, SQLite and Playwright passed playback and WAV/SRT downloads, zero jobs/reservations. ui3.log 20 passed including 2 process kills. Readiness and Home now reflect no-spend and pause authorization and preflight. Offline benchmark plan under .studio-data/zero-budget-1217/benchmark has 30 pending slots and no ballots. Added matched asset pins, attempts, spread, preferences and cost disclosure. No actual ratings."
+  local_rehearsal: "2026-12-17 | No-spend Create now offers a temporary English rehearsal using system speech and a measured WAV and SRT export. API /api/v1/voices/local-rehearsal, private no-store. Before tail trimming 20 targeted pytest checks passed, build, 24 Vitest and 21 Playwright passed. .studio-data/zero-budget-1217/prove_voice.py remixed the six-second compound fixture with local narration, synthesized chimes and caption track. First take 6.283s exceeded 6s. Trimmed near-zero tails, final take 5.212s. Identical visual frame hashes and full decode verified. Audio QA peak -1.5 dBTP, no warnings. No human listening or provider quality claim."
+  local_measurements: "2026-12-17 | Decoded-media regression tests now cover a black opening, silent speech, repeated motion, intentional loop and hold, clipping and isolated WAV onset drift. .venv/Scripts/python -m pytest -q -ra --tb=short tests/test_local_measurements.py tests/test_cp2_evaluation.py tests/test_cp2_audio_timeline.py passed 17. Exact 4 fps thumbnail matches only, ambiguous effects left unassigned. Measured the compound AAC at 440 Hz then confirmed silence after the stem. tests/test_workspace_process_recovery.py passed 2 with real process kills after controlled submit and during collection. SQLite recovered one turn and one checkpoint per case. Hosted failover unverified."
+  zero_compound: "2026-12-17 | Graph 3 test .venv/Scripts/python -m pytest -q tests/test_cp2_graph.py -k compound passed 1 in 46.51s. The controlled coding fixture reads mounted geometry and rig and mixes the dependent 480 KB WAV (240000 samples). Reviewed six frames from .studio-data/zero-budget-1217/compound/video.mp4 and verified H.264/AAC, 720x1280, 6s. Test signal only. Web build passed, Vitest 24 and Playwright 21 passed including no-spend banner. Live use remains unverified."
+  zero_budget_guard: "2026-12-17 | No-spend is now the default. Only literal STUDIO_NO_SPEND=0 enables external clients in a process. Keep this unset or at 1. Restart updated services before relying on it. Holds provider queues, publisher, autopilot and external HTTP, S3 and realtime speech. Existing in-flight or older processes are outside this gate. Local provider fixtures use test-only overrides and a Python socket trap. .venv/Scripts/python -m pytest -q tests/test_no_spend.py --tb=short passed 10. Docker stopped, no paid services requested."
+  owner_direction: {budget_usd: 0, paid_probe: deferred_by_owner, paid_authorization: false, current_focus: local_product_development, report: project/CP2_BUILD_REPORT_2026-12-16.md}
+  final_local_runs: "2026-12-16 09:55 IST local verification. PostgreSQL enabled 319 passed, 6 skipped in 1630.21s. SQLite 314 passed, 11 skipped in 1549.05s. Both full runs started before final binding, receipt and schema edits. Latest focused set 69 passed in 175.46s. Ruff, Node syntax, web build (chunk warning), Vitest 24 and Playwright 20 passed. Alembic checks clean on both, coordinated restore verified. Commands in project/VERIFICATION.md and logs under .studio-data/cp2-final/{final-pg,final-sqlite,latest}.log. Trusted runc fixtures only. Gate E awaits funding, authorization and isolation. No deployment, publication or human ballots."
+  compound_receipts: "W03/W06 2026-12-16. MCP requires local schema references on discovery and before validation. Gateway suite passed 29. Autonomous compound render passed in 21.74s. The browser read the SVG, the rig and dependent 480 KB WAV remained staged with no consumption credit. Rebuilt web client successfully. These are fixture results."
+  render_receipts: "W02/W03/W06 follow-up 2026-12-16. Job execution pins approved MCP definitions and library versions. Production checks dependency rights and quarantine. Trusted browser response hashes and verified mixer hashes now supersede mixer-only evidence. Attachment alone does not count. Local pins.log 52 passed, render-reads.log 1 passed, 5 deselected, final-faults.log 3 passed. Live consumption remains unverified."
+  recovery_evidence: "W02/W06/W09/W10 2026-12-16. Portable blob checkpoints and expiry budget carry-forward, catalog WAV worker, six technical fixtures and worse-repair E2E. pytest -q tests/test_cp2_assets.py tests/test_cp2_evaluation.py tests/test_cp2_workspace_service.py tests/test_cp2_workspace_managed.py --tb=short passed 26. Subsequent pytest -q tests/test_cp2_workspace_service.py tests/test_cp2_graph.py tests/test_cp2_workspace_managed.py --tb=short passed 13 including offline checkpoint replay with local turn files removed. Initial consumption test covered matching mixed stems. Live Gate E pending approval."
+  graph_integration: "W08–W11 2026-12-16. Local opening layout experiment, speech measurements, mixer hash checks and onset alignment, repair routing and production panels added. pytest -q tests/test_cp2_graph.py tests/test_cp2_evaluation.py tests/test_cp2_audio_timeline.py --tb=short passed 10 before adding worse-repair regression. npm run build passed with chunk warning, npm run test:unit 24 passed, npm test 19 passed including director choice and asset rights. Alembic checks clean on avs_mig, pg_dump -Fc / pg_restore into avs_restore_e8e446ac and fresh SQLite. No hosted proof."
+  mcp_gateway: "W03 and W09 2026-12-16. uv add --no-sync mcp==1.30.0 and uv pip install mcp==1.30.0. pytest -q tests/test_cp2_tools.py passed 27 with FastMCP ASGI. pytest -q tests/test_cp2_graph.py passed 2 with managed HTTP fixture. STUDIO_WEBGL_VENDOR_DIR=.studio-data/avs-cp2-runtime-libraries/vendor built using package_files from pinned tgz files, WebGL probe available in configured process. No live calls."
+  workspace_route: "W02/W06 follow-up 2026-12-16. Managed graph 3 coding uses workspace/production.py. Fixture verifies large WAV delivery, two turns and interrupted collection replay. At that checkpoint only mixer hash evidence was available. Live unverified. Expiry tested subsequently. PostgreSQL enabled `.venv/Scripts/python -m pytest -q tests/test_migrations.py tests/test_cp2_workspace_service.py tests/test_licensed_coding_assets.py --tb=short` passed 11 in 36.44s."
+  schema_head: 0020_cp2_foundations
+  graph_versions: {legacy_frozen: ["1.0", "1.0.0", "1.1.0", "1.2.0", "2.0.0"], cp2: "3.0.0"}
+  release_gates:
+    engineering_completeness: partial  # Managed HTTP fixtures, read-only MCP, local prototype, catalog audio and review UI. Live provider evidence pending.
+    local_verification: passed_with_labels  # WSL runsc guest verified 2026-12-17, hosted isolation open
+    live_provider_verification: BLOCKED_EXTERNAL
+    hosted_operation: BLOCKED_EXTERNAL
+    creative_acceptance: FAILED_ACCEPTANCE  # 0 live comparative generations, 0 human ratings
+    publication_readiness: BLOCKED_EXTERNAL
+  paid_calls_made: 0
+  images:
+    development: sha256:2bfff182e5e54265267d81981bf00fb49e87e84f9c5691c96639cd1d9bb1d17e
+    manim: sha256:d5506947885b4738a5106efb94c8b30eacc117c3270d2e87db72b9e72b884968
 project: autonomous-video-studio
 spec_version: '2.0.0'
 spec_correction_date: '2026-12-11'
@@ -606,3 +647,96 @@ creative_v2_preview_repair_followup:
   pilot_worker: stopped
   paid_calls: 0
   implemented: 'Studio scene-parallel preview, preserved asset provenance and scoped repair planning'
+
+github_skill_import:
+  status: LOCAL_VERIFIED
+  response_version: "1.1"
+  migration_required: false
+  deployed_verification: pending
+  live_source_verification: "Five persisted skill versions through Edge at 390px against local API and worker"
+  delivered:
+    - "Public repository, branch folder and SKILL.md links with a commit-pinned skill picker"
+    - "Bounded selected-package downloads, recovery in the import dialog and existing security review"
+
+preinstalled_recommended_skills:
+  status: SUPERSEDED
+  bundled_adaptations: 17
+  migration_required: false
+  deployed_verification: pending
+  scope: "Built-in catalog for all authenticated users with explicit per-video selection for producers"
+
+required_skill_routing:
+  status: LOCAL_VERIFIED
+  routing_version: "1.0.0"
+  specialist_prompt_version: "2.1.0"
+  migration_required: false
+  deployed_verification: pending
+
+original_upstream_skills:
+  status: LOCAL_VERIFIED
+  source_repositories: 5
+  bundled_packages: 17
+  upstream_entries_verified: 75
+  migration_required: false
+  deployed_verification: pending
+  watch_agent_use: blocked_review
+
+complete_user_skill_packages:
+  status: LOCAL_VERIFIED
+  resource_delivery: "1.1"
+  migration_required: false
+  deployed_verification: pending
+
+creative_production_2:
+  status: PARTIAL_IMPLEMENTATION
+  scope: "Quote-pinned direction and priced critique evidence, synchronized audio measurements, discovery reconnect, workspace reference reuse, bundled browser runtime proof"
+  local_verification: LOCAL_VERIFIED
+  live_managed_production: BLOCKED_EXTERNAL
+  cloud_access_probe: "OpenAI session and model GET succeeded. Claude has no environment credential."
+  creative_benchmark: BLOCKED_EXTERNAL
+  hosted_and_publishing: BLOCKED_EXTERNAL
+  schema_head: "0018_intelligence_finance"
+  paid_operations_sent: 0
+  historical_lake_magadi_sha256: "ef62d41a4b3524c7d93db0bbd1c02fe8043685f4d8bd2b9d94ba40e5da25eec9"
+
+motion_skill_continuation:
+  policy: motion_v1
+  arithmetic_execution: LOCAL_VERIFIED
+  motion_render: FIXTURE_VERIFIED
+  general_development_sandbox: NOT_IMPLEMENTED
+  managed_motion_delivery: IMPLEMENTED_UNVERIFIED
+  creative_promotion: BLOCKED_EXTERNAL
+
+development_and_repair_continuation:
+  isolated_motion_adapter: IMPLEMENTED_UNVERIFIED
+  runtime_probe: BLOCKED_EXTERNAL
+  fault_injection: IMPLEMENTED_UNVERIFIED
+
+creative_continuation_evidence:
+  migration: "0019_library_versions"
+  library_media_versions: LOCAL_VERIFIED
+  script_review: FIXTURE_VERIFIED
+  motion_and_repair: FIXTURE_VERIFIED
+  claude_file_staging: LOCAL_VERIFIED
+  claude_live_transfer: BLOCKED_EXTERNAL
+  benchmark_tooling: LOCAL_VERIFIED
+  matched_runs: 0
+  human_ratings: 0
+  paid_dispatches: 0
+  release: FAILED_ACCEPTANCE
+
+continuation_runtime_evidence:
+  self_managed_workspace: IMPLEMENTED_UNVERIFIED
+  isolated_guest: BLOCKED_EXTERNAL
+  reviewed_recovery: FIXTURE_VERIFIED
+  stem_mix: FIXTURE_VERIFIED
+  timeline_measurements: LOCAL_VERIFIED
+  live_benchmark: BLOCKED_EXTERNAL
+  traceability: project/CREATIVE_TRACEABILITY.md
+
+continuation_checks:
+  playwright: "18 passed"
+  vitest: "22 passed"
+  baseline_backend: "220 passed, 9 skipped"
+  latest_fixture: ".studio-data/cont-mix-proof/proof.json"
+  latest_fixture_video_sha256: "a17073a70434d564f1b3c4bbb9ca0feacaa3c4227c022dfc48b867f0630ef2f8"

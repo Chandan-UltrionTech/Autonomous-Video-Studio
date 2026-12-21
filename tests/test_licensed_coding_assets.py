@@ -359,3 +359,34 @@ def test_licensed_catalog_sourcing_exclusions_isolation_and_stage2_export(tmp_pa
                 exported_inv = json.loads(exported.read("authorized_asset_inventory.json").decode())
                 assert exported_inv[0]["attribution"] == "Solar Observatory"
                 assert exported_inv[0]["license"] == "CC-BY-4.0"
+
+
+@pytest.mark.parametrize(("mime", "prefix"), [("audio/wav", b"RIFF1234WAVE"), ("video/mp4", b"0000ftypisom"),
+                                             ("image/png", b"\x89PNG\r\n\x1a\n")])
+def test_claude_streamed_source_transport(tmp_path, mime, prefix):
+    from studio.agents.services.licensed_assets import source_transport
+
+    raw = prefix + b"a" * 2_000_000
+    identifier, workspace = str(uuid4()), str(uuid4())
+    conf = SimpleNamespace(data_dir=tmp_path)
+    path = artifact_path(conf, f"{workspace}/{identifier}")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(raw)
+    asset = SimpleNamespace(project_id="project", mime=mime, role="source", rights="authorized_reuse",
+                            sha256=sha256(raw).hexdigest(), size=len(raw))
+    observation = {"asset_id": identifier, "rights": asset.rights, "mime": mime, "role": "source",
+                   "sha256": asset.sha256, "bytes": len(raw)}
+    with pytest.raises(Error, match="Claude Managed"):
+        source_transport([observation], "openai_agents")
+    transport = source_transport([observation], "claude_managed")
+    job = SimpleNamespace(workspace_id=workspace, project_id="project", applied={
+        "reference_observations": [observation], "source_transport": transport})
+    session = SimpleNamespace(get=lambda *_: asset)
+    delivery = licensed_coding_assets(conf, session, job)
+    files = _inputs({"licensed_assets": delivery})
+    staged = files[delivery["assets"][0]["path"]]
+    with staged.open() as stream:
+        assert stream.read() == raw
+    path.write_bytes(raw[:-1] + b"x")
+    with pytest.raises(Error, match="integrity"), staged.open():
+        pass

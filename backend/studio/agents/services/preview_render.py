@@ -130,6 +130,8 @@ def render_studio_preview(
     )
     identity = digest({
         "source": manifest["source_artifact_sha256"],
+        "runtime": manifest["runtime"],
+        "runtime_lock": (job.applied.get("cp2") or {}).get("committed_runtime"),
         "spec": manifest["video_spec_sha256"],
         "attempt": manifest["attempt_id"],
         "inventory": inventory,
@@ -176,12 +178,19 @@ def render_studio_preview(
                     storage_key = f"{job.workspace_id}/{uid()}"
                     sha, size = store_file(conf, storage_key, preview_mp4)
             else:
+                def check_preview_lease(done, total):
+                    with db(conf) as session:
+                        runtime.require_active_job(session)
+
                 result = render_authored_project(
                     job.spec,
                     canonical(manifest),
                     archive,
                     tmp,
                     options=settings,
+                    motion_lock=(job.applied.get("cp2") or {}).get("committed_runtime"),
+                    motion_cache=conf.data_dir / "motion-cache" / job.workspace_id / job.id,
+                    on_progress=check_preview_lease if manifest["runtime"]["engine"] in {"manim", "remotion"} else None,
                     asset_inventory=inventory,
                     stems_dir=stems_dir,
                 )
@@ -261,6 +270,8 @@ def render_studio_preview(
             "fps": settings["fps"],
             "duration_seconds": job.spec["duration_target_seconds"],
             "technical_qa_passed": True,
+            "engine": manifest["runtime"]["engine"],
+            "motion_render": qa_report.get("motion_render"),
             "preview_profile": profile,
             "execution_mode": mode,
             "execution_path": effective_path,

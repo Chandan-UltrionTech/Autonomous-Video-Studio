@@ -168,7 +168,10 @@ def _scene_operation(conf, runtime, job, *, driver, creds, provider, model, atte
     if operation.remote_operation_id:
         remote_id = operation.remote_operation_id
     elif dispatch:
-        remote_id = driver.start_execution(creds, attempt_ref, inputs, model=model)["remote_id"]
+        from ...upload_cleanup import tracking
+
+        with tracking(conf, job.id, provider, creds):
+            remote_id = driver.start_execution(creds, attempt_ref, inputs, model=model)["remote_id"]
     else:
         recovered = driver.recover_submission(creds, attempt_ref)
         if not recovered:
@@ -297,12 +300,16 @@ def run_video_coder(
     policy = (job.applied.get("agent_model_policy") or {}).get("video_coder") or {}
     selection = (job.applied.get("model_selection") or job.config or {})["stage2"] | policy
     pinned_attempt = job.applied.get("langgraph_managed_attempt") == attempt_ref or bool(job.remote_id or job.dispatch_attempted)
+    execution = (job.config or {}).get("execution") or {}
+    managed_cp2 = execution.get("graph_version") == "3.0.0" and selection.get("provider") in {
+        "openai_agents", "claude_managed", "auto", None
+    }
     all_skills = job.applied.get("skills_manifest") or {}
     skill_manifest = coding_skill_manifest(all_skills)
     skill_resources = {}
     licensed_assets = {}
     with db(conf) as session:
-        if not job.remote_id and not job.dispatch_attempted:
+        if managed_cp2 or (not job.remote_id and not job.dispatch_attempted):
             require_pinned_skill_access(session, job)
             skill_resources = coding_skill_resources(session, conf, skill_manifest.get("skills", []))
         provider, connection, creds = resolve(
@@ -315,7 +322,11 @@ def run_video_coder(
             prior_connection=job.stage2_connection,
             prior_hash=job.stage2_connection_hash,
         )
-        if not job.remote_id and not job.dispatch_attempted and provider in {"openai_agents", "claude_managed", "self_managed_openai"} and not scene_parallel:
+        managed_cp2 = execution.get("graph_version") == "3.0.0" and provider in {"openai_agents", "claude_managed"}
+        if managed_cp2:
+            scene_parallel = False
+            licensed_assets = licensed_coding_assets(conf, session, job, workspace_files=True)
+        elif not job.remote_id and not job.dispatch_attempted and provider in {"openai_agents", "claude_managed", "self_managed_openai"} and not scene_parallel:
             licensed_assets = licensed_coding_assets(conf, session, job)
 
     if any(provider not in skill["compatible_providers"] for skill in skill_manifest.get("skills", [])):
@@ -344,8 +355,18 @@ def run_video_coder(
             )
             role_cap = floor(float(selection.get("max_cost_usd", row.reserved)) * 100)
             execution = row.applied.get("execution") or {}
-            repair_slots = int(execution.get("max_repair_cycles", 1)) if execution.get("creative_critic") else 0
+            repair_slots = int(execution.get("max_repair_cycles", 1)) if managed_cp2 or execution.get("creative_critic") else 0
             repair_cycle = int(row.applied.get("langgraph_repair_cycle", 0))
+            if managed_cp2:
+                execution_policy = row.config.get("execution") or {}
+                available -= ceil(100 * execution_policy.get("reserve_for_final_render_usd", 0))
+                evaluator = execution_policy.get("av_evaluator") or {}
+                if evaluator.get("authorized") is True and not row.dispatch_attempted:
+                    from ...evaluation.dispatch import estimate
+
+                    micro, _ = estimate(session, evaluator["model"], row.spec["duration_target_seconds"])
+                    if not evaluator.get("max_cost_usd") or evaluator["max_cost_usd"] >= micro / 1_000_000:
+                        available -= ceil(micro / 10_000)
             headroom = min(available, role_cap)
             budget_cents = headroom // max(1, repair_slots - repair_cycle + 1)
             if row.dispatch_attempted:
@@ -417,7 +438,8 @@ def run_video_coder(
         "provider_id": provider,
         "provider_model_id": submission_model or _default_coding_model(provider),
         "requested_settings": job.config,
-        "applied_settings": job.applied,
+        # Critic transcripts and billing receipts stay local. Repair guidance travels separately.
+        "applied_settings": {k: v for k, v in job.applied.items() if not k.startswith("native_review_")},
         "target_format": job.applied.get("render"),
         "music_enabled": (job.applied.get("render") or {}).get("music", "auto") != "off",
         "caption_enabled": (job.applied.get("render") or {}).get("caption", True),
@@ -446,7 +468,12 @@ def run_video_coder(
 
     try:
         # Reconcile if already dispatched before a crash
-        if job.remote_id:
+        if managed_cp2:
+            from ...workspace.production import produce
+
+            remote_id, status, payloads = produce(
+                conf, runtime, job, attempt_ref, provider, creds, inputs, stage2_settings["provider_model_id"])
+        elif job.remote_id:
             remote_id = job.remote_id
         elif job.dispatch_attempted:
             rec = driver.recover_submission(creds, attempt_ref)
@@ -459,12 +486,17 @@ def run_video_coder(
                 if session.get(Workspace, row.workspace_id).settings.get("paused"):
                     raise Error("STUDIO_PAUSED", "The workspace paused new paid work.", 409, True)
                 row.dispatch_attempted = True
-            res = driver.start_execution(creds, attempt_ref, inputs, model=submission_model)
+            from ...upload_cleanup import tracking
+
+            with tracking(conf, job.id, provider, creds):
+                res = driver.start_execution(creds, attempt_ref, inputs, model=submission_model)
             remote_id = res["remote_id"]
 
         with db(conf, write=True) as session:
-            row = session.get(Job, job.id)
-            if row is not None:
+            row = runtime.require_active_job(session, fence=True)
+            if row.attempt_ref != attempt_ref:
+                raise Error("LEASE_LOST", "Coding attempt changed before receipt persistence.")
+            else:
                 row.remote_id = remote_id
                 if skill_manifest and not job.dispatch_attempted and not job.remote_id:
                     row.applied = row.applied | {"skills_manifest": row.applied["skills_manifest"] | {
@@ -473,12 +505,16 @@ def run_video_coder(
                     }}
                 if row.applied.get("reference_observations"):
                     refs = row.applied.get("reference_delivery") or {"schema_version": "1.0.0"}
-                    delivered_sources = {item["asset_id"] for item in licensed_assets.get("assets", [])}
+                    delivered_sources = {
+                        item["asset_id"]: f"authorized_source_{item['kind']}"
+                        for item in licensed_assets.get("assets", [])
+                    }
                     previous_coding = refs.get("coding") or {}
                     if previous_coding.get("attempt_ref") == attempt_ref:
                         delivered_sources.update(
-                            item["asset_id"] for item in previous_coding.get("assets", [])
-                            if item.get("representation") == "authorized_source_image"
+                            (item["asset_id"], item["representation"]) for item in previous_coding.get("assets", [])
+                            if item.get("representation") in {"authorized_source_image", "authorized_source_video",
+                                                            "authorized_source_audio"}
                         )
                     scenes_by_asset = {}
                     for shot in shot_plan.shots:
@@ -493,7 +529,7 @@ def run_video_coder(
                                 "assets": [
                                     e | {
                                         "reason": None if e["asset_id"] in delivered_sources else "coding_text_only",
-                                        "representation": "authorized_source_image" if e["asset_id"] in delivered_sources else "text_observations",
+                                        "representation": delivered_sources.get(e["asset_id"], "text_observations"),
                                         "scene_ids": scenes_by_asset.get(e["asset_id"], []),
                                     }
                                     for e in reference_delivery_plan(
@@ -517,7 +553,8 @@ def run_video_coder(
                 row = runtime.require_active_job(session)
                 row.applied = row.applied | {"managed_pending_limit_cents": None, "managed_resume_grace_until": grace_until}
         job_timeout = int((job.config or {}).get("generation", {}).get("timeout_seconds", 600))
-        status = _wait_for_coding_driver(driver, creds, remote_id, min(job_timeout, selection.get("timeout_seconds", job_timeout)),
+        if not managed_cp2:
+            status = _wait_for_coding_driver(driver, creds, remote_id, min(job_timeout, selection.get("timeout_seconds", job_timeout)),
                                          budget_grace_until=grace_until)
         usage_info = status.get("usage") or {}
         completed = status["status"] == "completed"
@@ -555,7 +592,8 @@ def run_video_coder(
             msg = next(iter(status.get("events") or []), "Coding agent did not complete.")
             raise Error(status.get("error_code") or "REMOTE_EXECUTION_FAILED", msg)
 
-        payloads = driver.collect_outputs(creds, remote_id)
+        if not managed_cp2:
+            payloads = driver.collect_outputs(creds, remote_id)
         raw_manifest = json.loads(payloads["production-manifest.json"])
         if raw_manifest.get("remote_session_id") in {None, "", "SESSION_ID_PENDING", "unknown"}:
             raw_manifest["remote_session_id"] = remote_id
@@ -563,7 +601,7 @@ def run_video_coder(
         if not raw_manifest.get("provider_model_id"):
             raw_manifest["provider_model_id"] = submission_model or _default_coding_model(provider)
 
-        validated_manifest, _ = validate_project_bundle(
+        validated_manifest, project_entries = validate_project_bundle(
             raw_manifest,
             payloads["project.zip"],
             expected_job_id=job.id,
@@ -572,6 +610,12 @@ def run_video_coder(
             expected_brief_sha256=stage2_settings["director_brief_sha256"],
             expected_provider_id=provider,
         )
+        required_reads = set()
+        if execution.get("graph_version") == "3.0.0":
+            from ...runtime_adapters import validate_runtime_package
+
+            locked = (job.applied.get("cp2") or {}).get("committed_runtime") or {}
+            required_reads = validate_runtime_package(locked, validated_manifest, project_entries)
         licensed_list = licensed_assets.get("assets") or []
         if licensed_list:
             by_sha = {item["sha256"]: item for item in licensed_list}
@@ -643,11 +687,22 @@ def run_video_coder(
     # Render via existing isolated sandbox_runner
     render_out = work_dir / f"render-{uid()}"
     options = (job.applied.get("render") or {}) | {"preset": (job.config or {}).get("generation", {}).get("preset", "balanced")}
+    motion_lock = None
+    if validated_manifest["runtime"]["engine"] in {"manim", "remotion"}:
+        motion_lock = (job.applied.get("cp2") or {}).get("committed_runtime")
+        emit_graph_event(conf, job_id=job.id, production_run_id=runtime.production_run_id,
+                         agent_run_id=agent_run_id, stage="video_coding", display_title="Rendering preview",
+                         summary=f"Checking {motion_lock['runtime']} animation and audio before the final render.")
+
+    def motion_progress(done, total):
+        with db(conf) as session:
+            runtime.require_active_job(session)
+
     stems_dir = work_dir / "broker_stems" / "assets" / "audio"
     with db(conf) as session:
         latest_job = session.get(Job, job.id) or job
     exec_mode = (latest_job.config or {}).get("stage2", {}).get("execution_mode") or "hybrid"
-    if latest_job.applied.get("storyboard_wire_version") == "2.0" or options.get("preview_profile"):
+    if motion_lock or latest_job.applied.get("storyboard_wire_version") == "2.0" or options.get("preview_profile"):
         preview_res = render_studio_preview(
             conf,
             runtime,
@@ -674,16 +729,29 @@ def run_video_coder(
                 "qa": preview_res["qa"],
                 "preview_failed": True,
             }
+    if motion_lock:
+        emit_graph_event(conf, job_id=job.id, production_run_id=runtime.production_run_id,
+                         agent_run_id=agent_run_id, stage="video_coding", display_title="Rendering full resolution",
+                         summary=f"Preview passed. Rendering {options['width']} × {options['height']} at {options['fps']} fps.")
     render_res = render_authored_project(
         job.spec,
         canonical(validated_manifest),
         payloads["project.zip"],
         render_out,
         options=options,
+        motion_lock=motion_lock,
+        motion_cache=conf.data_dir / "motion-cache" / job.workspace_id / job.id,
+        on_progress=motion_progress if motion_lock else None,
         asset_inventory=inventory,
         stems_dir=stems_dir if stems_dir.is_dir() else None,
         cloud_mp4_bytes=payloads.get("video.mp4"),
     )
+    if not required_reads.issubset(render_res["qa"].get("browser_read_sha256", [])):
+        raise Error("RUNTIME_LOCKED", "Browser did not read every committed WebGL library.", 409)
+    if managed_cp2:
+        from ...workspace.service import record_render_reads
+
+        record_render_reads(conf, status["workspace_session_id"], render_res, runtime.require_active_job)
     emit_graph_event(
         conf,
         job_id=job.id,

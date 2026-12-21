@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import func, select
 from studio.capacity import acquire_resource_lease, capacity_snapshot, reclaim_stale_leases, release_resource_lease
 from studio.config import Config
-from studio.contracts import CreateVideo, Error
+from studio.contracts import CreateVideo, Error, ExecutionFeatures
 from studio.db import (
     BillableEvent,
     BudgetMovement,
@@ -120,6 +120,18 @@ def test_platform_profiles_and_quote_permutations(tmp_path):
         assert len({t["render_fingerprint"] for t in d_reuse["targets"]}) == 1
         assert len({t["render_fingerprint"] for t in d_mixed["targets"]}) == 2
         assert any(t["adaptation_strategy"] == "source_reflow" for t in d_mixed["targets"])
+
+        req_critic = req_reuse.model_copy(update={"execution": ExecutionFeatures(workflow_engine="langgraph_v1", creative_critic=True)})
+        q_critic = create_production_quote(session, workspace_id=ws_id, user_id=user_id, project_id=None, request=req_critic)
+        critic_line = next(item for item in q_critic.assumptions["line_items"] if item["category"] == "creative_critique")
+        assert critic_line["known"] and critic_line["expected_micro_usd"] > 0
+        assert q_critic.expected_micro_usd == q_reuse.expected_micro_usd + critic_line["expected_micro_usd"]
+
+        req_script = req_reuse.model_copy(update={"execution": ExecutionFeatures(script_review=True)})
+        q_script = create_production_quote(session, workspace_id=ws_id, user_id=user_id, project_id=None, request=req_script)
+        script_line = next(item for item in q_script.assumptions["line_items"] if item["category"] == "script_review")
+        assert script_line["known"] and script_line["expected_micro_usd"] > 0
+        assert q_script.expected_micro_usd == q_reuse.expected_micro_usd + script_line["expected_micro_usd"]
 
         # 3. High-cost / high-reasoning model increases quote without mutating selected cheap models
         req_heavy = CreateVideo(
@@ -585,3 +597,24 @@ def test_quote_binds_project_defaults_reference_content_and_account(tmp_path):
         with pytest.raises(Error) as replay:
             enqueue(session, workspace, owner, other_aspect, "changed-material")
         assert replay.value.code == "IDEMPOTENCY_CONFLICT"
+
+
+def test_native_critic_quote_includes_repair_passes_and_respects_limit(tmp_path):
+    from studio.finance import build_quote_breakdown
+
+    conf = _make_config(tmp_path)
+    create_schema(conf)
+    ws, _ = _setup_ws(conf)
+    with db(conf, write=True) as session:
+        ensure_platform_profiles(session)
+        native = {"authorized": True, "model": "gemini-3.5-flash-lite", "provider": "gemini"}
+        execution = {"graph_version": "3.0.0", "max_repair_cycles": 2, "av_evaluator": native}
+        request = CreateVideo(topic="How bees communicate", execution=execution)
+        quote = build_quote_breakdown(session, workspace_id=ws, request=request)
+        item, = [line for line in quote["line_items"] if line["category"] == "av_evaluation"]
+        assert item["conservative_micro_usd"] == 3 * item["expected_micro_usd"] > 0
+        native["max_cost_usd"] = 0.001
+        with pytest.raises(Error) as error:
+            build_quote_breakdown(session, workspace_id=ws,
+                                  request=CreateVideo(topic="How bees communicate", execution=execution))
+        assert error.value.code == "QUOTA_EXCEEDED"

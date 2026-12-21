@@ -11,6 +11,8 @@ from typing import Any
 
 import httpx
 
+from studio import spending
+
 from .http import ProviderError, path_segment
 from .speech_base import (
     MAX_AUDITION_TEXT_CHARS,
@@ -37,7 +39,7 @@ def _elevenlabs_client(credentials: dict[str, Any]) -> httpx.Client:
         raise ProviderError("Configure an ElevenLabs API key in Connections.", "AUTH_REQUIRED")
     if not key.isascii() or any(ord(ch) < 32 or ord(ch) == 127 for ch in key):
         raise ProviderError("The configured ElevenLabs API key is malformed.", "AUTH_REQUIRED")
-    return httpx.Client(
+    return spending.http_client(
         base_url=ELEVENLABS_BASE,
         headers={"xi-api-key": key.strip()},
         timeout=httpx.Timeout(90, connect=10),

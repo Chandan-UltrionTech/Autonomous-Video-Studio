@@ -1,0 +1,15 @@
+# Optional private runsc broker on the Linux worker host. No Docker socket mounts.
+services:
+  worker:
+    environment:
+      STUDIO_MOTION_SOCKET: /run/avs-motion/render.sock
+      STUDIO_MANIM_IMAGE: ${STUDIO_MANIM_IMAGE:-}
+      STUDIO_REMOTION_IMAGE: ${STUDIO_REMOTION_IMAGE:-}
+      STUDIO_REMOTION_LICENSE_DETERMINATION: ${STUDIO_REMOTION_LICENSE_DETERMINATION:-}
+    volumes:
+      - type: bind
+        source: ${AVS_MOTION_SOCKET_DIRECTORY:?Set the private Unix socket directory}
+        target: /run/avs-motion
+        read_only: true
+        bind:
+          create_host_path: false

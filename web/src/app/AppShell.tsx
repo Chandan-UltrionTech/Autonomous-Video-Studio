@@ -1,3 +1,4 @@
+import { SpendingControl } from "./SpendingControl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Link, useLocation, useNavigate } from "react-router-dom";
 import {
@@ -14,6 +15,7 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
+  Tag,
   UserCheck,
   Video,
   Wrench,
@@ -56,8 +58,11 @@ const ROUTE_TITLES: Array<{ prefix: string; title: string; parent?: { label: str
   { prefix: "/publishing", title: "Publishing" },
   { prefix: "/autopilot", title: "Autopilot" },
   { prefix: "/skills", title: "Skills" },
-  { prefix: "/connections", title: "Connections" },
+  { prefix: "/connections/social", title: "Social Accounts", parent: { label: "Connections", to: "/connections/ai" } },
+  { prefix: "/connections/ai", title: "AI Models" },
+  { prefix: "/connections", title: "AI Models" },
   { prefix: "/usage", title: "Usage & costs" },
+  { prefix: "/pricing", title: "Pricing (Beta)" },
   { prefix: "/settings", title: "Settings" },
   { prefix: "/notifications", title: "Notifications" },
   { prefix: "/", title: "Home" },
@@ -97,8 +102,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const automationNav = automationItems.filter((item) => !item.capability || hasCapability(identity, item.capability));
 
   const manageItems: NavItem[] = [
-    { to: "/connections", label: "Connections", icon: Wrench },
+    { to: "/connections/ai", label: "AI Models", icon: Wrench },
+    { to: "/connections/social", label: "Social Accounts", icon: UserCheck },
     { to: "/usage", label: "Usage & costs", icon: Coins, capability: "admin" },
+    { to: "/pricing", label: "Pricing (Beta)", icon: Tag },
     { to: "/settings", label: "Settings", icon: Settings },
     {
       to: "/notifications",
@@ -125,7 +132,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (items.length === 0) return null;
     return (
       <div className="space-y-1">
-        <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--color-text-muted)]">
+        <div className="px-2.5 pb-1 text-[12px] font-medium text-[var(--color-text-muted)]">
           {label}
         </div>
         {items.map((item) => {
@@ -137,9 +144,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               end={item.end}
               className={({ isActive }) =>
                 cn(
-                  "flex min-h-[40px] items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-[14px] font-medium transition-colors",
+                  "flex min-h-[38px] items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-[14px] font-medium transition-colors",
                   isActive
-                    ? "bg-[var(--color-primary-soft)] text-[var(--color-primary-ink)] border border-[#bfd9d2]"
+                    ? "bg-[var(--color-primary-soft)] text-[var(--color-primary-ink)] border border-[var(--color-border-brand)]"
                     : "text-[var(--color-text-muted)] border border-transparent hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]"
                 )
               }
@@ -151,7 +158,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               {item.badgeCount && item.badgeCount > 0 ? (
                 <span
                   aria-label={`${item.badgeCount} unread notifications`}
-                  className="tabular-nums rounded-[4px] bg-[var(--color-primary)] px-1.5 py-0.5 text-[11px] font-semibold text-white"
+                  className="tabular-nums rounded-[4px] bg-[var(--color-primary)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--color-on-primary)]"
                 >
                   {item.badgeCount}
                 </span>
@@ -193,8 +200,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         ) : null}
 
         <nav aria-label="Primary studio navigation" className="space-y-5">
-          {renderNavSection("Create & publish", primaryNav)}
-          {renderNavSection("Automation", automationNav)}
+          {renderNavSection("Studio", primaryNav)}
+          {renderNavSection("Automate", automationNav)}
           {renderNavSection("Manage", manageNav)}
         </nav>
       </div>
@@ -234,7 +241,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </Sheet>
 
       <div className="flex min-h-screen flex-col lg:pl-[236px]">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)]/95 px-4 backdrop-blur-[4px] sm:px-6">
+        <header className="sticky top-0 z-20 flex h-[60px] items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -294,7 +301,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               {unreadTotalCount > 0 ? (
                 <span
                   className={cn(
-                    "tabular-nums rounded-[4px] px-1.5 py-0.5 text-[11px] font-semibold text-white",
+                    "tabular-nums rounded-[4px] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--color-on-primary)]",
                     unreadActionCount > 0 ? "bg-[var(--color-warning)]" : "bg-[var(--color-primary)]"
                   )}
                 >
@@ -320,20 +327,20 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="px-2.5 py-2 text-[12px]">
                   <p className="font-semibold text-[var(--color-text)] truncate">{identity?.email}</p>
                   <p className="text-[var(--color-text-muted)] truncate">
-                    {identity?.workspace_name} · {roleSummaryLabel(identity?.roles)}
+                    {identity?.workspace_name}, {roleSummaryLabel(identity?.roles)}
                   </p>
                 </div>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
-                  <Link to="/connections">
+                  <Link to="/connections/ai">
                     <Wrench className="h-4 w-4" aria-hidden="true" />
-                    <span>Connections & AI defaults</span>
+                    <span>Connections</span>
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link to="/settings">
                     <Settings className="h-4 w-4" aria-hidden="true" />
-                    <span>Studio settings</span>
+                    <span>Settings</span>
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
@@ -352,6 +359,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           tabIndex={-1}
           className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 focus:outline-none sm:px-6 lg:px-8"
         >
+          {identity && <SpendingControl identity={identity} />}
           {children}
         </main>
       </div>

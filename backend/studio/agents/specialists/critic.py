@@ -7,34 +7,65 @@ import json
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
-from ...contracts import digest
+from ...contracts import CRITIQUE_EVIDENCE_VERSION, CRITIQUE_MAX_OUTPUT_TOKENS, Error, digest
 from ...creative_qa import evaluate_creative_qa
 from ...db import Job
 from ...media.audio import child_env
-from ..contracts import ContinuityBible, CreativeBible, CritiqueFinding, CritiqueReport, ShotPlan
+from ...storage import file_hash
+from ..contracts import (
+    ContinuityBible,
+    CreativeBible,
+    CritiqueCoverage,
+    CritiqueFinding,
+    CritiqueReport,
+    CritiqueSample,
+    FrameCritiqueCriterion,
+    ShotPlan,
+)
 from ..events import emit_graph_event
 from ..runtime import AgentRuntime
 from ..services.artifact_store import save_creative_artifact
 
 
-def _extract_sample_frames(video_path: Path, shot_plan: ShotPlan) -> list[dict[str, str]]:
-    """Sample shot midpoints across the rendered timeline, within a fixed vision budget."""
+def _extract_sample_frames(video_path: Path, shot_plan: ShotPlan, *, ordered: bool = False) -> list[dict[str, str]]:
+    """Sample the verified render with a fixed image budget and an integer frame schedule."""
     if not video_path.is_file():
         return []
     shots = sorted(shot_plan.shots, key=lambda shot: shot.start_frame)
     count = min(6, len(shots))
     indexes = [round(i * (len(shots) - 1) / (count - 1)) for i in range(count)] if count > 1 else [0]
+    if ordered and shots:
+        # Inspect both sides of evenly distributed cuts in short, ordered bursts.
+        # Opening and closing shots take priority when the plan has few cuts.
+        cuts = [shot.start_frame for shot in shots[1:]]
+        selected = [cuts[round(i * (len(cuts) - 1) / 2)] for i in range(3)] if len(cuts) > 3 else cuts
+        step = max(1, round(shot_plan.fps / 8))
+        last = min(shot_plan.total_frames, shots[-1].start_frame + shots[-1].duration_frames) - 1
+        positions = {0, min(last, step), last}
+        for cut in selected:
+            positions.update((max(0, cut - 1), cut, min(last, cut + step)))
+        schedule = []
+        for frame in sorted(positions):
+            for shot in shots:
+                if shot.start_frame <= frame < shot.start_frame + shot.duration_frames:
+                    schedule.append((f"render_frame_{frame}", frame, shot))
+                    break
+    else:
+        schedule = [
+            (f"render_frame_{i + 1}", shots[i].start_frame + shots[i].duration_frames // 2, shots[i])
+            for i in indexes
+        ]
     frames = []
-    for index in indexes:
-        shot = shots[index]
-        seconds = (shot.start_frame + shot.duration_frames // 2) / shot_plan.fps
+    for sample_id, frame, shot in schedule:
+        seconds = frame / shot_plan.fps
         try:
             proc = subprocess.run(
                 [
                     "ffmpeg", "-nostdin", "-v", "error", "-ss", f"{seconds:.6f}",
-                    "-i", str(video_path), "-map", "0:v:0", "-an", "-frames:v", "1",
+                    "-protocol_whitelist", "file,pipe", "-f", "mp4", "-i", str(video_path),
+                    "-map", "0:v:0", "-an", "-frames:v", "1",
                     "-vf", "scale=512:512:force_original_aspect_ratio=decrease",
                     "-f", "image2pipe", "-vcodec", "png", "-threads", "1", "pipe:1",
                 ],
@@ -44,7 +75,7 @@ def _extract_sample_frames(video_path: Path, shot_plan: ShotPlan) -> list[dict[s
             continue
         if proc.returncode == 0 and 0 < len(proc.stdout) <= 2 * 1024 * 1024:
             frames.append({
-                "asset_id": f"render_frame_{index + 1}",
+                "asset_id": sample_id,
                 "description": f"At {seconds:.3f}s, planned shot {shot.shot_id}, scene {shot.scene_id}.",
                 "sample_seconds": f"{seconds:.6f}",
                 "shot_id": shot.shot_id,
@@ -54,7 +85,7 @@ def _extract_sample_frames(video_path: Path, shot_plan: ShotPlan) -> list[dict[s
     return frames
 
 
-def _critique_schema(sample_ids=()) -> dict[str, Any]:
+def _critique_schema(sample_ids=(), *, ordered=False) -> dict[str, Any]:
     schema = {
         "type": "object",
         "additionalProperties": False,
@@ -89,6 +120,13 @@ def _critique_schema(sample_ids=()) -> dict[str, Any]:
             "type": "array", "minItems": 1, "maxItems": len(sample_ids),
             "items": {"type": "string", "enum": list(sample_ids)},
         }
+    if ordered:
+        finding = schema["properties"]["subjective_judgments"]["items"]
+        finding["required"].extend(["criterion", "confidence"])
+        finding["properties"].update({
+            "criterion": {"type": "string", "enum": list(get_args(FrameCritiqueCriterion))},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        })
     return schema
 
 
@@ -177,17 +215,49 @@ def run_film_critic(
 
     critic_cfg = model_policy.get("critic") or {}
     supports_vision = bool((critic_cfg.get("capabilities") or {}).get("vision"))
-    frames = _extract_sample_frames(video_path, shot_plan) if (enable_multimodal and supports_vision) else []
-    grounded = job.applied.get("storyboard_wire_version") == "2.0"
+    ordered = job.applied.get("critique_evidence_version") == CRITIQUE_EVIDENCE_VERSION
+    frames = []
+    if enable_multimodal and supports_vision:
+        if ordered:
+            frames = _extract_sample_frames(video_path, shot_plan, ordered=True)
+        else:
+            frames = _extract_sample_frames(video_path, shot_plan)
+    grounded = ordered or job.applied.get("storyboard_wire_version") == "2.0"
     samples = {frame["asset_id"]: frame for frame in frames} if grounded else {}
+    coverage = None
+    audio_measurements = {}
+    input_hashes = {"video_qa": digest(technical_qa)}
+    if ordered:
+        streams = (technical_qa.get("ffprobe") or {}).get("streams")
+        analysis = technical_qa.get("analysis") or {}
+        has_audio = streams is not None and any(stream.get("codec_type") == "audio" for stream in streams)
+        audio = "unassessed"
+        if has_audio and analysis.get("max_volume_dbfs") is not None:
+            audio = "measured_levels"
+            audio_measurements = {
+                "peak_dbfs": analysis["max_volume_dbfs"],
+                "integrated_loudness_lufs": analysis.get("integrated_loudness_lufs"),
+                "true_peak_dbtp": analysis.get("true_peak_dbtp"),
+                "quiet_intervals": analysis.get("quiet_intervals", [])[:20],
+            }
+        elif streams is not None and not has_audio:
+            audio = "absent"
+        coverage = CritiqueCoverage(
+            video_sha256=file_hash(video_path) if video_path.is_file() else None,
+            samples=[CritiqueSample(id=key, scene_id=frame["scene_id"], shot_id=frame["shot_id"],
+                                    seconds=float(frame["sample_seconds"])) for key, frame in samples.items()],
+            audio=audio,
+        )
+        if coverage.video_sha256 is not None:
+            input_hashes["reviewed_video"] = coverage.video_sha256
 
     analysis_basis = "deterministic_metrics_only"
     review_model = None
     agent_run_id = None
     verdict = "revise" if any(f.severity == "critical" for f in objective_failures) else "pass"
+    raw_critique = None
 
     if frames:
-        analysis_basis = "multimodal_frames"
         prompt = (
             "You are the FILM CRITIC / CREATIVE QA AGENT for Autonomous Video Studio.\n"
             "Inspect the attached rendered video frames alongside the CreativeBible and ContinuityBible.\n"
@@ -203,22 +273,35 @@ def run_film_critic(
                     "repair_cycle": repair_cycle,
                     "max_repair_cycles": max_repair_cycles,
                     **({"sample_ids": {key: frame["description"] for key, frame in samples.items()}} if samples else {}),
+                    **({"reviewed_video_sha256": coverage.video_sha256} if coverage else {}),
+                    **({"audio_measurements_only": audio_measurements} if audio_measurements else {}),
+                    **({"measured_near_static_holds_may_be_intentional":
+                        analysis.get("near_static_intervals", [])[:20]} if ordered else {}),
                 },
                 ensure_ascii=False,
             )
         )
-        agent_run_id, raw_critique, meta = runtime.invoke_structured_specialist(
-            role="critic",
-            node_name="creative_critic",
-            policy=model_policy,
-            prompt=prompt,
-            output_schema=_critique_schema(samples),
-            tool_name="inspect_rendered_frames",
-            style_id=(job.config or {}).get("style_id"),
-            input_hashes={"video_qa": digest(technical_qa)},
-            max_output_tokens=1600,
-            vision_images=[{key: frame[key] for key in ("asset_id", "description", "image_url")} for frame in frames],
-        )
+        try:
+            agent_run_id, raw_critique, meta = runtime.invoke_structured_specialist(
+                role="critic",
+                node_name="creative_critic",
+                policy=model_policy,
+                prompt=prompt,
+                output_schema=_critique_schema(samples, ordered=ordered),
+                tool_name="inspect_rendered_frames",
+                style_id=(job.config or {}).get("style_id"),
+                input_hashes=input_hashes,
+                max_output_tokens=CRITIQUE_MAX_OUTPUT_TOKENS,
+                vision_images=[{key: frame[key] for key in ("asset_id", "description", "image_url")} for frame in frames],
+            )
+        except Error as exc:
+            # The local quota checks run before dispatch. Provider failures retain normal reconciliation.
+            if coverage is None or exc.code != "QUOTA_EXCEEDED":
+                raise
+            coverage = coverage.model_copy(update={"samples": [], "budget_limited": True})
+
+    if raw_critique is not None:
+        analysis_basis = "ordered_frame_samples" if ordered else "multimodal_frames"
         review_model = meta.get("model")
         reparable = False
         for item in raw_critique.get("subjective_judgments", []):
@@ -234,6 +317,8 @@ def run_film_critic(
                     issue_id=item["issue_id"],
                     category="subjective_creative",
                     severity=item["severity"],
+                    criterion=item.get("criterion") if ordered else None,
+                    confidence=item.get("confidence") if ordered else None,
                     affected_scene_ids=scene_ids,
                     affected_shot_ids=sorted({frame["shot_id"] for frame in bound}),
                     evidence_timestamps_seconds=sorted({float(frame["sample_seconds"]) for frame in bound}),
@@ -243,7 +328,11 @@ def run_film_critic(
                     repair_route=route if not grounded or can_repair else "none",
                 )
             )
-        if raw_critique.get("overall_verdict") == "revise" and repair_cycle < max_repair_cycles:
+        if ordered:
+            # A subjective verdict cannot suppress a failed technical gate.
+            if verdict != "revise" and raw_critique.get("overall_verdict") == "revise" and reparable:
+                verdict = "revise"
+        elif raw_critique.get("overall_verdict") == "revise" and repair_cycle < max_repair_cycles:
             verdict = "revise" if reparable or verdict == "revise" else "human_review_required"
         elif raw_critique.get("overall_verdict") == "human_review_required":
             verdict = "human_review_required"
@@ -251,7 +340,7 @@ def run_film_critic(
         agent_run_id = runtime.start_agent_run(
             "critic",
             node_name="creative_critic",
-            input_hashes={"video_qa": digest(technical_qa)},
+            input_hashes=input_hashes,
         )
         runtime.finish_agent_run(
             agent_run_id,
@@ -264,9 +353,11 @@ def run_film_critic(
     # Enforce hard bounded loop limit: never return `revise` once max_repair_cycles is exhausted
     if verdict == "revise" and repair_cycle >= max_repair_cycles:
         verdict = "human_review_required"
+    if ordered and verdict == "pass":
+        verdict = "human_review_required"
 
     report = CritiqueReport(
-        schema_version="1.1.0" if grounded else "1.0.0",
+        schema_version=CRITIQUE_EVIDENCE_VERSION if ordered else "1.1.0" if grounded else "1.0.0",
         reviewed_version=(job.attempt or 1),
         overall_verdict=verdict,
         objective_failures=objective_failures,
@@ -275,6 +366,7 @@ def run_film_critic(
         affected_scene_ids=sorted(affected_scenes),
         review_model=review_model,
         analysis_basis=analysis_basis,
+        coverage=coverage,
         repair_cycle=repair_cycle,
     )
     artifact = save_creative_artifact(

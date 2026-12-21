@@ -52,26 +52,26 @@ export function VideoThumbnail({
           loading="lazy"
           onError={() => setErrored(true)}
           className={cn(
-            "h-full w-full transition-transform duration-200 group-hover:scale-[1.01]",
-            isPortrait ? "object-contain bg-[#1b2926]" : "object-cover"
+            "h-full w-full",
+            isPortrait ? "object-contain bg-[var(--color-stage-video)]" : "object-cover"
           )}
         />
       ) : (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#eef2ef] px-4 text-center text-[var(--color-text-muted)]">
-          <Film className="h-6 w-6 text-[var(--color-primary)]/70" aria-hidden="true" />
+        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[var(--color-media-fallback)] px-4 text-center text-[var(--color-text-muted)]">
+          <Film className="h-5 w-5 text-[var(--color-primary)]/70" aria-hidden="true" />
           <span className="text-[12px] font-medium">
-            {readyToPlay ? "Preview frame unavailable" : "Visuals in progress"}
+            {readyToPlay ? "No frame yet" : "Rendering"}
           </span>
         </div>
       )}
       <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between gap-2">
         {aspectRatio ? (
-          <span className="rounded-[4px] bg-[#1b2926]/80 px-1.5 py-0.5 text-[11px] font-medium text-white">
+          <span className="rounded-[4px] bg-[var(--color-stage-overlay)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-on-primary)]">
             {aspectRatio}
           </span>
         ) : <span />}
         {durationSeconds != null && durationSeconds > 0 ? (
-          <span className="tabular-nums rounded-[4px] bg-[#1b2926]/80 px-1.5 py-0.5 text-[11px] font-medium text-white">
+          <span className="tabular-nums rounded-[4px] bg-[var(--color-stage-overlay)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-on-primary)]">
             {formatElapsed(durationSeconds)}
           </span>
         ) : null}

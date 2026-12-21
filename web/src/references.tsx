@@ -73,7 +73,7 @@ function ReferenceInterpretation({ asset, embedded, onSave }: { asset: Reference
   </details>
 }
 
-function ReferencePreview({ asset }: { asset: ReferenceAsset }) {
+function ReferencePreview({ asset }: { asset: Pick<ReferenceAsset, 'url' | 'mime' | 'label'> }) {
   const src = safeMedia(asset.url)
   if (!src) return null
   if (asset.mime === 'video/mp4') return <video src={src} controls preload="metadata" playsInline aria-label={asset.label} />
@@ -252,6 +252,105 @@ function CatalogSearch({ projectId }: { projectId: string }) {
   </details>
 }
 
+type SavedVersion = { id: string; name: string; number: number; family_id: string }
+type LibraryAsset = Pick<ReferenceAsset, 'id' | 'label' | 'role' | 'mime' | 'url'> & {
+  project_name: string; project_id: string; license: string | null; sha256: string;
+  version?: SavedVersion | null;
+}
+
+function WorkspaceReferenceLibrary({ projectId }: { projectId: string }) {
+  const client = useQueryClient()
+  const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState<LibraryAsset | null>(null)
+  const [added, setAdded] = useState('')
+  const base = '/production-library/assets'
+  const [parent, setParent] = useState<LibraryAsset | null>(null)
+  const [name, setName] = useState('')
+  const [pinning, setPinning] = useState<LibraryAsset | null>(null)
+  const pageSize = 12
+  const browse = useAction(({ query, offset }: { query: string; offset: number }) =>
+    request<{ items: LibraryAsset[]; has_more: boolean }>(`${base}?${new URLSearchParams({ q: query, limit: String(pageSize), offset: String(offset) })}`))
+  const reuse = useAction((asset: LibraryAsset) => request<ReferenceAsset>(`${base}/${encodeURIComponent(asset.id)}/reuse`, {
+    method: 'POST', body: { schema_version: '1.0', project_id: projectId, expected_sha256: asset.sha256, confirm_reuse_rights: true },
+  }), asset => {
+    setSelected(null)
+    setAdded(asset.label)
+    void client.invalidateQueries({ queryKey: queryKeys.projectMedia(projectId) })
+    void client.invalidateQueries({ queryKey: queryKeys.project(projectId) })
+  })
+  const save = useAction((asset: LibraryAsset) => request<SavedVersion>(`${base}/${encodeURIComponent(asset.id)}/versions`, {
+    method: 'POST', body: { name: parent?.version?.name ?? name.trim(), expected_sha256: asset.sha256,
+      parent_id: parent?.version?.id, confirm_reuse_rights: true },
+  }), version => {
+    setPinning(null)
+    setParent(null)
+    setSearch(version.name)
+    browse.mutate({ query: version.name, offset: 0 })
+  })
+  const offset = browse.variables?.offset ?? 0
+  return <details className="panel-body stack">
+    <summary>Reuse a workspace reference</summary>
+    <form className="stack" onSubmit={event => {
+      event.preventDefault()
+      setSelected(null)
+      browse.mutate({ query: search.trim(), offset: 0 })
+    }}>
+      <Field label="Reference name"><input value={search} onChange={event => setSearch(event.target.value)} maxLength={160} /></Field>
+      <button className="button" disabled={browse.isPending}>{browse.isPending ? 'Searching…' : 'Search workspace references'}</button>
+    </form>
+    <ErrorNotice error={browse.error} />
+    <ErrorNotice error={save.error} />
+    {parent?.version && <p>Choose a different upload with the same role and format for {parent.version.name} v{parent.version.number + 1}.
+      <button type="button" className="button compact" onClick={() => { setParent(null); setPinning(null) }}>Cancel version</button></p>}
+    {pinning && <div className="stack">
+      <strong>Retain {pinning.label} in the production library</strong>
+      {!parent && <Field label="Library name"><input value={name} maxLength={120} onChange={e => setName(e.target.value)} /></Field>}
+      <p>Saving keeps these exact bytes and prevents deletion. Confirm you have reuse rights.</p>
+      <button type="button" className="button" disabled={save.isPending || (!parent && !name.trim())}
+        onClick={() => save.mutate(pinning)}>Confirm rights and retain version</button>
+      <button type="button" className="button compact" onClick={() => setPinning(null)}>Cancel</button>
+    </div>}
+    <ErrorNotice error={reuse.error} />
+    {added && <p role="status">Added {added} to project references.</p>}
+    {browse.data?.items.length === 0 && <p>No reusable workspace references found.</p>}
+    <ul className="stack">
+      {browse.data?.items.map(asset => <li key={asset.id} className="reference-row">
+        <ReferencePreview asset={asset} />
+        <div className="stack">
+          <strong>{asset.label}</strong>
+          {asset.version ? <>
+            <strong>{asset.version.name} v{asset.version.number}</strong>
+            <button className="button compact" type="button" onClick={() => { setParent(asset); setPinning(null) }}>Add a new version</button>
+          </> : (!parent || (parent.role === asset.role && parent.mime === asset.mime && parent.sha256 !== asset.sha256)) &&
+            <button className="button compact" type="button" onClick={() => { setPinning(asset); setName(asset.label.slice(0, 120)) }}>
+              {parent ? 'Choose as new version' : 'Save in production library'}</button>}
+          <small>{asset.project_name} · {asset.license ?? 'Reuse authorized by uploader'}</small>
+          {asset.project_id === projectId ? <span>In this project</span> :
+            <button type="button" className="button compact" disabled={reuse.isPending} onClick={() => {
+              setAdded('')
+              setSelected(asset)
+            }}>Use in this project</button>}
+        </div>
+      </li>)}
+    </ul>
+    {browse.data && <div className="actions">
+      {offset > 0 && <button type="button" className="button compact" disabled={browse.isPending}
+        onClick={() => browse.mutate({ query: browse.variables?.query ?? '', offset: offset - pageSize })}>Previous references</button>}
+      {browse.data.has_more && <button type="button" className="button compact" disabled={browse.isPending}
+        onClick={() => browse.mutate({ query: browse.variables?.query ?? '', offset: offset + pageSize })}>Next references</button>}
+    </div>}
+    {selected && <div className="stack">
+      <p>Confirm that this project may reuse {selected.label} under its recorded license or permission.</p>
+      <div className="actions">
+        <button type="button" className="button compact" disabled={reuse.isPending} onClick={() => reuse.mutate(selected)}>
+          {reuse.isPending ? 'Adding…' : 'Confirm reuse rights and add'}
+        </button>
+        <button type="button" className="button compact" disabled={reuse.isPending} onClick={() => setSelected(null)}>Cancel</button>
+      </div>
+    </div>}
+  </details>
+}
+
 export function ProjectReferences({ id, canProduce }: { id: string; canProduce: boolean }) {
   const references = useResource<MediaList>(`/projects/${encodeURIComponent(id)}/media`)
   const [analysis, setAnalysis] = useState<ReferenceAsset | null>(null)
@@ -301,6 +400,7 @@ export function ProjectReferences({ id, canProduce }: { id: string; canProduce: 
       ? <ReferenceUpload id={id} />
       : <p className="panel-body">Reference uploads require an available isolated media inspector.</p>)}
     {canProduce && references.data?.upload_ready && <CatalogSearch projectId={id} />}
+    {canProduce && references.data && <WorkspaceReferenceLibrary projectId={id} />}
     {analysis && <PaidIntelligenceDialog subject={{ kind: "reference", projectId: id, assetId: analysis.id, audioOnly: analysis.mime === 'audio/wav' }}
       name={analysis.label} workspaceId={id} onClose={() => setAnalysis(null)}
       onApply={() => { void references.refetch() }} />}

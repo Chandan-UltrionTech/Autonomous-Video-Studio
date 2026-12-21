@@ -3,8 +3,19 @@ from hmac import compare_digest
 
 from sqlalchemy import select
 
+from studio import spending
+
 from .agents.model_policy import resolve_agent_model_policy
-from .contracts import PRODUCTION_PLAN_VERSION, Error, ExecutionFeatures, Settings, digest
+from .agents.services.licensed_assets import source_transport
+from .contracts import (
+    CREATIVE_DIRECTION_VERSION,
+    CRITIQUE_EVIDENCE_VERSION,
+    PRODUCTION_PLAN_VERSION,
+    Error,
+    ExecutionFeatures,
+    Settings,
+    digest,
+)
 from .db import (
     Account,
     Artifact,
@@ -25,6 +36,7 @@ from .db import (
     now,
     uid,
 )
+from .development import pin_runtime
 from .finance import (
     authorize_budget_reservation,
     authorize_job_budget_change,
@@ -44,7 +56,8 @@ from .projects import (
 from .providers import PROVIDERS, ProviderError, get_coding_driver, research_model
 from .providers.production import ANTHROPIC_DEFAULT_MODEL
 from .publication_policy import ACTIVE_RELEASE, freeze_release, verify_release
-from .skills_registry import resolve_skills
+from .skill_policy import required_skill_ids
+from .skills_registry import apply_required_skills, resolve_skills
 from .skills_service import resolve_project_skills
 from .storage import artifact_path, file_hash
 
@@ -303,6 +316,11 @@ def resolve_production_plan(session, workspace, user, request, *, conf=None, fre
         agent_policy=agent_policy if execution_cfg["workflow_engine"] == "langgraph_v1" else None,
         coding_provider=selections["stage2"]["provider"], explicit_skills=skills,
     ))
+    required = required_skill_ids(request, references, scene_parallel=execution_cfg["scene_parallel"])
+    if required:
+        skills = apply_required_skills(skills, required, selections["stage2"]["provider"])
+    for skill in skills:
+        pin_runtime(skill)
     voice_snapshot = voice_selection(session, workspace, request)
     if request.auto_rule_id:
         rule = scoped(session, Rule, request.auto_rule_id, workspace)
@@ -353,11 +371,64 @@ def resolve_production_plan(session, workspace, user, request, *, conf=None, fre
             "max_repair_cycles_cap": rollout.max_repair_cycles_cap,
         },
     }
+    if execution_cfg.get("required_runtime") in {"webgl_three_gsap", "manim", "remotion"}:
+        coder = ((agent_policy or {}).get("video_coder") or {}).get("provider")
+        if coder in {None, "auto"}:
+            coder = selections["stage2"]["provider"]
+        if request.stage2.execution_mode != "hybrid" or coder not in {"openai_agents", "claude_managed"}:
+            raise Error("UNSUPPORTED_CAPABILITY", "This runtime requires a managed hybrid coding provider.", 422)
+    if (execution_cfg.get("av_evaluator") or {}).get("authorized"):
+        if execution_cfg["workflow_engine"] != "langgraph_v1" or execution_cfg["graph_version"] != "3.0.0":
+            raise Error("UNSUPPORTED_CAPABILITY", "Native review requires production graph 3.", 422)
+        from .connections import resolve as resolve_critic
+
+        if conf is not None:
+            resolve_critic(session, conf, workspace, execution_cfg["av_evaluator"], "research")
+    if execution_cfg.get("mcp_tools") or execution_cfg.get("library_version_ids"):
+        from .db import ToolDefinition
+        from .production_assets.library import production_closure
+
+        if execution_cfg["workflow_engine"] != "langgraph_v1" or execution_cfg["graph_version"] != "3.0.0":
+            raise Error("UNSUPPORTED_CAPABILITY", "Workspace bindings require graph 3.0.0.", 422)
+        pins = execution_cfg["mcp_tools"]
+        for name, pin in pins.items():
+            definition = session.scalar(select(ToolDefinition).where(
+                ToolDefinition.workspace_id == workspace, ToolDefinition.name == name,
+                ToolDefinition.approval_status == "approved").order_by(ToolDefinition.created_at.desc()))
+            if (definition is None or definition.provider != "mcp" or definition.classification != "read"
+                    or definition.schema_digest != pin):
+                raise Error("TOOL_NOT_PERMITTED", "A requested MCP tool is unavailable or has changed.", 409)
+        production_closure(session, workspace, execution_cfg["library_version_ids"])
+        applied["cp2_policy"] = {"tools": pins}
+    if (execution_cfg["workflow_engine"] == "langgraph_v1" and not execution_cfg["scene_parallel"]
+            and ((agent_policy or {}).get("video_coder") or selections["stage2"]).get("provider") == "self_managed_openai"):
+        import os
+
+        if os.getenv("STUDIO_DEV_PREVIEWS") == "1":
+            from .development_workspace import probe
+
+            applied["development_workspace"] = {"version": "1.0", "image": probe(), "max_actions": 4}
+    if execution_cfg.get("script_review"):
+        if execution_cfg["workflow_engine"] != "langgraph_v1":
+            raise Error("UNSUPPORTED_CAPABILITY", "Independent script review requires LangGraph.", 422)
+        applied["script_review_version"] = "1.0"
+    if execution_cfg["workflow_engine"] == "langgraph_v1" and execution_cfg["creative_critic"]:
+        applied["critique_evidence_version"] = CRITIQUE_EVIDENCE_VERSION
+        applied["repair_fallback_version"] = "1.0"
+    if execution_cfg["workflow_engine"] == "langgraph_v1" and rollout.default_storyboard_wire_version == "2.0":
+        applied["creative_direction_version"] = CREATIVE_DIRECTION_VERSION
+        applied["stem_mix_version"] = "1.1"
+        applied["max_screenplay_scenes"] = min(36, max(3, round(request.target_duration_seconds / 3)))
     if agent_policy is not None:
         applied["agent_model_policy"] = agent_policy
     if voice_snapshot is not None:
         applied["voice_selection"] = voice_snapshot
     if references:
+        if execution_cfg["workflow_engine"] == "langgraph_v1":
+            coder = (agent_policy or {}).get("video_coder") or selections["stage2"]
+            if transport := source_transport(references, coder.get("provider"),
+                                             workspace_files=execution_cfg.get("graph_version") == "3.0.0"):
+                applied["source_transport"] = transport
         applied["reference_observations"] = references
     if skills:
         applied["skills_manifest"] = {"schema_version": "1.0.0", "state": "resolved", "skills": skills}
@@ -449,6 +520,7 @@ def enqueue(session, workspace, user, request, key, *, conf=None):
         if past.request_hash != expected or past.user_id != user:
             raise Error("IDEMPOTENCY_CONFLICT", "This request key has already been used.")
         return past
+    spending.require_remote()
     if bool(request.quote_id) != bool(request.quote_hash):
         raise Error("QUOTE_STALE", "Supply the ID and hash of the approved production quote.", 409)
     quote = require_current_quote(session, workspace_id=workspace, actor_id=user, quote_id=request.quote_id) if request.quote_id else None
@@ -524,6 +596,10 @@ def enqueue(session, workspace, user, request, key, *, conf=None):
     )
     session.add(row)
     session.flush()
+    for vid in applied["execution"].get("library_version_ids", []):
+        from .production_assets.library import bind
+
+        bind(session, workspace_id=workspace, job_id=row.id, version_id=vid, purpose="production", destination=f"assets/{vid}")
     authorize_budget_reservation(
         session,
         workspace_id=workspace,
@@ -816,6 +892,7 @@ def authorize_release(session, config, job, account, scheduled_at, publication=N
 
 
 def enqueue_publication(session, config, actor, body, key):
+    spending.require_remote()
     lock_workspace(session, actor.workspace_id)
     fingerprint = digest(body.model_dump(mode="json"))
     existing = session.scalar(

@@ -1,17 +1,20 @@
-"""Read public GitHub skill packages without running third-party installers."""
+"""Import bounded public GitHub skill packages as data for AVS security review."""
 
 import io
+import json
 import re
 import shlex
-import stat
 import zipfile
 from datetime import timedelta
+from hashlib import sha1
 from pathlib import PurePosixPath
 from time import monotonic
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 from sqlalchemy import func, select
+
+from studio import spending
 
 from .contracts import Error, digest, utcnow
 from .db import IntelligenceOperation, db, lock_row, lock_workspace, now, uid
@@ -25,11 +28,18 @@ from .skills_service import (
 from .workflow import audit
 
 REPOSITORY_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")
-DIRECTORY_PART = re.compile(r"[A-Za-z0-9_.-]{1,100}\Z")
 SHA = re.compile(r"[a-f0-9]{40}\Z")
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
-MAX_REPOSITORY = 8 * 1024 * 1024
+UNSAFE_PATH = re.compile(r"[\\:\x00-\x1f\x7f]")
+MAX_TREE_BYTES = 8 * 1024 * 1024
+MAX_DECLARATION_BYTES = 512_000
+MAX_REF_PARTS = 8
+NOTICES = {"license", "license.md", "license.txt", "copying", "notice", "notice.md", "notice.txt"}
 TYPE = "skill_import"
+
+
+def _safe_path(path):
+    return not UNSAFE_PATH.search(path) and all(part not in {"", ".", ".."} for part in path.split("/"))
 
 
 def parse_source(source: str) -> dict:
@@ -41,129 +51,225 @@ def parse_source(source: str) -> dict:
     if words[:3] == ["npx", "skills", "add"] and len(words) in (4, 6):
         location = words[3]
         if len(words) == 6:
-            if words[4] != "--skill" or not SLUG.fullmatch(words[5]):
-                raise Error("SKILL_SOURCE_INVALID", "Only the --skill selector is supported.", 422)
+            if words[4] != "--skill" or len(words[5]) > 64 or not SLUG.fullmatch(words[5]):
+                raise Error("SKILL_SOURCE_INVALID", "Enter a skill name after --skill.", 422)
             skill = words[5]
     elif len(words) == 1:
         location = words[0]
     else:
         raise Error("SKILL_SOURCE_INVALID", "Enter a public GitHub URL or a supported skills command.", 422)
-    path = location.split("/")
+
+    path = location.rstrip("/").split("/")
     if "://" in location:
-        url = urlsplit(location)
-        if url.scheme != "https" or url.netloc.lower() != "github.com" or url.query or url.fragment:
-            raise Error("SKILL_SOURCE_INVALID", "Use a public HTTPS GitHub repository URL.", 422)
-        path = url.path.strip("/").split("/")
+        try:
+            url = urlsplit(location)
+            if url.scheme != "https" or url.netloc.lower() != "github.com":
+                raise ValueError("Invalid GitHub origin")
+            path = [unquote(part, errors="strict") for part in url.path.strip("/").split("/")]
+        except ValueError as exc:
+            raise Error("SKILL_SOURCE_INVALID", "Use a public HTTPS GitHub URL.", 422) from exc
+    if len(path) >= 2:
+        path[1] = path[1].removesuffix(".git")
     if len(path) < 2 or not all(REPOSITORY_PART.fullmatch(part) for part in path[:2]):
         raise Error("SKILL_SOURCE_INVALID", "Use a valid GitHub repository and skill path.", 422)
-    commit, directory = None, None
-    if len(path) > 2:
-        if (len(path) < 5 or path[2] != "tree" or not SHA.fullmatch(path[3])
-                or any(part in {".", ".."} or not DIRECTORY_PART.fullmatch(part) for part in path[4:])):
-            raise Error("SKILL_SOURCE_INVALID", "Folder URLs must include the full Git commit hash.", 422)
-        commit, directory = path[3], "/".join(path[4:])
-    return {"repository": "/".join(path[:2]), "commit": commit, "directory": directory, "skill": skill}
 
-
-def _fetch(url, limit):
-    deadline = monotonic() + 40
-    try:
-        with httpx.Client(follow_redirects=False, trust_env=False, timeout=15) as client:
-            with client.stream("GET", url, headers={"User-Agent": "Autonomous-Video-Studio"}) as response:
-                if response.status_code != 200:
-                    raise Error("SKILL_SOURCE_UNAVAILABLE", f"GitHub returned HTTP {response.status_code}.", 422)
-                data = bytearray()
-                for chunk in response.iter_bytes(chunk_size=65536):
-                    if monotonic() > deadline:
-                        raise Error("SKILL_SOURCE_UNAVAILABLE", "The repository download timed out.", 503)
-                    if len(data) + len(chunk) > limit:
-                        raise Error("SKILL_SOURCE_TOO_LARGE", "The GitHub package exceeds its download limit.", 422)
-                    data.extend(chunk)
-                return bytes(data)
-    except httpx.RequestError as exc:
-        raise Error("SKILL_SOURCE_UNAVAILABLE", "GitHub could not be reached.", 503) from exc
-
-
-def _package(raw, source):
-    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        files = {}
-        for member in archive.infolist():
-            if member.is_dir():
-                continue
-            name = member.filename
-            parts = PurePosixPath(name).parts
-            if name.startswith("/") or "\\" in name or len(parts) < 2 or ".." in parts or ":" in name:
-                raise Error("SKILL_SOURCE_INVALID", "The repository contains an unsafe file path.", 422)
-            relative = "/".join(parts[1:])
-            if relative in files:
-                raise Error("SKILL_SOURCE_INVALID", "The repository contains duplicate paths.", 422)
-            files[relative] = member
-        candidates = [path for path in files if PurePosixPath(path).name == "SKILL.md"]
-        if len(candidates) > 250:
-            raise Error("SKILL_SOURCE_TOO_LARGE", "The repository has too many skill declarations.", 422)
-        if source["directory"]:
-            candidates = [path for path in candidates if PurePosixPath(path).parent.as_posix() == source["directory"]]
-        if source["skill"]:
-            matching = []
-            for path in candidates:
-                member = files[path]
-                if member.file_size > 128_000:
-                    continue
-                try:
-                    name = inspect_skill_markdown(archive.read(member))["frontmatter"]["name"]
-                except Error:
-                    continue
-                if name == source["skill"]:
-                    matching.append(path)
-            candidates = matching
-        if len(candidates) != 1:
-            raise Error("SKILL_SOURCE_SELECTION", "Choose a repository folder or --skill value matching one SKILL.md.", 422)
-        directory = PurePosixPath(candidates[0]).parent
-        members = [(PurePosixPath(name).relative_to(directory).as_posix(), member)
-                   for name, member in files.items() if PurePosixPath(name).is_relative_to(directory)]
-        upstream_notices = {"license", "license.md", "license.txt", "copying", "notice", "notice.md", "notice.txt"}
-        existing_names = {name.casefold() for name, _ in members}
-        if directory != PurePosixPath("."):
-            members.extend((name, member) for name, member in files.items()
-                           if name.casefold() in upstream_notices and name.casefold() not in existing_names)
-        if len(members) > MAX_SKILL_MEMBER_COUNT or sum(member.file_size for _, member in members) > MAX_SKILL_ARCHIVE_BYTES:
-            raise Error("SKILL_SOURCE_TOO_LARGE", "The selected skill exceeds package limits.", 422)
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as package:
-            for name, member in sorted(members):
-                mode = stat.S_IFMT(member.external_attr >> 16)
-                if mode not in (0, stat.S_IFREG) or member.flag_bits & 1:
-                    raise Error("SKILL_SOURCE_INVALID", "The selected skill contains unsupported file types.", 422)
-                package.writestr(zipfile.ZipInfo(name), archive.read(member))
-    parsed = inspect_skill_zip(buffer.getvalue())
-    if source["skill"] and parsed["frontmatter"]["name"] != source["skill"]:
-        raise Error("SKILL_SOURCE_SELECTION", "The selected SKILL.md name does not match the requested skill.", 422)
+    parsed = {"repository": "/".join(path[:2]), "commit": None, "directory": None, "skill": skill}
+    if len(path) == 2:
+        return parsed
+    kind = path[2]
+    if (len(path) < 4 or kind not in {"tree", "blob"} or not _safe_path(path[3])
+            or any("/" in part or not _safe_path(part) for part in path[4:])
+            or (kind == "blob" and (len(path) < 5 or path[-1] != "SKILL.md"))):
+        raise Error("SKILL_SOURCE_INVALID", "Paste a repository, skill folder, or SKILL.md link from GitHub.", 422)
+    directory = path[4:-1] if kind == "blob" else path[4:]
+    if kind == "blob":
+        parsed["exact"] = True
+    if SHA.fullmatch(path[3]):
+        parsed.update(commit=path[3], directory="/".join(directory) or None)
+    else:
+        parsed["ref_path"] = [path[3], *directory]
     return parsed
 
 
-def load_source(source):
-    import json
-
-    repo = source["repository"]
+def _fetch(client, url, limit, deadline):
+    if monotonic() >= deadline:
+        raise Error("SKILL_SOURCE_UNAVAILABLE", "The GitHub import timed out. Try again.", 503)
     try:
-        if not (commit := source["commit"]):
-            commits = json.loads(_fetch(f"https://api.github.com/repos/{repo}/commits?per_page=1", 256 * 1024))
-            commit = commits[0]["sha"]
-        if not isinstance(commit, str) or not SHA.fullmatch(commit):
-            raise ValueError("Invalid upstream commit.")
-        raw = _fetch(f"https://codeload.github.com/{repo}/zip/{commit}", MAX_REPOSITORY)
-        parsed = _package(raw, source)
-    except (ValueError, IndexError, KeyError, TypeError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
+        with client.stream("GET", url) as response:
+            if response.status_code == 404:
+                raise Error("SKILL_SOURCE_NOT_FOUND", "Check that the GitHub repository, ref, and skill path are public.", 422)
+            if response.status_code in (403, 429):
+                raise Error("SKILL_SOURCE_UNAVAILABLE", "GitHub denied or rate-limited the request. Try again later.", 503)
+            if response.status_code != 200:
+                raise Error("SKILL_SOURCE_UNAVAILABLE", "GitHub could not provide the skill files. Try again.", 503)
+            data = bytearray()
+            for chunk in response.iter_bytes():
+                if monotonic() >= deadline:
+                    raise Error("SKILL_SOURCE_UNAVAILABLE", "The GitHub import timed out. Try again.", 503)
+                if len(data) + len(chunk) > limit:
+                    raise Error("SKILL_SOURCE_TOO_LARGE", "The GitHub response exceeded its download limit.", 422)
+                data.extend(chunk)
+            return bytes(data)
+    except httpx.RequestError as exc:
+        raise Error("SKILL_SOURCE_UNAVAILABLE", "GitHub could not be reached. Try again.", 503) from exc
+
+
+def _resolve_commit(read, api, source):
+    if source["commit"]:
+        return source["commit"], source["directory"]
+    parts = source.get("ref_path", [])
+    # GitHub folder links can contain refs such as release/v2. Try longer refs
+    # only if the shorter prefix does not resolve, within a bounded lookup budget.
+    ref_lengths = range(1, min(len(parts), MAX_REF_PARTS) + 1) if parts else (0,)
+    for end in ref_lengths:
+        query = "?per_page=1"
+        if end:
+            query += "&sha=" + quote("/".join(parts[:end]), safe="")
+        try:
+            commit = json.loads(read(f"{api}/commits{query}", 256 * 1024))[0]["sha"]
+        except Error as exc:
+            if exc.code != "SKILL_SOURCE_NOT_FOUND" or not end:
+                raise
+            continue
+        if not SHA.fullmatch(commit):
+            raise ValueError("Invalid upstream commit")
+        return commit, "/".join(parts[end:]) or None
+    raise Error("SKILL_SOURCE_NOT_FOUND", "GitHub could not find that branch or tag. Check the link and try again.", 422)
+
+
+def _read_blob(read, base, path, entry, limit):
+    if entry["type"] != "blob" or entry["mode"] not in {"100644", "100755"} or not _safe_path(path):
+        raise Error("SKILL_SOURCE_INVALID", "The selected skill contains an unsafe path or unsupported file type.", 422)
+    size = entry["size"]
+    if not isinstance(size, int) or not 0 <= size <= limit:
+        raise Error("SKILL_SOURCE_TOO_LARGE", "The selected skill exceeds package limits.", 422)
+    data = read(f"{base}/{quote(path)}", size)
+    if len(data) != size or sha1(f"blob {size}\0".encode() + data).hexdigest() != entry["sha"]:
+        raise Error("SKILL_SOURCE_INVALID", "A downloaded file did not match the pinned GitHub commit.", 422)
+    return data
+
+
+def _select_declarations(files, directory, exact):
+    declaration = f"{directory}/SKILL.md" if directory else "SKILL.md"
+    if exact or (directory is not None and declaration in files):
+        return [declaration] if declaration in files else []
+    prefix = f"{directory}/" if directory else ""
+    return sorted(path for path in files if path.startswith(prefix) and PurePosixPath(path).name == "SKILL.md")
+
+
+def _build_package(files, path, declarations, read_blob):
+    parent = PurePosixPath(path).parent
+    other_skills = {directory for other in declarations
+                    if parent in (directory := PurePosixPath(other).parent).parents}
+    members = {}
+    for name, entry in files.items():
+        upstream_path = PurePosixPath(name)
+        if upstream_path.is_relative_to(parent) and not other_skills.intersection(upstream_path.parents):
+            members[upstream_path.relative_to(parent).as_posix()] = name, entry
+    existing = {name.casefold() for name in members}
+    for name, entry in files.items():
+        if name.casefold() in NOTICES and name.casefold() not in existing:
+            members[name] = name, entry
+    if any(entry["type"] != "blob" or entry["mode"] not in {"100644", "100755"} for _, entry in members.values()):
+        raise Error("SKILL_SOURCE_INVALID", "The selected skill contains an unsupported file type.", 422)
+    if (len(members) > MAX_SKILL_MEMBER_COUNT
+            or sum(entry["size"] for _, entry in members.values()) > MAX_SKILL_ARCHIVE_BYTES):
+        raise Error("SKILL_SOURCE_TOO_LARGE", "The selected skill exceeds package limits.", 422)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as package:
+        for name, (upstream, entry) in sorted(members.items()):
+            limit = MAX_DECLARATION_BYTES if name == "SKILL.md" else MAX_SKILL_ARCHIVE_BYTES
+            data = read_blob(upstream, entry, limit)
+            if data.startswith(b"version https://git-lfs.github.com/spec/v1\n"):
+                raise Error(
+                    "SKILL_SOURCE_LFS",
+                    "This skill contains Git LFS files. Upload the skill folder or ZIP with the actual files included.",
+                    422,
+                )
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = int(entry["mode"], 8) << 16
+            package.writestr(info, data)
+    return inspect_skill_zip(buffer.getvalue())
+
+
+def load_source(source):
+    repo = source["repository"]
+    api = f"https://api.github.com/repos/{repo}"
+    deadline = monotonic() + 55
+    try:
+        with spending.http_client(
+            follow_redirects=False, trust_env=False, timeout=10,
+            headers={"User-Agent": "Autonomous-Video-Studio", "X-GitHub-Api-Version": "2026-03-10"},
+        ) as client:
+            def read(url, limit):
+                return _fetch(client, url, limit, deadline)
+
+            commit, directory = _resolve_commit(read, api, source)
+            tree = json.loads(read(f"{api}/git/trees/{commit}?recursive=1", MAX_TREE_BYTES))
+            if tree["truncated"]:
+                raise Error("SKILL_SOURCE_TOO_LARGE", "GitHub could not list this entire repository. Upload the skill folder instead.", 422)
+            files = {}
+            for entry in tree["tree"]:
+                path = entry["path"]
+                if entry["type"] != "tree":
+                    if not _safe_path(path) or path in files:
+                        raise ValueError("Invalid repository path")
+                    files[path] = entry
+            declarations = _select_declarations(files, directory, source.get("exact"))
+            if len(declarations) > MAX_SKILL_MEMBER_COUNT:
+                raise Error("SKILL_SOURCE_TOO_LARGE", "This search found too many skills. Paste a direct SKILL.md link.", 422)
+
+            provenance = {"repository": f"https://github.com/{repo}", "commit": commit}
+            raw_base = f"https://raw.githubusercontent.com/{repo}/{commit}"
+            cached = {}
+
+            def read_blob(path, entry, limit):
+                if path in cached:
+                    return cached[path]
+                return _read_blob(read, raw_base, path, entry, limit)
+
+            if source["skill"]:
+                matches = []
+                remaining = MAX_SKILL_ARCHIVE_BYTES
+                for path in declarations:
+                    entry = files[path]
+                    size = entry.get("size", 0)
+                    if entry["mode"] not in {"100644", "100755"} or not 0 < size <= MAX_DECLARATION_BYTES:
+                        continue
+                    remaining -= size
+                    if remaining < 0:
+                        raise Error("SKILL_SOURCE_TOO_LARGE", "This search is too large. Paste a direct SKILL.md link.", 422)
+                    blob = read_blob(path, entry, MAX_DECLARATION_BYTES)
+                    try:
+                        slug = inspect_skill_markdown(blob)["frontmatter"]["name"]
+                    except Error:
+                        continue
+                    if slug == source["skill"]:
+                        matches.append(path)
+                        cached[path] = blob
+                declarations = matches
+            if not declarations:
+                raise Error("SKILL_SOURCE_SELECTION", "No matching SKILL.md was found. Check the link or skill name.", 422)
+            if len(declarations) > 1:
+                choices = [{"path": path, "source": f"{provenance['repository']}/blob/{commit}/{quote(path)}"}
+                           for path in declarations]
+                if any(len(choice["source"]) > 600 for choice in choices):
+                    raise Error("SKILL_SOURCE_TOO_LARGE", "A skill path is too long to import. Upload its folder instead.", 422)
+                return provenance | {"choices": choices}
+            # Do not include a separate nested skill in the selected skill archive.
+            nested = [path for path in files if PurePosixPath(path).name == "SKILL.md"]
+            parsed = _build_package(files, declarations[0], nested, read_blob)
+    except (ValueError, IndexError, KeyError, TypeError, zipfile.BadZipFile, RuntimeError) as exc:
         raise Error("SKILL_SOURCE_INVALID", "GitHub did not return a readable skill package.", 422) from exc
-    parsed["frontmatter"] = parsed["frontmatter"] | {
-        "source_repository": f"https://github.com/{repo}", "source_commit": commit,
-    }
+    parsed["frontmatter"] |= {"source_repository": provenance["repository"], "source_commit": commit}
     if not parsed["frontmatter"].get("license"):
         parsed["frontmatter"]["license"] = "Unspecified upstream license"
     return parsed
 
 
 def enqueue_source(session, actor, body, key):
+    spending.require_remote()
     lock_workspace(session, actor.workspace_id)
     source = parse_source(body.source)
     payload = source | {"scope": body.scope}
@@ -193,10 +299,12 @@ def enqueue_source(session, actor, body, key):
 
 
 def source_view(row):
-    return {"schema_version": "1.0", "id": row.id, "status": row.status, "result": row.result, "error": row.error}
+    return {"schema_version": "1.1", "id": row.id, "status": row.status, "result": row.result, "error": row.error}
 
 
 def process_skill_source(conf):
+    if spending.no_spend():
+        return False
     with db(conf) as session:
         candidate = session.execute(select(IntelligenceOperation.id, IntelligenceOperation.workspace_id).where(
             IntelligenceOperation.operation_type == TYPE, IntelligenceOperation.status.in_(("queued", "running")),
@@ -228,7 +336,9 @@ def process_skill_source(conf):
         row = lock_row(session, IntelligenceOperation, identifier)
         if not row or row.lease_token != token:
             return True
-        if parsed is not None:
+        if parsed is not None and "choices" in parsed:
+            row.result = parsed
+        elif parsed is not None:
             try:
                 with session.begin_nested():
                     saved = save_skill_package(session, conf, workspace_id=workspace_id, actor_id=row.requested_by,

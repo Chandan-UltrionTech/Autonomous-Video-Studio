@@ -217,6 +217,7 @@ export function FinalReviewWorkspace({
     | undefined;
   const videoStream = probe?.streams?.find((stream) => stream.codec_type === "video");
   const audioPresent = probe?.streams?.some((stream) => stream.codec_type === "audio");
+  const audioAnalysis = selectedVersion.qa?.analysis as { integrated_loudness_lufs?: number; true_peak_dbtp?: number; near_static_intervals?: { start_seconds: number; end_seconds: number; quiet_overlap_seconds?: number }[] } | undefined;
   const probeDuration = Number(probe?.format?.duration);
   const rateParts = videoStream?.r_frame_rate?.split("/").map(Number);
   const fps =
@@ -237,7 +238,11 @@ export function FinalReviewWorkspace({
     | {
         technical_passed?: boolean;
         measured_findings?: { dimension: string; status: string; detail: string }[];
-        subjective_judgments?: { issue_id: string; summary: string; evidence_timestamps_seconds?: number[] }[];
+        subjective_judgments?: {
+          issue_id: string; summary: string; evidence_timestamps_seconds?: number[];
+          criterion?: string; severity?: string; confidence?: number;
+        }[];
+        coverage?: { samples: unknown[]; audio: "measured_levels" | "absent" | "unassessed"; full_av_review: false; budget_limited?: boolean };
         note?: string;
       }
     | undefined;
@@ -478,6 +483,16 @@ export function FinalReviewWorkspace({
                     {safeZone ? "Hide safe zone" : "Show safe zone"}
                   </Button>
                 ) : null}
+                {downloadHref && (
+                  <a
+                    href={`/api/v1/videos/${encodeURIComponent(video.id)}/versions/${encodeURIComponent(selectedVersion.id)}/evidence`}
+                    download
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--color-border-strong)] px-3 text-[13px] font-medium hover:bg-[var(--color-surface-muted)]"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Evidence ZIP
+                  </a>
+                )}
                 {downloadHref ? (
                   <a
                     href={downloadHref}
@@ -492,7 +507,7 @@ export function FinalReviewWorkspace({
             </div>
 
             {videoSrc ? (
-              <div className="bg-[#14232b] p-4 sm:p-6">
+              <div className="bg-[var(--color-stage-dark)] p-4 sm:p-6">
                 <div
                   className={`relative mx-auto overflow-hidden rounded-[8px] bg-black ${
                     isPortrait ? "aspect-[9/16] max-w-[330px]" : "aspect-video w-full"
@@ -526,17 +541,17 @@ export function FinalReviewWorkspace({
                   {safeZone ? (
                     <div
                       aria-label="Safe-zone overlay"
-                      className="safe-zone pointer-events-none absolute inset-x-[9%] top-[11%] bottom-[17%] border-2 border-dashed border-[#f0fdff] shadow-[0_0_0_1px_rgba(27,41,38,0.65)]"
+                      className="safe-zone pointer-events-none absolute inset-x-[9%] top-[11%] bottom-[17%] border-2 border-dashed border-[var(--color-safe-zone-bright)] shadow-[var(--shadow-sm)]"
                     >
-                      <span className="inline-block rounded-[4px] bg-[#14232b]/85 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      <span className="inline-block rounded-[4px] bg-[var(--color-stage-overlay-strong)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-on-primary)]">
                         Safe framing zone
                       </span>
                     </div>
                   ) : null}
                 </div>
                 {captionsSrc ? (
-                  <p className="mt-3 text-center text-[12px] text-[#dbe6e2]">
-                    Captions track attached (.vtt) — verify timing and readability against the safe zone.
+                  <p className="mt-3 text-center text-[12px] text-[var(--color-stage-ink)]">
+                    Captions track attached (.vtt). Check timing and safe zone.
                   </p>
                 ) : null}
               </div>
@@ -603,7 +618,7 @@ export function FinalReviewWorkspace({
                         </span>
                       </div>
                       <span className="tabular-nums text-[12px] text-[var(--color-text-muted)]">
-                        {formatTimestamp(scene.start_seconds)} – {formatTimestamp(scene.end_seconds)}
+                        {formatTimestamp(scene.start_seconds)} to {formatTimestamp(scene.end_seconds)}
                       </span>
                     </div>
                     {scene.narration ? (
@@ -639,7 +654,7 @@ export function FinalReviewWorkspace({
                   ) : (
                     <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  <span>{selectedVersion.qa.passed ? "Automated QA passed" : "QA issues detected"}</span>
+                  <span>{selectedVersion.qa.passed ? "Technical QA passed" : "Technical QA issues detected"}</span>
                 </Badge>
               ) : null}
             </div>
@@ -671,13 +686,35 @@ export function FinalReviewWorkspace({
                   {audioPresent === undefined ? "—" : audioPresent ? "Present" : "Absent"}
                 </dd>
               </div>
+              {audioAnalysis?.near_static_intervals?.length ? (
+                <div>
+                  <dt>Near-static holds · check intended timing</dt>
+                  <dd>{audioAnalysis.near_static_intervals.map((hold, i) => (
+                    <div key={i}>{hold.start_seconds.toFixed(2)} to {hold.end_seconds.toFixed(2)} s
+                      {hold.quiet_overlap_seconds ? ` (${hold.quiet_overlap_seconds.toFixed(2)} s quiet)` : ""}
+                    </div>
+                  ))}</dd>
+                </div>
+              ) : null}
+              {typeof audioAnalysis?.integrated_loudness_lufs === "number" ? (
+                <div>
+                  <dt className="text-[11px] text-[var(--color-text-muted)]">Integrated loudness</dt>
+                  <dd className="tabular-nums font-semibold">{audioAnalysis.integrated_loudness_lufs.toFixed(1)} LUFS</dd>
+                </div>
+              ) : null}
+              {typeof audioAnalysis?.true_peak_dbtp === "number" ? (
+                <div>
+                  <dt className="text-[11px] text-[var(--color-text-muted)]">True peak</dt>
+                  <dd className="tabular-nums font-semibold">{audioAnalysis.true_peak_dbtp.toFixed(1)} dBTP</dd>
+                </div>
+              ) : null}
             </dl>
 
             {qaErrors.map((err) => (
               <div
                 key={err}
                 role="alert"
-                className="rounded-[8px] border border-[#e9bcbc] bg-[var(--color-danger-soft)] px-3 py-2 text-[13px] text-[var(--color-danger-ink)]"
+                className="rounded-[8px] border border-[var(--color-border-danger)] bg-[var(--color-danger-soft)] px-3 py-2 text-[13px] text-[var(--color-danger-ink)]"
               >
                 {err}
               </div>
@@ -686,7 +723,7 @@ export function FinalReviewWorkspace({
             {[...new Set([...qaWarnings, ...qaBlockers])].map((warn) => (
               <div
                 key={warn}
-                className="rounded-[8px] border border-[#ebd1a1] bg-[var(--color-warning-soft)] px-3 py-2 text-[13px] text-[var(--color-warning-ink)]"
+                className="rounded-[8px] border border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] px-3 py-2 text-[13px] text-[var(--color-warning-ink)]"
               >
                 {warn}
               </div>
@@ -713,12 +750,27 @@ export function FinalReviewWorkspace({
               </div>
             ) : null}
 
+            {creativeQa?.coverage ? (
+              <p className="text-sm text-[var(--color-text-muted)]">
+                {creativeQa.coverage.budget_limited ? "The remaining budget could not cover frame-based creative review." :
+                  creativeQa.coverage.samples.length > 0 ? `Creative review inspected ${creativeQa.coverage.samples.length} frame samples.` :
+                    "Creative review used technical measurements."}{" "}
+                {creativeQa.coverage.audio === "measured_levels" ? "Audio levels were measured." :
+                  creativeQa.coverage.audio === "absent" ? "The video has no audio track." : "Audio quality is unassessed."}{" "}
+                Watch the full video to assess motion, editing, and sound.
+              </p>
+            ) : null}
+
             {creativeQa?.subjective_judgments?.length ? (
               <div className="space-y-2 border-t border-[var(--color-border)] pt-2">
                 <h3 className="text-[13px] font-semibold">Creative findings</h3>
                 <ul className="space-y-2 text-sm">
                   {creativeQa.subjective_judgments.map((finding) => (
                     <li key={finding.issue_id}>
+                      {finding.criterion ? <span className="block text-xs text-[var(--color-text-muted)]">
+                        {labelWords(finding.criterion)} · {finding.severity}
+                        {typeof finding.confidence === "number" ? ` · ${Math.round(finding.confidence * 100)}% model confidence` : ""}
+                      </span> : null}
                       {finding.summary}
                       {finding.evidence_timestamps_seconds?.map((seconds) => (
                         <button type="button" key={seconds} className="ml-2 underline"
@@ -740,7 +792,7 @@ export function FinalReviewWorkspace({
             {/* Immutable SHA-256 Checksum */}
             <div className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
+                <span className="text-[12px] font-medium text-[var(--color-text-muted)]">
                   Immutable SHA-256 checksum
                 </span>
                 <button
@@ -1041,7 +1093,7 @@ export function FinalReviewWorkspace({
               {validationError ? (
                 <div
                   role="alert"
-                  className="rounded-[8px] border border-[#e9bcbc] bg-[var(--color-danger-soft)] px-3 py-2 text-[13px] text-[var(--color-danger-ink)]"
+                  className="rounded-[8px] border border-[var(--color-border-danger)] bg-[var(--color-danger-soft)] px-3 py-2 text-[13px] text-[var(--color-danger-ink)]"
                 >
                   {validationError}
                 </div>
@@ -1050,7 +1102,7 @@ export function FinalReviewWorkspace({
               {decisionSuccess ? (
                 <div
                   role="status"
-                  className="rounded-[8px] border border-[#b8dacb] bg-[var(--color-success-soft)] px-3 py-2 text-[13px] font-medium text-[var(--color-success-ink)]"
+                  className="rounded-[8px] border border-[var(--color-border-success)] bg-[var(--color-success-soft)] px-3 py-2 text-[13px] font-medium text-[var(--color-success-ink)]"
                 >
                   {decisionSuccess}
                 </div>
@@ -1159,7 +1211,7 @@ export function FinalReviewWorkspace({
                   {publishMutation.isSuccess ? (
                     <div
                       role="status"
-                      className="rounded-[8px] border border-[#b8dacb] bg-[var(--color-success-soft)] px-3 py-2 text-[13px] text-[var(--color-success-ink)]"
+                      className="rounded-[8px] border border-[var(--color-border-success)] bg-[var(--color-success-soft)] px-3 py-2 text-[13px] text-[var(--color-success-ink)]"
                     >
                       Publication queued.{" "}
                       <Link to="/publishing" className="font-semibold underline">
@@ -1263,8 +1315,8 @@ export function FinalReviewWorkspace({
                     <p className="text-[13px] text-[var(--color-text)]">{rev.comments}</p>
                   ) : null}
                   {rev.asset_hash ? (
-                    <p className="font-mono text-[11px] text-[var(--color-text-muted)]">
-                      Bound SHA-256: {rev.asset_hash.slice(0, 16)}…
+                    <p className="text-[12px] text-[var(--color-text-muted)]">
+                      Bound SHA-256: <code className="font-mono">{rev.asset_hash.slice(0, 16)}…</code>
                     </p>
                   ) : null}
                 </li>

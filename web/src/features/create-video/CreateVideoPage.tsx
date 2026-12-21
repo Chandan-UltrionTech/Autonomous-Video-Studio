@@ -51,6 +51,7 @@ import {
 } from "./types";
 import { StylePreviews } from "../../style-previews";
 import { VoiceBrowserPanel } from "../../voice-browser";
+import { LocalRehearsal } from "./LocalRehearsal";
 
 const STEPS: StepItem[] = [
   { id: "idea", label: "Idea", hint: "Topic or discovery" },
@@ -61,6 +62,7 @@ const STEPS: StepItem[] = [
 
 function CreateVideoWizard() {
   const {
+    identity,
     isAdmin,
     state,
     updateState,
@@ -72,7 +74,6 @@ function CreateVideoWizard() {
     resetFormDraft,
     stepValidationError,
     providers,
-    agentCapabilities,
     readiness,
     skills,
     productionPresets,
@@ -105,7 +106,9 @@ function CreateVideoWizard() {
   const [customTab, setCustomTab] = useState("models");
 
   const discoverMutation = useMutation({
-    mutationFn: () => discoverIdeas({ region: state.region || undefined, audience: state.audience || undefined }, setPendingDiscoveryId),
+    mutationFn: () => discoverIdeas(
+      { region: state.region || undefined, audience: state.audience || undefined }, setPendingDiscoveryId, pendingDiscoveryId,
+    ),
     onMutate: () => {
       setDiscoveredTopics([]);
       setDiscoveryId(null);
@@ -119,7 +122,6 @@ function CreateVideoWizard() {
         ? `Fetched ${formatDateTime(result.generated_at)} from live sources.`
         : "No source-backed ideas matched this search.");
     },
-    onSettled: () => setPendingDiscoveryId(null),
   });
   const cancelDiscovery = useMutation({
     mutationFn: cancelIdeaDiscovery,
@@ -134,12 +136,13 @@ function CreateVideoWizard() {
 
   const attachedRefsCount =
     state.referenceAssetIds.length || (draftSession?.assets?.length ?? 0);
+  const critiqueQuote = quoteRecord?.quote.assumptions?.line_items?.find(item => item.category === "creative_critique");
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Create video"
-        subtitle="Turn an idea and visual references into an authored, human-reviewed video."
+        subtitle="Brief, look, engine, then launch."
         actions={
           <Button variant="ghost" size="sm" onClick={resetFormDraft}>
             Reset draft
@@ -147,10 +150,10 @@ function CreateVideoWizard() {
         }
       />
 
-      {readiness && !readiness.can_create_videos ? (
+      {readiness && !readiness.can_create_videos && !identity?.no_spend && !readiness.no_spend ? (
         <Surface
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 border-[#ebd1a1] bg-[var(--color-warning-soft)]"
+          className="flex flex-wrap items-center justify-between gap-3 border-[var(--color-border-warning)] bg-[var(--color-warning-soft)]"
         >
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
@@ -161,8 +164,8 @@ function CreateVideoWizard() {
               <p className="text-[13px] text-[var(--color-text)]">{readiness.summary}</p>
             </div>
           </div>
-          <Link to="/connections">
-            <Button variant="outline" size="sm" className="bg-white">
+          <Link to="/connections/ai">
+            <Button variant="outline" size="sm">
               Open Connections
             </Button>
           </Link>
@@ -179,7 +182,7 @@ function CreateVideoWizard() {
       {stepValidationError ? (
         <div
           role="alert"
-          className="rounded-[8px] border border-[#e9bcbc] bg-[var(--color-danger-soft)] px-4 py-3 text-[14px] font-medium text-[var(--color-danger-ink)]"
+          className="rounded-[8px] border border-[var(--color-border-danger)] bg-[var(--color-danger-soft)] px-4 py-3 text-[14px] font-medium text-[var(--color-danger-ink)]"
         >
           {stepValidationError}
         </div>
@@ -194,7 +197,8 @@ function CreateVideoWizard() {
               <div>
                 <h2 className="text-[18px] font-semibold text-[var(--color-text)]">1. Start with your idea</h2>
                 <p className="mt-1 text-[14px] text-[var(--color-text-muted)]">
-                  Describe what the video is about, or let {PRODUCT_INITIALS} fetch verified topic ideas from real feeds before writing a script.
+                  {identity?.no_spend ? "Draft an idea and try local voice rehearsal."
+                    : "Write your topic, or pull source-backed ideas."}
                 </p>
               </div>
 
@@ -215,7 +219,7 @@ function CreateVideoWizard() {
                     <span>I have an idea</span>
                   </div>
                   <p className="mt-1 text-[13px] text-[var(--color-text-muted)]">
-                    Write a topic, script prompt, or creative brief directly.
+                    Write a topic or brief.
                   </p>
                 </button>
 
@@ -235,7 +239,7 @@ function CreateVideoWizard() {
                     <span>Find an idea for me</span>
                   </div>
                   <p className="mt-1 text-[13px] text-[var(--color-text-muted)]">
-                    Find source-backed topics for your selected region.
+                    Pull verified topics.
                   </p>
                 </button>
               </div>
@@ -245,12 +249,13 @@ function CreateVideoWizard() {
                   <div className="flex flex-wrap items-end justify-between gap-3">
                     <Button
                       variant="primary"
+                      disabled={identity?.no_spend}
                       onClick={() => discoverMutation.mutate()}
                       pending={discoverMutation.isPending}
                       pendingText="Searching real sources..."
                     >
                       <Sparkles className="h-4 w-4" aria-hidden="true" />
-                      <span>Find verified topics</span>
+                      <span>{pendingDiscoveryId ? "Check discovery results" : "Find verified topics"}</span>
                     </Button>
                     {pendingDiscoveryId ? (
                       <Button variant="outline" pending={cancelDiscovery.isPending}
@@ -333,14 +338,14 @@ function CreateVideoWizard() {
                     setDevelopCandidate(null);
                   }} />
               ) : null}
-              <FormField label="Video genre" helper="Sets creative direction for the selected idea.">
+              <FormField label="Video genre" helper="Sets creative direction.">
                 {({ id }) => (
                   <SelectNative
                     id={id}
                     value={state.genre}
                     onChange={(e) => updateState({ genre: e.target.value })}
                   >
-                    <option value="">Choose a genre...</option>
+                    <option value="">Choose a genre…</option>
                     {GENRE_OPTIONS.map((g) => (
                       <option key={g.value} value={g.value}>
                         {g.label}
@@ -353,7 +358,7 @@ function CreateVideoWizard() {
               <FormField
                 label="Topic or video idea"
                 optional={Boolean(state.genre || state.brief)}
-                helper={`Tell ${PRODUCT_INITIALS} what question to answer or story to tell. Leave blank only if you chose a discovery genre above.`}
+                helper="What question to answer or story to tell."
               >
                 {({ id, describedBy }) => (
                   <Textarea
@@ -367,10 +372,11 @@ function CreateVideoWizard() {
                 )}
               </FormField>
 
+              {identity?.no_spend && <LocalRehearsal topic={state.topic} target={state.targetDurationSeconds} aspect={state.aspectRatio} />}
               <FormField
                 label="Display title"
                 optional
-                helper="Give your video a recognizable title right away, or leave blank to derive cleanly from your topic."
+                helper="Optional short name for Studio."
               >
                 {({ id, describedBy }) => (
                   <Input
@@ -387,7 +393,7 @@ function CreateVideoWizard() {
               <FormField
                 label="Creative brief & screenplay notes"
                 optional
-                helper="Specify storytelling beats, tone, things to avoid, or calls to action."
+                helper="Beats, tone, or call to action."
               >
                 {({ id, describedBy }) => (
                   <Textarea
@@ -471,7 +477,7 @@ function CreateVideoWizard() {
                       2. Visual style, format & length
                     </h2>
                     <p className="mt-1 text-[14px] text-[var(--color-text-muted)]">
-                      Choose how scenes are authored, frame proportions, and target runtime.
+                      Pick the look, frame, and runtime.
                     </p>
                   </div>
                   <Button variant="outline" size="sm" onClick={() => setStyleGalleryOpen(true)}>
@@ -521,7 +527,7 @@ function CreateVideoWizard() {
                       >
                         {ASPECT_RATIO_OPTIONS.map((ar) => (
                           <option key={ar.value} value={ar.value}>
-                            {ar.label} — {ar.summary}
+                            {ar.label} ({ar.summary})
                           </option>
                         ))}
                       </SelectNative>
@@ -592,7 +598,7 @@ function CreateVideoWizard() {
                   3. Production engine & safeguards
                 </h2>
                 <p className="mt-1 text-[14px] text-[var(--color-text-muted)]">
-                  Use workspace defaults automatically or take direct control over models, thinking levels, agent orchestration, and spend caps.
+                  Keep workspace defaults, or tune models and limits.
                 </p>
               </div>
 
@@ -944,7 +950,11 @@ function CreateVideoWizard() {
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label className="inline-flex cursor-pointer items-center gap-2 text-[13px]">
                         <Switch checked={state.multiAgentStage1} onCheckedChange={(v) => updateState({ multiAgentStage1: v })} />
-                        <span>Multi-agent script critique & research</span>
+                        <span>Multi-agent research</span>
+                      </label>
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-[13px]">
+                        <Switch checked={state.scriptReview} onCheckedChange={(v) => updateState({ scriptReview: v })} />
+                        <span>Independent script review (one critic call per draft)</span>
                       </label>
                       <label className="inline-flex cursor-pointer items-center gap-2 text-[13px]">
                         <Switch checked={state.sceneParallel} onCheckedChange={(v) => updateState({ sceneParallel: v })} />
@@ -960,12 +970,106 @@ function CreateVideoWizard() {
                       </label>
                     </div>
 
+                    <fieldset className="space-y-3 border-t border-[var(--color-border)] pt-3" aria-describedby="cp2-help">
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] font-semibold">
+                        <Switch
+                          checked={state.creativeProduction2}
+                          onCheckedChange={(v) => updateState({ creativeProduction2: v })}
+                          aria-label="Creative Production 2.0"
+                        />
+                        <span>Creative Production 2.0 (concept alternatives, technical consultation, evidence-based candidate selection)</span>
+                      </label>
+                      <p id="cp2-help" className="text-[12px] text-[var(--color-text-muted)]">
+                        Each extra concept and critic pass is a separate model call included in the quote. Director mode pauses for your concept choice.
+                      </p>
+                      {state.creativeProduction2 ? (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                          <label className="text-[13px]">
+                            <span className="mb-1 block">Mode</span>
+                            <select
+                              className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1"
+                              value={state.creativeMode}
+                              onChange={(e) => updateState({ creativeMode: e.target.value as "autonomous" | "director" })}
+                            >
+                              <option value="autonomous">Autonomous</option>
+                              <option value="director">Director (I choose)</option>
+                            </select>
+                          </label>
+                          <label className="text-[13px]">
+                            <span className="mb-1 block">Quality preset</span>
+                            <select
+                              className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1"
+                              value={state.qualityPreset}
+                              onChange={(e) => updateState({ qualityPreset: e.target.value as "fast" | "balanced" | "studio" | "custom" })}
+                            >
+                              <option value="fast">Fast</option>
+                              <option value="balanced">Balanced</option>
+                              <option value="studio">Studio</option>
+                              <option value="custom">Custom</option>
+                            </select>
+                          </label>
+                          <label className="text-[13px]">
+                            <span className="mb-1 block">Concepts</span>
+                            <input
+                              type="number" min={1} max={5}
+                              className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1"
+                              value={state.conceptCount}
+                              disabled={state.qualityPreset === "fast"}
+                              onChange={(e) => updateState({ conceptCount: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })}
+                            />
+                          </label>
+                          <label className="text-[13px]">
+                            <span className="mb-1 block">Max coding turns</span>
+                            <input
+                              type="number" min={1} max={64}
+                              className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1"
+                              value={state.maxTurns}
+                              onChange={(e) => updateState({ maxTurns: Math.max(1, Math.min(64, Number(e.target.value) || 1)) })}
+                            />
+                          </label>
+                          <label className="space-y-1 text-[13px] sm:col-span-4">
+                            <span className="block font-semibold">Production renderer</span>
+                            <select className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1.5"
+                              value={state.requiredRuntime}
+                              onChange={(e) => updateState({ requiredRuntime: e.target.value as typeof state.requiredRuntime })}>
+                              <option value="auto">Automatic (agent chooses)</option>
+                              <option value="manim">Manim (math animation)</option>
+                              <option value="remotion">Remotion (motion graphics)</option>
+                              <option value="webgl_three_gsap">Three.js and GSAP (3D)</option>
+                              <option value="web_canvas">Web Canvas (2D)</option>
+                              <option value="python_frame">Python frame renderer</option>
+                            </select>
+                            <span className="block text-[12px] text-[var(--color-text-muted)]">
+                              A required renderer stops the job if unavailable. Manim, Remotion and 3D require a managed hybrid provider.
+                              Manim and Remotion require parallel scenes off.
+                            </span>
+                          </label>
+                          <div className="space-y-1 sm:col-span-4">
+                            <label className="inline-flex items-center gap-2 text-[13px] font-semibold">
+                              <Switch aria-label="Review rendered video and audio" checked={state.nativeReview}
+                                disabled={!state.nativeReview && (identity?.no_spend || !providers.some((p) =>
+                                  p.provider_id === "gemini" && ["ready", "untested"].includes(p.status)))}
+                                onCheckedChange={(nativeReview) => updateState({ nativeReview })} />
+                              Review rendered video and audio
+                            </label>
+                            <p className="text-[12px] text-[var(--color-text-muted)]">
+                              Sends each cut to Gemini 3.5 Flash Lite for a paid review within the production budget.
+                              Requires a Gemini connection and spending enabled. Publishing still requires approval.
+                            </p>
+                          </div>
+                        </div>
+                      ) : null}
+                    </fieldset>
+
                     {skills.length > 0 ? (
                       <div className="space-y-2 border-t border-[var(--color-border)] pt-3">
                         <p className="text-[13px] font-semibold text-[var(--color-text)]">
-                          Attach agent skills ({agentCapabilities ? "verified" : "catalog"})
+                          Add optional skills (up to 4)
                         </p>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <p className="text-[12px] text-[var(--color-text-muted)]">
+                          AVS applies required skills based on your genre, brief, and video references.
+                        </p>
+                        <div className="grid max-h-80 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
                           {skills.map((skill) => {
                             const checked = state.skillIds.includes(skill.id);
                             return (
@@ -976,6 +1080,7 @@ function CreateVideoWizard() {
                                 <input
                                   type="checkbox"
                                   checked={checked}
+                                  disabled={!checked && (state.skillIds.length >= 4 || skill.runtime_status === "blocked_review")}
                                   onChange={(e) => {
                                     const next = e.target.checked
                                       ? [...state.skillIds, skill.id]
@@ -989,6 +1094,11 @@ function CreateVideoWizard() {
                                   <span className="block text-[11px] text-[var(--color-text-muted)]">
                                     {skill.description}
                                   </span>
+                                  {skill.runtime_status === "blocked_review" ? (
+                                    <span className="block text-[11px] text-[var(--color-text-muted)]">
+                                      Original available in Skills. Agent use is blocked by security review.
+                                    </span>
+                                  ) : null}
                                 </span>
                               </label>
                             );
@@ -1099,7 +1209,7 @@ function CreateVideoWizard() {
                   <div>
                     <dt className="text-[var(--color-text-muted)]">Visual style & framing</dt>
                     <dd className="mt-0.5 font-semibold text-[var(--color-text)]">
-                      {presentStyleLabel(state.styleId)} · {state.aspectRatio} · {formatElapsed(state.targetDurationSeconds)}
+                      {presentStyleLabel(state.styleId)}, {state.aspectRatio}, {formatElapsed(state.targetDurationSeconds)}
                     </dd>
                   </div>
                   <div>
@@ -1139,7 +1249,7 @@ function CreateVideoWizard() {
                       {preflightData && !preflightStale ? (
                         <Badge intent="success">Passed</Badge>
                       ) : preflightStale ? (
-                        <Badge intent="attention">Options changed — recheck</Badge>
+                        <Badge intent="attention">Options changed, recheck</Badge>
                       ) : null}
                     </div>
                     <p className="text-[12px] text-[var(--color-text-muted)]">
@@ -1149,6 +1259,7 @@ function CreateVideoWizard() {
                   <Button
                     variant="outline"
                     size="sm"
+                    disabled={identity?.no_spend}
                     onClick={() => void runPreflight()}
                     pending={preflightPending}
                     pendingText="Checking..."
@@ -1170,11 +1281,11 @@ function CreateVideoWizard() {
                         </h3>
                         {quoteRecord ? (
                           quoteStale ? (
-                            <Badge intent="attention">Quote outdated — recalculate</Badge>
+                            <Badge intent="attention">Quote outdated, recalculate</Badge>
                           ) : quoteRecord.authorized ? (
                             <Badge intent="success">Ceiling authorized</Badge>
                           ) : (
-                            <Badge intent="info">Estimated — awaiting authorization</Badge>
+                            <Badge intent="info">Estimated, awaiting authorization</Badge>
                           )
                         ) : null}
                       </div>
@@ -1186,6 +1297,7 @@ function CreateVideoWizard() {
                       <Button
                         variant="outline"
                         size="sm"
+                        disabled={identity?.no_spend}
                         onClick={() => void generateQuote()}
                         pending={quotePending}
                         pendingText="Calculating..."
@@ -1197,6 +1309,7 @@ function CreateVideoWizard() {
                         <Button
                           variant="primary"
                           size="sm"
+                          disabled={identity?.no_spend}
                           onClick={() => void authorizeQuote()}
                           pending={authorizePending}
                           pendingText="Authorizing..."
@@ -1230,6 +1343,13 @@ function CreateVideoWizard() {
                     </div>
                   ) : null}
 
+                  {critiqueQuote ? (
+                    <p className="text-sm text-[var(--color-text-muted)]">
+                      {critiqueQuote.known
+                        ? `The expected cost includes ${formatUsd(critiqueQuote.expected_micro_usd / 1_000_000)} for frame-based creative review.`
+                        : "Pricing for frame-based creative review is unknown."}
+                    </p>
+                  ) : null}
                   {quoteError ? <ErrorState error={quoteError} /> : null}
                 </Surface>
 
@@ -1260,7 +1380,7 @@ function CreateVideoWizard() {
               <Button
                 variant="primary"
                 size="lg"
-                disabled={submitPending || quoteStale}
+                disabled={identity?.no_spend || submitPending || quoteStale}
                 pending={submitPending}
                 pendingText="Creating video..."
                 onClick={() => void submitVideo()}
@@ -1299,7 +1419,7 @@ function CreateVideoWizard() {
               <div className="flex justify-between gap-2">
                 <dt className="text-[var(--color-text-muted)]">Format & length</dt>
                 <dd className="font-medium text-[var(--color-text)]">
-                  {state.aspectRatio} · {state.targetDurationSeconds}s
+                  {state.aspectRatio}, {state.targetDurationSeconds}s
                 </dd>
               </div>
               <div className="flex justify-between gap-2">

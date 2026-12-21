@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Download, ExternalLink, Pencil, RotateCcw, Send } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, Check, Download, ExternalLink, Pencil, RotateCcw, Send } from "lucide-react";
 import {
   createIdempotencyKey,
   request,
@@ -63,6 +63,7 @@ function DeliveryVariantCard({
   const [safeZoneOn, setSafeZoneOn] = useState(false);
   const [editingMeta, setEditingMeta] = useState(false);
   const [confirmApproveOpen, setConfirmApproveOpen] = useState(false);
+  const [useGlobalSchedule, setUseGlobalSchedule] = useState(false);
   const [title, setTitle] = useState(variant.metadata.title ?? "");
   const [caption, setCaption] = useState(variant.metadata.caption ?? "");
   const [privacy, setPrivacy] = useState(variant.metadata.privacy ?? "private");
@@ -70,6 +71,16 @@ function DeliveryVariantCard({
   const canProduce = hasCapability(actor, "produce");
   const canReview = hasCapability(actor, "review");
   const canPublish = hasCapability(actor, "publish");
+
+  const formatClass = variant.surface === "standard" || variant.width > variant.height ? "long_form" : "shorts";
+  const nextSlotQuery = useQuery({
+    queryKey: ["global-schedule-next-slot", variant.account_id, formatClass],
+    queryFn: () =>
+      request<{ account_id: string; format_class: string; next_slot_utc: string | null }>(
+        `/schedules/global/next-slot?account_id=${encodeURIComponent(variant.account_id || "")}&format_class=${encodeURIComponent(formatClass)}`
+      ),
+    enabled: Boolean(useGlobalSchedule && variant.account_id && variant.status === "approved"),
+  });
 
   const invalidate = async () => {
     await Promise.all([
@@ -116,7 +127,10 @@ function DeliveryVariantCard({
 
   const publishVariant = useMutation({
     mutationFn: () => {
-      const payload = { account_id: variant.account_id ?? undefined };
+      const payload = {
+        account_id: variant.account_id ?? undefined,
+        use_global_schedule: useGlobalSchedule || undefined,
+      };
       return request(`/deliveries/${encodeURIComponent(variant.id)}/publish`, {
         method: "POST",
         idempotencyKey: stableKey({ op: "publish-var", id: variant.id, sha: variant.media_sha256, ...payload }),
@@ -150,8 +164,11 @@ function DeliveryVariantCard({
           <h4 className="text-[15px] font-semibold text-[var(--color-text)]">
             {labelWords(variant.platform)} {labelWords(variant.surface)}
           </h4>
-          <p className="text-[12px] text-[var(--color-text-muted)]">
-            {variant.width} × {variant.height} · {variant.fps} fps · {variant.codec.toUpperCase()} · {formatBytes(variant.file_size)}
+          <p className="flex flex-wrap gap-x-2 text-[12px] text-[var(--color-text-muted)]">
+            <span>{variant.width} × {variant.height}</span>
+            <span>{variant.fps} fps</span>
+            <span>{variant.codec.toUpperCase()}</span>
+            <span>{formatBytes(variant.file_size)}</span>
           </p>
         </div>
         <StatusBadge status={variant.status} short />
@@ -167,7 +184,7 @@ function DeliveryVariantCard({
       </div>
 
       {mediaSrc ? (
-        <div className="relative overflow-hidden rounded-[8px] bg-[#14232b]">
+        <div className="relative overflow-hidden rounded-[8px] bg-[var(--color-stage-dark)]">
           <video
             controls
             playsInline
@@ -185,7 +202,7 @@ function DeliveryVariantCard({
               className="pointer-events-none absolute inset-0 border-2 border-dashed border-white/60"
             >
               <div
-                className="absolute border-2 border-dashed border-[#38bdf8] bg-[#38bdf8]/10"
+                className="absolute border-2 border-dashed border-[var(--color-safe-zone)] bg-[var(--color-safe-zone-soft)]"
                 style={{
                   top: `${sz.top_pct ?? 10}%`,
                   bottom: `${sz.bottom_pct ?? 18}%`,
@@ -197,7 +214,7 @@ function DeliveryVariantCard({
           ) : null}
         </div>
       ) : coverSrc ? (
-        <div className="overflow-hidden rounded-[8px] border border-[var(--color-border)] bg-[#14232b]">
+        <div className="overflow-hidden rounded-[8px] border border-[var(--color-border)] bg-[var(--color-stage-dark)]">
           <img
             src={coverSrc}
             alt={`${labelWords(variant.platform)} cover preview`}
@@ -225,7 +242,7 @@ function DeliveryVariantCard({
         <div
           key={err}
           role="alert"
-          className="rounded-[8px] border border-[#e9bcbc] bg-[var(--color-danger-soft)] px-3 py-2 text-[12px] text-[var(--color-danger-ink)]"
+          className="rounded-[8px] border border-[var(--color-border-danger)] bg-[var(--color-danger-soft)] px-3 py-2 text-[12px] text-[var(--color-danger-ink)]"
         >
           {err}
         </div>
@@ -233,7 +250,7 @@ function DeliveryVariantCard({
       {variant.qa.warnings?.map((warn) => (
         <div
           key={warn}
-          className="rounded-[8px] border border-[#ebd1a1] bg-[var(--color-warning-soft)] px-3 py-2 text-[12px] text-[var(--color-warning-ink)]"
+          className="rounded-[8px] border border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] px-3 py-2 text-[12px] text-[var(--color-warning-ink)]"
         >
           {warn}
         </div>
@@ -357,16 +374,39 @@ function DeliveryVariantCard({
           </Button>
         ) : null}
         {canPublish && variant.account_id && variant.status === "approved" ? (
-          <Button
-            size="sm"
-            variant="primary"
-            pending={publishVariant.isPending}
-            pendingText="Publishing..."
-            onClick={() => publishVariant.mutate()}
-          >
-            <Send className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Publish deliverable</span>
-          </Button>
+          <div className="flex w-full flex-col gap-2 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2.5 text-[12px]">
+            <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-[var(--color-text)]">
+              <input
+                type="checkbox"
+                checked={useGlobalSchedule}
+                onChange={(e) => setUseGlobalSchedule(e.target.checked)}
+                className="h-4 w-4 accent-[var(--color-primary)]"
+              />
+              <CalendarClock className="h-3.5 w-3.5 text-[var(--color-primary)]" aria-hidden="true" />
+              <span>Use global {formatClass === "shorts" ? "Shorts (9:16)" : "Long-Form (16:9)"} schedule</span>
+            </label>
+            {useGlobalSchedule ? (
+              <p className="text-[var(--color-text-muted)]">
+                {nextSlotQuery.isLoading
+                  ? "Calculating next open slot..."
+                  : nextSlotQuery.data?.next_slot_utc
+                    ? `Next open slot (UTC): ${nextSlotQuery.data.next_slot_utc} — bound to exact approval hash (schedule_hash).`
+                    : "No open slot found in the next 30 days."}
+              </p>
+            ) : null}
+            <div>
+              <Button
+                size="sm"
+                variant="primary"
+                pending={publishVariant.isPending}
+                pendingText={useGlobalSchedule ? "Scheduling..." : "Publishing..."}
+                onClick={() => publishVariant.mutate()}
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{useGlobalSchedule ? "Schedule via global slot" : "Publish deliverable"}</span>
+              </Button>
+            </div>
+          </div>
         ) : null}
         {canPublish && ["failed", "needs_reconciliation"].includes(variant.status) ? (
           <Button
@@ -383,7 +423,7 @@ function DeliveryVariantCard({
       </div>
 
       {latestPub?.status === "needs_reconciliation" ? (
-        <div className="rounded-[8px] border border-[#ebd1a1] bg-[var(--color-warning-soft)] px-3 py-2 text-[12px] text-[var(--color-warning-ink)]">
+        <div className="rounded-[8px] border border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] px-3 py-2 text-[12px] text-[var(--color-warning-ink)]">
           Check the connected destination channel before attempting another upload.
         </div>
       ) : null}

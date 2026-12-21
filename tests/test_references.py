@@ -20,6 +20,19 @@ from studio.contracts import Error
 from studio.db import Job, bootstrap, create_schema, db
 from studio.media.inspect_reference_image import normalize
 from studio.providers import research as research_provider
+from studio.storage import artifact_path, store_file
+
+
+def test_immutable_storage_checks_pinned_bytes_before_promotion(tmp_path):
+    config = Config(data_dir=tmp_path)
+    source = tmp_path / "asset.png"
+    source.write_bytes(b"changed bytes")
+    key = f"{uuid4()}/{uuid4()}"
+    destination = artifact_path(config, key)
+    with pytest.raises(Error) as captured:
+        store_file(config, key, source, expected_sha256=hashlib.sha256(b"approved data").hexdigest())
+    assert captured.value.code == "ARTIFACT_INVALID"
+    assert list(destination.parent.iterdir()) == []
 
 
 @pytest.mark.parametrize("runtime", ["fixture", "docker"])
@@ -164,6 +177,49 @@ def test_image_upload_normalization_preview_and_tenant_checks(tmp_path, monkeypa
         assert len(first.get(interpretation_url).json()["data"]) == 2
         persisted = first.get(f"/api/v1/videos/{second_job}").json()["data"]["applied"]["reference_observations"][0]
         assert persisted == snapshot
+
+        library = "/api/v1/production-library/assets"
+        assert first.get(library).json()["data"]["items"] == []
+        reusable = first.post(path + "?role=source&rights=authorized_reuse", content=payload, headers=raw).json()["data"]
+        assert [item["id"] for item in first.get(library, params={"q": "Yellow"}).json()["data"]["items"]] == [reusable["id"]]
+        assert other.get(library).json()["data"]["items"] == []
+        reuse_url = f"{library}/{reusable['id']}/reuse"
+        reuse = {"project_id": another["id"], "expected_sha256": reusable["sha256"], "confirm_reuse_rights": True}
+        assert other.post(reuse_url, headers=headers, json=reuse).status_code == 404
+        assert first.post(reuse_url, headers=headers, json=reuse | {"confirm_reuse_rights": False}).status_code == 422
+        assert first.post(reuse_url, headers=headers, json=reuse | {"expected_sha256": "0" * 64}).status_code == 409
+        original = next((Path(tmp_path) / "objects").glob(f"*/{reusable['id']}"))
+        source_bytes = original.read_bytes()
+        original.write_bytes(b"X" + source_bytes[1:])
+        assert first.post(reuse_url, headers=headers, json=reuse).status_code == 409
+        original.write_bytes(source_bytes)
+        copied = first.post(reuse_url, headers=headers, json=reuse)
+        assert copied.status_code == 201, copied.text
+        reference = copied.json()["data"]
+        assert reference["id"] != reusable["id"]
+        assert reference["sha256"] == reusable["sha256"]
+        assert reference["details"]["reused_from_asset_id"] == reusable["id"]
+        assert first.post(reuse_url, headers=headers, json=reuse).json()["data"]["id"] == reference["id"]
+        assert first.delete(reusable["url"], headers=headers).is_success
+        assert first.get(reference["url"]).content == preview.content
+        pin = {"name": "Lantern prop", "expected_sha256": reference["sha256"], "confirm_reuse_rights": True}
+        url = f"{library}/{reference['id']}/versions"
+        assert other.post(url, headers=headers, json=pin).status_code == 404
+        saved = first.post(url, headers=headers, json=pin)
+        assert saved.status_code == 201, saved.text
+        v1 = saved.json()["data"]
+        assert first.post(url, headers=headers, json=pin).json()["data"] == v1
+        assert first.delete(reference["url"], headers=headers).status_code == 409
+        changed = BytesIO()
+        Image.new("RGB", (60, 30), "#e47d21").save(changed, format="PNG")
+        second = first.post(path + "?role=source&rights=authorized_reuse",
+                            content=changed.getvalue(), headers=raw).json()["data"]
+        update = pin | {"parent_id": v1["id"], "expected_sha256": second["sha256"]}
+        v2 = first.post(f"{library}/{second['id']}/versions", headers=headers, json=update).json()["data"]
+        assert v2["number"] == 2 and v2["family_id"] == v1["family_id"]
+        versions = first.get(library, params={"q": "Lantern prop"}).json()["data"]["items"]
+        assert {item["version"]["number"] for item in versions} == {1, 2}
+        assert first.get(reference["url"]).content == preview.content
 
 
 @pytest.mark.parametrize("timed", [False, True])

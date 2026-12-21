@@ -9,7 +9,7 @@ from pydantic import Field, StringConstraints, ValidationError
 from sqlalchemy import func, select
 
 from .contracts import Error, Strict
-from .db import MediaAsset, Project, db
+from .db import MediaAsset, Project, db, lock_workspace
 from .media.project_python import run_project_python
 from .storage import artifact_path, file_hash, store_file
 from .workflow import audit, scoped
@@ -177,6 +177,7 @@ def save_reference(conf, actor, project_id, source, *, label, role, rights, kind
     normalized, facts = inspect_image(directory, source) if kind == "image" else inspect_timed(directory, source, kind)
     digest, size = file_hash(normalized), normalized.stat().st_size
     with db(conf, write=True) as session:
+        lock_workspace(session, actor.workspace_id)
         scoped(session, Project, project_id, actor.workspace_id)
         existing = session.get(MediaAsset, identifier)
         if existing is not None:

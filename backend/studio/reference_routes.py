@@ -6,8 +6,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
 from urllib.parse import unquote
+from uuid import NAMESPACE_URL, uuid5
 
-from fastapi import Header, Request
+from fastapi import Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import Field
@@ -16,6 +17,8 @@ from sqlalchemy import select
 from .contracts import (
     DraftCreateInput,
     Error,
+    LibraryReuseInput,
+    LibraryVersionInput,
     ReferenceInterpretationInput,
     ReferenceKind,
     ReferenceRights,
@@ -23,13 +26,13 @@ from .contracts import (
     Strict,
     utcnow,
 )
-from .db import Job, MediaAsset, Project, db, now
+from .db import Job, LibraryVersion, MediaAsset, Project, db, lock_workspace, now, uid
 from .local_transcript import speech_draft
 from .media.project_python import python_sandbox_ready
 from .naming import provisional_title
 from .projects import interpretation_history, observed_details
-from .reference_media import MAX_UPLOAD, REFERENCE_OUTPUTS, save_reference
-from .storage import artifact_path
+from .reference_media import MAX_UPLOAD, REFERENCE_OUTPUTS, check_capacity, save_reference
+from .storage import artifact_path, file_hash, store_file
 from .workflow import audit, scoped
 
 
@@ -74,6 +77,124 @@ def register_references(app, conf, Actor):
         if asset is None or asset.project_id != project_id:
             raise Error("NOT_FOUND", "That reference was not found.", 404)
         return asset
+
+    def reusable_assets(workspace_id):
+        return select(MediaAsset, Project).join(Project, Project.id == MediaAsset.project_id).where(
+            Project.workspace_id == workspace_id,
+            Project.is_draft.is_(False),
+            MediaAsset.rights == "authorized_reuse",
+        )
+
+    library = f"{BASE}/production-library/assets"
+
+    def version_data(version):
+        return fields(version, "id family_id parent_id name number sha256 created_at") if version else None
+
+    @app.post(f"{library}/{{asset_id}}/versions", status_code=201)
+    def save_version(request: Request, actor: Actor, asset_id: str, body: LibraryVersionInput):
+        claims(actor, "produce")
+        with db(conf, write=True) as session:
+            lock_workspace(session, actor.workspace_id)
+            source = session.scalar(reusable_assets(actor.workspace_id).where(MediaAsset.id == asset_id))
+            if not source:
+                raise Error("NOT_FOUND", "Reusable asset unavailable.", 404)
+            path = artifact_path(conf, f"{actor.workspace_id}/{source.id}")
+            if (source.sha256 != body.expected_sha256 or not path.is_file()
+                    or path.stat().st_size != source.size or file_hash(path) != source.sha256):
+                raise Error("ARTIFACT_INVALID", "The selected asset changed or is unavailable.", 409)
+            parent = scoped(session, LibraryVersion, body.parent_id, actor.workspace_id) if body.parent_id else None
+            prior = session.scalar(select(LibraryVersion).where(LibraryVersion.asset_id == source.id))
+            if prior:
+                if (prior.name, prior.parent_id, prior.sha256) == (body.name, body.parent_id, source.sha256):
+                    return data(request, version_data(prior))
+                raise Error("VERSION_CONFLICT", "This asset already has a saved version.", 409)
+            if parent:
+                if (parent.name != body.name or parent.provenance["role"] != source.role
+                        or parent.provenance["mime"] != source.mime):
+                    raise Error("VERSION_CONFLICT", "Choose matching media type and role.", 409)
+                if session.scalar(select(LibraryVersion.id).where(
+                        LibraryVersion.family_id == parent.family_id,
+                        (LibraryVersion.number > parent.number) | (LibraryVersion.sha256 == source.sha256))):
+                    raise Error("VERSION_CONFLICT", "Use the latest version and different content.", 409)
+            version = LibraryVersion(
+                workspace_id=actor.workspace_id, owner_id=actor.id, asset_id=source.id,
+                family_id=parent.family_id if parent else uid(), name=body.name,
+                number=parent.number+1 if parent else 1, parent_id=body.parent_id, sha256=source.sha256,
+                provenance=fields(source, "source_type source_sha256 role mime rights project_id user_id") |
+                    {"license": (source.details or {}).get("catalog_provenance") or {"basis": "user_attestation"}},
+            )
+            session.add(version)
+            session.flush()
+            audit(session, actor.workspace_id, actor.id, "library.version_saved", version.id, asset_id=asset_id)
+            return data(request, version_data(version))
+
+    @app.get(library)
+    def list_library(
+        request: Request, actor: Actor, q: Annotated[str, Query(max_length=160)] = "",
+        limit: Annotated[int, Query(ge=1, le=50)] = 12, offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    ):
+        claims(actor, "produce")
+        query = reusable_assets(actor.workspace_id).outerjoin(
+            LibraryVersion, LibraryVersion.asset_id == MediaAsset.id).add_columns(LibraryVersion)
+        if q.strip():
+            query = query.where(MediaAsset.label.icontains(q.strip(), autoescape=True) |
+                                LibraryVersion.name.icontains(q.strip(), autoescape=True))
+        with db(conf) as session:
+            rows = session.execute(query.order_by(MediaAsset.created_at.desc(), MediaAsset.id).offset(offset).limit(limit + 1)).all()
+            return data(request, {
+                "schema_version": "1.0",
+                "items": [fields(asset, "id label role mime sha256 rights") | {
+                    "version": version_data(version),
+                    "project_name": project.name, "project_id": project.id,
+                    "url": f"{BASE}/projects/{project.id}/media/{asset.id}",
+                    "license": ((asset.details or {}).get("catalog_provenance") or {}).get("license"),
+                } for asset, project, version in rows[:limit]],
+                "has_more": len(rows) > limit,
+            })
+
+    @app.post(f"{library}/{{asset_id}}/reuse", status_code=201)
+    def reuse_library_asset(request: Request, actor: Actor, asset_id: str, body: LibraryReuseInput):
+        claims(actor, "produce")
+        with db(conf, write=True) as session:
+            lock_workspace(session, actor.workspace_id)
+            target = scoped(session, Project, body.project_id, actor.workspace_id)
+            source = session.scalar(reusable_assets(actor.workspace_id).where(MediaAsset.id == asset_id))
+            if source is None or target.is_draft:
+                raise Error("NOT_FOUND", "That reusable workspace reference was not found.", 404)
+            if source.sha256 != body.expected_sha256:
+                raise Error("REFERENCE_STALE", "Reload the library and select the current reference version.", 409)
+            existing = session.scalar(select(MediaAsset).where(
+                MediaAsset.project_id == target.id, MediaAsset.source_sha256 == source.source_sha256,
+                MediaAsset.role == source.role,
+            ))
+            if existing is not None:
+                if (existing.sha256, existing.rights, existing.source_type) != (source.sha256, source.rights, source.source_type):
+                    raise Error("REFERENCE_CONFLICT", "The project already has this source with different media or permissions.", 409)
+                return data(request, asset_data(existing))
+            check_capacity(session, actor.workspace_id, target.id, source.size)
+            object_id = str(uuid5(NAMESPACE_URL, f"avs:project:{target.id}:reference:{source.role}:{source.source_sha256}"))
+            original = artifact_path(conf, f"{actor.workspace_id}/{source.id}")
+            key = f"{actor.workspace_id}/{object_id}"
+            destination = artifact_path(conf, key)
+            try:
+                if original.stat().st_size != source.size or file_hash(original) != source.sha256:
+                    raise Error("ARTIFACT_INVALID", "The saved source reference failed integrity verification.", 409)
+                if destination.exists():
+                    if destination.stat().st_size != source.size or file_hash(destination) != source.sha256:
+                        raise Error("ARTIFACT_INVALID", "The copied reference failed integrity verification.", 409)
+                else:
+                    store_file(conf, key, original, expected_sha256=source.sha256, expected_size=source.size)
+            except OSError:
+                raise Error("ARTIFACT_INVALID", "The saved reference is unavailable.", 409) from None
+            clone = MediaAsset(
+                id=object_id, project_id=target.id, user_id=actor.id, label=source.label, source_type=source.source_type,
+                role=source.role, rights=source.rights, source_sha256=source.source_sha256, sha256=source.sha256,
+                mime=source.mime, size=source.size, details=observed_details(source) | {"reused_from_asset_id": source.id},
+            )
+            session.add(clone)
+            session.flush()
+            audit(session, actor.workspace_id, actor.id, "reference.reused", clone.id, project_id=target.id, source_asset_id=source.id)
+            return data(request, asset_data(clone))
 
     @app.get(f"{base}/{{asset_id}}/interpretations")
     def interpretations(request: Request, actor: Actor, identifier: str, asset_id: str):
@@ -337,7 +458,10 @@ def register_references(app, conf, Actor):
         }
 
     def _delete_unreferenced_asset(session, actor, parent_project_id: str, asset_id: str) -> None:
+        lock_workspace(session, actor.workspace_id)
         asset = scoped_asset(session, actor, parent_project_id, asset_id)
+        if session.scalar(select(LibraryVersion.id).where(LibraryVersion.asset_id == asset.id)):
+            raise Error("REFERENCE_IN_USE", "This object is retained by a saved library version.", 409)
         for job_cfg in session.scalars(select(Job.config).where(Job.workspace_id == actor.workspace_id)):
             refs = (job_cfg or {}).get("reference_asset_ids") or []
             if asset.id in refs:

@@ -38,8 +38,113 @@ export interface DiscoveryCandidate {
     excerpt?: string;
   }[];
   score_components?: Record<string, number>;
+  freshness_tier?: string;
+  source_diversity_count?: number;
+  audience_fit_score?: number;
+  format_angles?: {
+    short_form?: {
+      aspect_ratio: string;
+      target_duration_range: number[];
+      hook_angle: string;
+      opening_frame_cue: string;
+      payoff_focus: string;
+      loop_cue: string;
+    };
+    long_form?: {
+      aspect_ratio: string;
+      target_duration_range: number[];
+      thesis_angle: string;
+      chapter_arc: string[];
+      evidence_anchor: string;
+    };
+  };
   published_at?: string;
   observed_at?: string;
+}
+
+export interface GlobalSchedule {
+  id: string | null;
+  workspace_id: string;
+  format_class: "shorts" | "long_form";
+  enabled: boolean;
+  timezone: string;
+  release_windows: string[];
+  active_days: number[];
+  daily_cap: number;
+  min_spacing_minutes: number;
+  updated_at: string | null;
+}
+
+export type GlobalSchedulesMap = {
+  shorts: GlobalSchedule;
+  long_form: GlobalSchedule;
+};
+
+export interface PendingOAuthChannel {
+  remote_account_id: string;
+  name: string;
+  handle?: string;
+  thumbnail_url?: string | null;
+  eligible: boolean;
+  already_connected?: boolean;
+}
+
+export interface PendingYouTubeSelection {
+  platform: "youtube";
+  oauth_grant_id: string;
+  expires_at: string;
+  channels: PendingOAuthChannel[];
+}
+
+export interface EnrichedPublishAccount {
+  id: string;
+  platform: "youtube" | "instagram" | string;
+  name: string;
+  status: string;
+  remote_account_id: string;
+  oauth_grant_id?: string | null;
+  daily_publish_cap?: number | null;
+  default_format?: "auto" | "shorts" | "long_form" | null;
+  account_metadata?: Record<string, unknown>;
+  last_verified_at?: string | null;
+  assigned_schedules?: GlobalSchedulesMap;
+}
+
+export function getGlobalSchedules() {
+  return request<GlobalSchedulesMap>("/schedules/global");
+}
+
+export function updateGlobalSchedule(
+  formatClass: "shorts" | "long_form",
+  body: Pick<GlobalSchedule, "enabled" | "timezone" | "release_windows" | "active_days" | "daily_cap" | "min_spacing_minutes">,
+) {
+  return request<GlobalSchedule>(`/schedules/global/${encodeURIComponent(formatClass)}`, {
+    method: "PUT",
+    body,
+  });
+}
+
+export function getPendingYouTubeChannels(selectionId: string) {
+  return request<PendingYouTubeSelection>(
+    `/publish-accounts/youtube/pending?selection_id=${encodeURIComponent(selectionId)}`,
+  );
+}
+
+export function selectYouTubeChannels(selectionId: string, channelIds: string[]) {
+  return request<EnrichedPublishAccount[]>("/publish-accounts/youtube/select", {
+    method: "POST",
+    body: { selection_id: selectionId, channel_ids: channelIds },
+  });
+}
+
+export function updatePublishAccount(
+  accountId: string,
+  body: { daily_publish_cap?: number | null; default_format?: "auto" | "shorts" | "long_form" | null },
+) {
+  return request<EnrichedPublishAccount>(`/publish-accounts/${encodeURIComponent(accountId)}`, {
+    method: "PATCH",
+    body,
+  });
 }
 
 interface DiscoveryOperation {
@@ -64,18 +169,43 @@ export async function cancelIdeaDiscovery(id: string) {
   return request<DiscoveryOperation>("/autopilot/discover/" + encodeURIComponent(id) + "/cancel", { method: "POST" });
 }
 
-export async function discoverIdeas(body: DiscoveryFilters | { rule_id: string }, onQueued?: (id: string) => void) {
+export async function discoverIdeas(
+  body: DiscoveryFilters | { rule_id: string },
+  onPending: (id: string | null) => void,
+  pendingId: string | null,
+) {
   const endpoint = "/autopilot/discover";
   const signal = AbortSignal.timeout(120_000);
+  // Store only the idempotency key and a digest of the filters. The API scopes
+  // idempotency by workspace and actor, including across browser reloads.
+  async function submit() {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
+    const slot = "avs.discovery.v1." + Array.from(new Uint8Array(hash)).join(".");
+    const key = sessionStorage.getItem(slot) ?? createIdempotencyKey();
+    sessionStorage.setItem(slot, key);
+    const post = () => request<DiscoveryOperation>(endpoint, { method: "POST", body, signal, idempotencyKey: key });
+    try {
+      const accepted = await post().catch((error) => {
+        if (error instanceof ApiError && error.status === 0 && !signal.aborted) return post();
+        throw error;
+      });
+      sessionStorage.removeItem(slot);
+      return accepted;
+    } catch (error) {
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500) sessionStorage.removeItem(slot);
+      throw error;
+    }
+  }
   try {
-    let operation = await request<DiscoveryOperation>(endpoint, {
-      method: "POST", body, signal, idempotencyKey: createIdempotencyKey(),
-    });
-    if (operation.status === "queued" || operation.status === "running") onQueued?.(operation.id);
+    let operation = pendingId
+      ? await request<DiscoveryOperation>(`${endpoint}/${encodeURIComponent(pendingId)}`, { signal })
+      : await submit();
+    if (operation.status === "queued" || operation.status === "running") onPending(operation.id);
     while (operation.status === "queued" || operation.status === "running") {
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
       operation = await request<DiscoveryOperation>(`${endpoint}/${encodeURIComponent(operation.id)}`, { signal });
     }
+    onPending(null);
     if (operation.status !== "completed") {
       const message = operation.status === "cancelled" ? "Discovery was cancelled." : "Discovery could not complete.";
       throw new ApiError(operation.error?.message ?? message, operation.status === "cancelled" ? 409 : 503,
@@ -83,8 +213,9 @@ export async function discoverIdeas(body: DiscoveryFilters | { rule_id: string }
     }
     return operation;
   } catch (error) {
+    if (error instanceof ApiError && error.status === 404) onPending(null);
     if (signal.aborted) {
-      throw new ApiError("The worker has not returned a discovery result yet.", 504, "DISCOVERY_PENDING");
+      throw new ApiError("The worker has not returned a discovery result yet. Check again for the result.", 504, "DISCOVERY_PENDING");
     }
     throw error;
   }
@@ -138,6 +269,7 @@ export interface ReadinessCheckItem {
 }
 
 export interface WorkflowReadinessSummary {
+  no_spend?: boolean;
   can_create_videos: boolean;
   status_label: string;
   summary: string;

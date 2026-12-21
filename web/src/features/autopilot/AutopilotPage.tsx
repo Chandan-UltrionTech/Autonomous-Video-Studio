@@ -38,6 +38,7 @@ import {
   request,
   safeExternal,
   type CreateVideo,
+  type EnrichedPublishAccount,
   type Preset,
   type ProductionPreset,
   type ProductionTargetInput,
@@ -97,6 +98,9 @@ function toRulePayload(rule: Rule, overrides?: Partial<AutopilotRulePayload>): A
     max_daily_spend: rule.max_daily_spend,
     max_age_hours: rule.max_age_hours,
     min_sources: rule.min_sources,
+    target_account_ids: rule.target_account_ids ?? [],
+    per_account_daily_cap: rule.per_account_daily_cap ?? {},
+    format_class: rule.format_class ?? "auto",
     video: rule.video,
     ...overrides,
   };
@@ -155,9 +159,27 @@ function CandidateCard({ candidate, operationId }: { candidate: DiscoveryCandida
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-[var(--color-text-muted)]">
         <span>Published: {formatDateTime(candidate.published_at)}</span>
         <span>Fetched / observed: {formatDateTime(candidate.observed_at)}</span>
+        {candidate.freshness_tier ? <span>Recency: {words(candidate.freshness_tier)}</span> : null}
         {candidate.origin ? <span>Feed: {candidate.origin}</span> : null}
         {candidate.approx_traffic ? <span>Reported traffic floor: {candidate.approx_traffic}</span> : null}
       </div>
+
+      {candidate.format_angles?.short_form || candidate.format_angles?.long_form ? (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {candidate.format_angles.short_form ? (
+            <div className="rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2 text-[12px]">
+              <div className="font-semibold text-[var(--color-text)]">Short-form angle (9:16)</div>
+              <p className="mt-0.5 text-[var(--color-text-muted)]">{candidate.format_angles.short_form.hook_angle}</p>
+            </div>
+          ) : null}
+          {candidate.format_angles.long_form ? (
+            <div className="rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2 text-[12px]">
+              <div className="font-semibold text-[var(--color-text)]">Long-form angle (16:9)</div>
+              <p className="mt-0.5 text-[var(--color-text-muted)]">{candidate.format_angles.long_form.thesis_angle}</p>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {candidate.score_components && Object.keys(candidate.score_components).length > 0 ? (
         <details className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2.5 text-[12px]">
@@ -253,11 +275,13 @@ function RuleBuilderForm({
   rule,
   presets,
   providers,
+  accounts,
   onDone,
 }: {
   rule?: Rule;
   presets: ProductionPreset[];
   providers: Provider[];
+  accounts: EnrichedPublishAccount[];
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -305,6 +329,15 @@ function RuleBuilderForm({
     }
   );
   const [selectedPresetId, setSelectedPresetId] = useState("");
+  const [targetAccountIds, setTargetAccountIds] = useState<string[]>(rule?.target_account_ids ?? []);
+  const [perAccountCaps, setPerAccountCaps] = useState<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    for (const [accId, cap] of Object.entries(rule?.per_account_daily_cap ?? {})) {
+      map[accId] = String(cap);
+    }
+    return map;
+  });
+  const [formatClass, setFormatClass] = useState<"auto" | "shorts" | "long_form">(rule?.format_class ?? "auto");
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const saveMutation = useMutation({
@@ -388,6 +421,17 @@ function RuleBuilderForm({
     const renderWidth = landscapeOnly ? (renderBase.width === 720 ? 1280 : 1920) : renderBase.width;
     const renderHeight = landscapeOnly ? (renderBase.width === 720 ? 720 : 1080) : renderBase.height;
 
+    const parsedPerAccountCaps: Record<string, number> = {};
+    for (const accId of targetAccountIds) {
+      const raw = (perAccountCaps[accId] ?? "").trim();
+      if (raw) {
+        const num = Number(raw);
+        if (Number.isInteger(num) && num >= 1 && num <= 50) {
+          parsedPerAccountCaps[accId] = num;
+        }
+      }
+    }
+
     const payload: AutopilotRulePayload = {
       name: cleanName,
       enabled,
@@ -402,6 +446,9 @@ function RuleBuilderForm({
       max_daily_spend: maxDailySpend,
       max_age_hours: maxAgeHours,
       min_sources: minSources,
+      target_account_ids: targetAccountIds,
+      per_account_daily_cap: parsedPerAccountCaps,
+      format_class: formatClass,
       video: {
         schema_version: "1.0.0",
         entry_mode: "autonomous",
@@ -412,7 +459,7 @@ function RuleBuilderForm({
         language: language.trim() || "en",
         region: cleanRegion,
         target_duration_seconds: duration,
-        aspect_ratio: landscapeOnly ? "16:9" : "9:16",
+        aspect_ratio: formatClass === "long_form" ? "16:9" : formatClass === "shorts" ? "9:16" : landscapeOnly ? "16:9" : "9:16",
         targets,
         stage1: {
           provider: stage1Provider,
@@ -424,7 +471,7 @@ function RuleBuilderForm({
           execution_mode: stage2Provider === "self_managed_openai" ? "self_hosted" : "hybrid",
         },
         stage3: {
-          destination_account_ids: rule?.video?.stage3?.destination_account_ids ?? [],
+          destination_account_ids: targetAccountIds.length > 0 ? targetAccountIds : (rule?.video?.stage3?.destination_account_ids ?? []),
           approval_required: true,
         },
         generation: {
@@ -473,9 +520,9 @@ function RuleBuilderForm({
       <div
         role="region"
         aria-label="Plain-English rule summary"
-        className="rounded-[8px] border border-[#bfd9d2] bg-[var(--color-primary-soft)] p-3.5 text-[14px] text-[var(--color-primary-ink)]"
+        className="rounded-[8px] border border-[var(--color-border-brand)] bg-[var(--color-primary-soft)] p-3.5 text-[14px] text-[var(--color-primary-ink)]"
       >
-        <div className="text-[11px] font-semibold uppercase tracking-[0.06em]">Live schedule summary</div>
+        <div className="text-[12px] font-medium">Live schedule summary</div>
         <p className="mt-1 font-medium">{liveSummary}</p>
       </div>
 
@@ -793,6 +840,85 @@ function RuleBuilderForm({
           </div>
         </fieldset>
 
+        {/* Multi-Account Scaling & Format Class */}
+        <fieldset className="space-y-3 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3.5">
+          <legend className="px-1 text-[13px] font-semibold text-[var(--color-text)]">
+            Multi-account scaling &amp; release format
+          </legend>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="Format class" helper="Selects Shorts (9:16) or Long-Form (16:9) schedule & aspect ratio.">
+              {({ id }) => (
+                <SelectNative
+                  id={id}
+                  value={formatClass}
+                  onChange={(e) => setFormatClass(e.target.value as "auto" | "shorts" | "long_form")}
+                >
+                  <option value="auto">Auto (derive from targets)</option>
+                  <option value="shorts">Shorts (9:16)</option>
+                  <option value="long_form">Long-Form (16:9)</option>
+                </SelectNative>
+              )}
+            </FormField>
+          </div>
+          {accounts.length === 0 ? (
+            <p className="text-[12px] text-[var(--color-text-muted)]">
+              No social accounts connected yet. Connect YouTube or Instagram in{" "}
+              <Link to="/connections/social" className="font-medium text-[var(--color-primary-ink)] underline">
+                Social Accounts
+              </Link>{" "}
+              to assign targets.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <div className="text-[12px] font-medium text-[var(--color-text)]">
+                Target accounts ({targetAccountIds.length} selected)
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {accounts.map((acc) => {
+                  const checked = targetAccountIds.includes(acc.id);
+                  return (
+                    <div
+                      key={acc.id}
+                      className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--color-border)] bg-white px-2.5 py-2 text-[12px]"
+                    >
+                      <label className="flex min-w-0 cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setTargetAccountIds((prev) =>
+                              e.target.checked
+                                ? [...prev, acc.id]
+                                : prev.filter((id) => id !== acc.id)
+                            )
+                          }
+                        />
+                        <span className="truncate font-medium text-[var(--color-text)]">
+                          {acc.name} ({acc.platform})
+                        </span>
+                      </label>
+                      {checked ? (
+                        <input
+                          type="number"
+                          min={1}
+                          max={50}
+                          aria-label={`Daily cap for ${acc.name}`}
+                          placeholder="Cap"
+                          value={perAccountCaps[acc.id] ?? ""}
+                          onChange={(e) =>
+                            setPerAccountCaps((prev) => ({ ...prev, [acc.id]: e.target.value }))
+                          }
+                          className="h-7 w-16 rounded-[6px] border border-[var(--color-border)] px-1.5 text-[12px]"
+                        />
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </fieldset>
+
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-6">
           <label className="inline-flex items-center gap-2 text-[14px] font-medium text-[var(--color-text)] cursor-pointer">
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
@@ -873,6 +999,12 @@ export function AutopilotPage() {
     enabled: canProduce,
   });
 
+  const accountsQuery = useQuery({
+    queryKey: queryKeys.accounts(),
+    queryFn: ({ signal }) => request<EnrichedPublishAccount[]>("/publish-accounts", { signal }),
+    enabled: canProduce,
+  });
+
   const discoverMutation = useMutation({
     onMutate: () => {
       setDiscoveryResults(null);
@@ -887,10 +1019,10 @@ export function AutopilotPage() {
         max_age_hours: discMaxAge,
         min_sources: discMinSources,
         audience: discAudience.trim() || "General audience",
-      }, setPendingDiscoveryId);
+      }, setPendingDiscoveryId, pendingDiscoveryId);
       return {
         operationId: result.id,
-        label: targetRule ? `Preview for ${targetRule.name}` : "One-time topic discovery",
+        label: pendingDiscoveryId ? "Topic discovery results" : targetRule ? `Preview for ${targetRule.name}` : "One-time topic discovery",
         candidates: result.candidates,
         fetchedAt: result.generated_at,
       };
@@ -903,7 +1035,6 @@ export function AutopilotPage() {
         candidates: res.candidates,
       });
     },
-    onSettled: () => setPendingDiscoveryId(null),
   });
   const cancelDiscovery = useMutation({
     mutationFn: cancelIdeaDiscovery,
@@ -1031,7 +1162,7 @@ export function AutopilotPage() {
       {readiness && !readiness.can_create_videos ? (
         <Surface
           padded="md"
-          className="border-[#ebd1a1] bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]"
+          className="border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5 text-[13px]">
@@ -1046,7 +1177,7 @@ export function AutopilotPage() {
                 </p>
               </div>
             </div>
-            <Link to="/connections" className="shrink-0">
+            <Link to="/connections/ai" className="shrink-0">
               <Button variant="outline" size="sm" className="bg-white">
                 Configure Connections
               </Button>
@@ -1056,12 +1187,12 @@ export function AutopilotPage() {
       ) : null}
 
       {lastTriggeredJob ? (
-        <Surface padded="sm" className="border-[#b8dacb] bg-[var(--color-success-soft)] text-[var(--color-success-ink)]">
+        <Surface padded="sm" className="border-[var(--color-border-success)] bg-[var(--color-success-soft)] text-[var(--color-success-ink)]">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
             <span className="flex items-center gap-2 font-medium">
               <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                Triggered <strong>{lastTriggeredJob.ruleName}</strong> — video production queued.
+                Triggered <strong>{lastTriggeredJob.ruleName}</strong>. Production queued.
               </span>
             </span>
             <Link to={`/videos/${encodeURIComponent(lastTriggeredJob.jobId)}`}>
@@ -1079,6 +1210,7 @@ export function AutopilotPage() {
           rule={editorState === "new" ? undefined : editorState}
           presets={presetsQuery.data ?? []}
           providers={providers}
+          accounts={accountsQuery.data ?? []}
           onDone={() => setEditorState(null)}
         />
       ) : null}
@@ -1180,11 +1312,12 @@ export function AutopilotPage() {
               type="button"
               variant="secondary"
               pending={discoverMutation.isPending}
+              disabled={identity?.no_spend}
               pendingText="Discovering topics..."
               onClick={() => discoverMutation.mutate({})}
             >
               <Search className="h-4 w-4" aria-hidden="true" />
-              <span>Discover topics now</span>
+              <span>{pendingDiscoveryId ? "Check discovery results" : "Discover topics now"}</span>
             </Button>
           </div>
 
@@ -1286,6 +1419,16 @@ export function AutopilotPage() {
                         <Badge intent={rule.enabled ? "success" : "attention"}>
                           {rule.enabled ? "Active schedule" : "Paused"}
                         </Badge>
+                        {rule.format_class && rule.format_class !== "auto" ? (
+                          <Badge intent="info">
+                            {rule.format_class === "shorts" ? "Shorts (9:16)" : "Long-Form (16:9)"}
+                          </Badge>
+                        ) : null}
+                        {(rule.target_account_ids?.length ?? 0) > 0 ? (
+                          <Badge intent="brand">
+                            {rule.target_account_ids!.length} target account(s)
+                          </Badge>
+                        ) : null}
                         {providerWarning ? <Badge intent="danger">Provider setup needed</Badge> : null}
                       </div>
                     </div>
@@ -1295,12 +1438,12 @@ export function AutopilotPage() {
                     </p>
 
                     {providerWarning ? (
-                      <div className="flex items-start justify-between gap-2 rounded-[8px] border border-[#e9bcbc] bg-[var(--color-danger-soft)] p-2.5 text-[12px] text-[var(--color-danger-ink)]">
+                      <div className="flex items-start justify-between gap-2 rounded-[8px] border border-[var(--color-border-danger)] bg-[var(--color-danger-soft)] p-2.5 text-[12px] text-[var(--color-danger-ink)]">
                         <div className="flex items-start gap-2">
                           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                           <span>{providerWarning}</span>
                         </div>
-                        <Link to="/connections" className="shrink-0 font-semibold underline">
+                        <Link to="/connections/ai" className="shrink-0 font-semibold underline">
                           Connections
                         </Link>
                       </div>
@@ -1345,7 +1488,7 @@ export function AutopilotPage() {
                     <Button
                       variant="primary"
                       size="sm"
-                      disabled={runRuleMutation.isPending}
+                      disabled={identity?.no_spend || runRuleMutation.isPending}
                       pending={runRuleMutation.isPending && runRuleMutation.variables?.id === rule.id}
                       pendingText="Starting..."
                       onClick={() => runRuleMutation.mutate(rule)}
@@ -1356,7 +1499,7 @@ export function AutopilotPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={discoverMutation.isPending}
+                      disabled={identity?.no_spend || discoverMutation.isPending || pendingDiscoveryId !== null}
                       onClick={() => discoverMutation.mutate({ rule })}
                     >
                       <Search className="h-3.5 w-3.5" aria-hidden="true" />

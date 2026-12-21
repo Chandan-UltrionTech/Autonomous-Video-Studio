@@ -14,15 +14,15 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)] shadow-[var(--shadow-xs)] border border-transparent",
+          "bg-[var(--color-primary)] text-[var(--color-on-primary)] hover:bg-[var(--color-primary-hover)] shadow-[var(--shadow-xs)] border border-transparent",
         secondary:
-          "bg-[var(--color-surface-muted)] text-[var(--color-text)] border border-[var(--color-border-strong)] hover:bg-[#e5ebe4]",
+          "bg-[var(--color-surface-muted)] text-[var(--color-text)] border border-[var(--color-border-strong)] hover:bg-[var(--color-surface-hover)]",
         outline:
           "bg-[var(--color-surface)] text-[var(--color-text)] border border-[var(--color-border-strong)] hover:bg-[var(--color-surface-subtle)]",
         ghost:
           "bg-transparent text-[var(--color-text-muted)] border border-transparent hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]",
         danger:
-          "bg-[var(--color-danger)] text-white hover:bg-[#8d292d] border border-transparent shadow-[var(--shadow-xs)]",
+          "bg-[var(--color-danger)] text-[var(--color-on-primary)] hover:bg-[var(--color-danger-hover)] border border-transparent shadow-[var(--shadow-xs)]",
         dangerOutline:
           "bg-[var(--color-surface)] text-[var(--color-danger-ink)] border border-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]",
       },

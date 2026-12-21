@@ -9,7 +9,19 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from studio.config import Config
-from studio.db import Artifact, Job, Project, User, Version, Workspace, bootstrap, db, engine
+from studio.db import (
+    Artifact,
+    Job,
+    LibraryVersion,
+    MediaAsset,
+    Project,
+    User,
+    Version,
+    Workspace,
+    bootstrap,
+    db,
+    engine,
+)
 
 ALEMBIC_FILE = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -132,3 +144,24 @@ def _run_migration_immutability_check(tmp_path, monkeypatch, dialect):
         assert project.name == job.topic
         assert session.get(Version, version.id).job_id == job.id
         assert session.get(Artifact, artifact.id).version_id == version.id
+
+
+    with db(config, write=True) as session:
+        asset = MediaAsset(id=str(uuid4()), project_id=project.id, user_id=user.id, label="Test",
+                           source_type="upload", role="source", rights="authorized_reuse", sha256="a"*64,
+                           source_sha256="b"*64, size=42, mime="image/png", details={})
+        session.add(asset)
+        session.flush()
+        session.add(LibraryVersion(workspace_id=workspace.id, owner_id=user.id, asset_id=asset.id,
+                                   family_id=str(uuid4()), name="Test", number=1, sha256=asset.sha256, provenance={}))
+    for statement in ["UPDATE library_versions SET name='changed'", "DELETE FROM library_versions",
+                      "TRUNCATE library_versions" if dialect == "postgresql"
+                      else "INSERT OR REPLACE INTO library_versions SELECT * FROM library_versions"]:
+        with engine(config.dsn).connect() as connection:
+            expected = "immutable library version"
+            if statement == "TRUNCATE library_versions":
+                # PostgreSQL checks referencing tables before firing TRUNCATE triggers.
+                expected += r'|cannot truncate a table referenced in a foreign key constraint\s+DETAIL:\s+Table "asset_version_components" references "library_versions"'
+            with pytest.raises(DBAPIError, match=expected):
+                connection.execute(text(statement))
+            connection.rollback()

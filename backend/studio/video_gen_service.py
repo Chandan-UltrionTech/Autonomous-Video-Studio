@@ -12,6 +12,8 @@ from typing import Any
 
 from sqlalchemy import select
 
+from studio import spending
+
 from .contracts import Error, utcnow
 from .db import Connection, MediaAsset, Project, ProviderOperation, Usage, Workspace, db, lock_row, now, uid
 from .media.audio import run_local
@@ -239,6 +241,7 @@ def create_video_operation(
     confirm_budget: bool = False,
     idempotency_key: str,
 ) -> ProviderOperation:
+    spending.require_remote()
     try:
         adapter = get_video_gen_adapter(provider_id)
         adapter.validate_request(
@@ -408,6 +411,9 @@ def _owns_video_operation(operation, lease):
 
 
 def advance_video_operation(conf, workspace_id: str, op_id: str) -> ProviderOperation:
+    from studio.spending import require_remote
+
+    require_remote()
     with db(conf) as session:
         prepared = scoped_video_operation(session, op_id, workspace_id).state == "prepared"
     if prepared:

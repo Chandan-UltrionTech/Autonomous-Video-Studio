@@ -89,7 +89,9 @@ describe("CreateVideoPage 4-step guided flow", () => {
     );
 
     // Step 1: Enter topic & optional display title
-    await user.type(screen.getByLabelText(/Topic or video idea/i), "How perovskite tandem cells exceed 30% efficiency");
+    // Paste the initial brief, then exercise per-keystroke editing after the quote.
+    await user.click(screen.getByLabelText(/Topic or video idea/i));
+    await user.paste("How perovskite tandem cells exceed 30% efficiency");
     await user.type(screen.getByLabelText(/Display title/i), "Perovskite Tandem Solar");
     await user.click(screen.getByRole("button", { name: /Continue/i }));
 
@@ -121,7 +123,7 @@ describe("CreateVideoPage 4-step guided flow", () => {
     await user.click(screen.getByRole("button", { name: /Review & create/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Quote outdated — recalculate/i)).toBeTruthy();
+      expect(screen.getByText(/Quote outdated, recalculate/i)).toBeTruthy();
     });
     expect(screen.getByRole("button", { name: /^Create video$/i }).hasAttribute("disabled")).toBe(true);
 

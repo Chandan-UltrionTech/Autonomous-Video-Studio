@@ -12,6 +12,8 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 from sqlalchemy import or_, select
 
+from studio import spending
+
 from .contracts import Error, utcnow
 from .db import (
     Account,
@@ -76,7 +78,7 @@ def _configuration(config) -> tuple[str, str, str]:
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(timeout=httpx.Timeout(30, connect=8), follow_redirects=False, trust_env=False)
+    return spending.http_client(timeout=httpx.Timeout(30, connect=8), follow_redirects=False, trust_env=False)
 
 
 def _request(client, method, url, **kwargs):
@@ -264,6 +266,8 @@ def callback(config, state: str, code: str, *, browser_state: str | None = None)
             account = Account(workspace_id=user.workspace_id, platform="instagram", remote_account_id=account_id)
             session.add(account)
         account.name, account.status, account.encrypted = username, "ready", credentials
+        account.oauth_grant_id = sha256(f"ig:{actor.workspace_id}:{account_id}".encode()).hexdigest()[:32]
+        account.account_metadata = {**(account.account_metadata or {}), "username": username}
         account.last_verified_at = now()
         session.flush()
         audit(session, user.workspace_id, user.id, "publish_account.connected", account.id, platform="instagram")
@@ -594,6 +598,8 @@ def _record_failure(config, item_id, lease, error):
 
 
 def process_one(config) -> bool:
+    if spending.no_spend():
+        return False
     claim = _claim(config)
     if claim is None:
         return False

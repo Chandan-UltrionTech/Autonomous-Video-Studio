@@ -49,13 +49,13 @@ def transfer(source, destination, size: int, maximum: int):
         size -= len(block)
 
 
-def socket_status() -> dict:
+def socket_status(endpoint: str | None = None) -> dict:
     if not hasattr(socket, "AF_UNIX"):
         return {}
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(3)
-            client.connect(socket_path() or "")
+            client.connect(endpoint or socket_path() or "")
             with client.makefile("rwb") as stream:
                 write_header(stream, profile="status")
                 return read_header(stream)
@@ -63,7 +63,8 @@ def socket_status() -> dict:
         return {}
 
 
-def execute(project: Path, outputs: dict[str, Path], *, profile: str, timeout: int, audio: Path | None = None, **settings):
+def execute(project: Path, outputs: dict[str, Path], *, profile: str, timeout: int, audio: Path | None = None,
+            endpoint: str | None = None, heartbeat=None, **settings):
     if not hasattr(socket, "AF_UNIX"):
         raise Error("RUNTIME_NOT_READY", "The render socket requires a Linux deployment.", 503)
     try:
@@ -87,7 +88,7 @@ def execute(project: Path, outputs: dict[str, Path], *, profile: str, timeout: i
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                 client.settimeout(timeout + 330)
                 try:
-                    client.connect(socket_path() or "")
+                    client.connect(endpoint or socket_path() or "")
                 except OSError as exc:
                     raise Error("RUNTIME_NOT_READY", "The isolated render service is unavailable.", 503) from exc
                 with client.makefile("rwb") as stream:
@@ -97,6 +98,15 @@ def execute(project: Path, outputs: dict[str, Path], *, profile: str, timeout: i
                     )
                     transfer(source, stream, size, INPUT_LIMIT)
                     stream.flush()
+                    if heartbeat:
+                        import select
+                        import time
+
+                        deadline = time.monotonic() + timeout + 330
+                        while not select.select([client], [], [], 1)[0]:
+                            heartbeat()
+                            if time.monotonic() > deadline:
+                                raise TimeoutError
                     response = read_header(stream)
                     if response.get("error") == "unavailable":
                         raise Error("RUNTIME_NOT_READY", "The isolated render profile is unavailable or busy.", 503)

@@ -86,16 +86,16 @@ function ProjectCardThumbnail({
           alt={alt}
           loading="lazy"
           onError={() => setErrored(true)}
-          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.01]"
+          className="h-full w-full object-cover"
         />
       ) : (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#eef2ef] px-4 text-center text-[var(--color-text-muted)]">
-          <FolderKanban className="h-6 w-6 text-[var(--color-primary)]/70" aria-hidden="true" />
-          <span className="text-[12px] font-medium">No preview media yet</span>
+        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[var(--color-media-fallback)] px-4 text-center text-[var(--color-text-muted)]">
+          <FolderKanban className="h-5 w-5 text-[var(--color-primary)]/70" aria-hidden="true" />
+          <span className="text-[12px] font-medium">No preview yet</span>
         </div>
       )}
       <div className="pointer-events-none absolute bottom-2 left-2">
-        <span className="rounded-[4px] bg-[#1b2926]/80 px-1.5 py-0.5 text-[11px] font-medium text-white">
+        <span className="rounded-[4px] bg-[var(--color-stage-overlay)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-on-primary)]">
           {styleLabel}
         </span>
       </div>
@@ -284,7 +284,7 @@ export function ProjectsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Projects"
-        subtitle="Group related videos with shared creative briefs, reference media, voice casting, and budget limits."
+        subtitle="Shared briefs, references, and budgets."
         actions={
           canProduce ? (
             <Button variant="primary" size="md" onClick={openCreateDialog}>
@@ -359,7 +359,7 @@ export function ProjectsPage() {
           <EmptyState
             icon={<FolderKanban className="h-5 w-5" aria-hidden="true" />}
             title="No projects yet"
-            description="Create a project to keep shared briefs, reference images, voice direction, and budgets together."
+            description="Group briefs, references, and budgets here."
             action={
               canProduce ? (
                 <Button variant="primary" size="md" onClick={openCreateDialog}>
@@ -504,12 +504,12 @@ export function ProjectsPage() {
             {projects.length > 0 ? (
               totalCount !== null ? (
                 <>
-                  Showing <span className="font-medium text-[var(--color-text)]">{rangeStart}–{rangeEnd}</span>{" "}
+                  Showing <span className="font-medium text-[var(--color-text)]">{rangeStart} to {rangeEnd}</span>{" "}
                   of <span className="font-medium text-[var(--color-text)]">{totalCount}</span> projects
                 </>
               ) : (
                 <>
-                  Showing <span className="font-medium text-[var(--color-text)]">{rangeStart}–{rangeEnd}</span>
+                  Showing <span className="font-medium text-[var(--color-text)]">{rangeStart} to {rangeEnd}</span>
                 </>
               )
             ) : (

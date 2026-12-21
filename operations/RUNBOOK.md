@@ -110,3 +110,39 @@ path under its media volume. The script uses local eSpeak narration and authored
 fixture code for both execution profiles. It writes the source ZIPs, manifests,
 QA, captions and final videos. The evidence contains no managed-provider calls.
 Check API and worker readiness again after restarting the renderer and worker.
+
+## Optional private motion worker
+
+Use a dedicated Linux render host with runsc registered on its private Docker engine. Preload the reviewed images from infra/manim and infra/remotion. Record each complete sha256 image ID from docker image inspect. Verify the deployment's Remotion license before enabling it. Set STUDIO_REMOTION_LICENSE_DETERMINATION to free_tier_eligible or company_license only when supported by that review. Leave unavailable image settings empty.
+
+1. Install the same AVS backend release in a dedicated virtual environment. Run the broker under a separate service account with access only to the isolated render daemon. Treat that daemon as privileged. Keep application credentials, provider keys, other workloads and public listeners off it.
+2. Provision /run/avs-motion on startup with broker ownership, worker group 10001 and mode 2750. Set AVS_MOTION_SOCKET_DIRECTORY to this path for Compose. Configure identical STUDIO_MANIM_IMAGE, STUDIO_REMOTION_IMAGE and license settings on both sides. Supply STUDIO_MOTION_SOCKET=/run/avs-motion/render.sock and STUDIO_NO_SPEND=1 to the broker. Launch python -m studio.media.motion_service with the private DOCKER_HOST. Keep application environment files out of its working directory.
+3. Wait for startup probes. From the worker account, check studio.runtime_adapters.available_runtimes() for the intended image IDs. An absent socket, mismatch or unavailable runtime must prevent selection. Use docker compose -f compose.yaml -f infra/compose.motion.yaml config --quiet before applying the override to the worker. Only the worker receives the read-only directory mount. Never mount the engine socket into the application.
+4. Run python quality/verify_motion_graph.py in a test environment with both image IDs, licensing, broker access and media dependencies. It requires both fixture cases to execute. Verify output receipts, full decode and queue limits before sending real jobs. Check service errors, queue age and abandoned containers after interruption.
+5. Drain work before SIGTERM. The service stops accepting requests and active renders check for shutdown during progress. Confirm no remaining containers before removing a stale socket after a crash. Roll back by restoring the previous worker configuration and corresponding pinned images. Preserve historical pins for replay. Reconcile uncertain billing and session IDs before resuming interrupted jobs.
+
+## Scene cache and transient provider uploads
+
+Apply `alembic upgrade head` including `0021_upload_cleanup` before starting updated workers. Keep the worker data directory private. Cache entries under `motion-cache/<workspace>/<job>` contain silent user video. Include them in tenant erasure and retention. Remove expendable entries only when the job is idle. Workers without the same storage can render cold. No generated source receives a cache mount.
+
+The worker records intent before upload. It commits managed input ownership with workspace receipts. After a crash the normal worker loop can reclaim expired claims and abandoned staging attempts. A live job lease delays deletion. Managed files in use and ambiguous dispatches remain protected. Resolve ambiguous submissions with the provider before changing job state. Cleanup does not resubmit generation.
+
+Check the journal in the application database without retrieving credentials or file handles.
+
+```sql
+SELECT provider, state, count(*) AS tickets, min(due_at) AS earliest_due
+FROM upload_cleanup
+WHERE state <> 'deleted'
+GROUP BY provider, state;
+```
+
+- `staging` and `orphan` cover uncommitted transfers. A claimed orphan can no longer be attached.
+- `pending`, `claimed` and `retry` track deferred work. Claims expire after two minutes. Keep the original connection available. A changed credential fingerprint prevents deletion. No-spend mode suspends network cleanup.
+- `needs_review` can mean ownership could not be established or discovery exhausted a page sequence after 48 hours. Check the ticket against the original account and provider audit trail. Never delete by an ordinary filename, size or timestamp alone. A missing listing alone does not prove deletion.
+- `deleted` records successful deletion or an already absent known file. The journal covers transient AVS uploads initiated after rollout. Provider-created outputs and historical files have separate retention policies.
+
+## Motion render crash safeguards
+
+Use a separate persistent `STUDIO_MOTION_LEASE_DIR` for each private Docker engine. Default is `~/.local/state/avs/motion` for the supervising account. Use a private local directory owned by that account with mode 0700, never a guest mount. All supervisors sharing this engine should use the same directory. Retain it across restarts. The broker and direct worker recover unlocked attempts on startup. Cleanup failures leave the record for the next scan. Inspect broker warnings and Docker availability before retrying. Never prune by container name prefix.
+
+Both reviewed images need GNU `/usr/bin/timeout`. The timer runs as container PID 1 and starts before untrusted project extraction. Existing supervisor timeouts and cancellation remain active. Verify both crash scenarios in [Section 6](../project/SANDBOX_AND_PRODUCTION_READINESS.md) after changing runtimes, service accounts or host storage.

@@ -294,6 +294,13 @@ def resolved_display_title(row: Job) -> str:
 
 def _serialize_job_base(row: Job) -> dict[str, Any]:
     applied = dict(row.applied or {})
+    if cp := applied.get("cp2"):
+        applied["cp2"] = {key: cp[key] for key in (
+            "concepts", "selected_concept", "concept_choice", "choices_sha256", "feasible_ids", "candidates",
+            "evaluation_coverage", "best_candidate_id", "last_selection", "technical_challenges", "opening_layout"
+        ) if key in cp}
+        if runtime := cp.get("committed_runtime"):
+            applied["cp2"]["committed_runtime"] = {"runtime": runtime.get("runtime")}
     if manifest := applied.get("skills_manifest"):
         applied["skills_manifest"] = skill_provenance(manifest)
     disp = resolved_display_title(row)
@@ -724,6 +731,17 @@ def build_job_progress(session, job: Job) -> dict[str, Any]:
 
 def workflow_readiness_summary(session, conf, workspace_id: str) -> dict[str, Any]:
     """Summarize readiness for the currently configured workflow without letting optional providers block creation."""
+    from .spending import no_spend
+
+    if no_spend():
+        detail = "Use the Create page to draft ideas and rehearse English narration with an installed voice."
+        return {
+            "no_spend": True, "can_create_videos": False, "status_label": "Local drafting",
+            "summary": detail, "blocking_issue": "Provider operations are paused by no-spend mode.",
+            "checks": [{"key": "spending_policy", "label": "No-spend mode", "required": True,
+                        "status": "blocked", "provider_label": "Server policy", "detail": detail,
+                        "action_href": "/create"}],
+        }
     ws = session.get(Workspace, workspace_id)
     settings = Settings.model_validate(ws.settings if ws else {})
     caps = capability_list(session, conf, workspace_id)
@@ -774,7 +792,7 @@ def workflow_readiness_summary(session, conf, workspace_id: str) -> dict[str, An
 
     can_create = s1_ok and s2_ok and render_ok
     return {
-        "can_create_videos": can_create,
+        "no_spend": False, "can_create_videos": can_create,
         "status_label": "Ready to create videos" if can_create else "Setup needed before creating",
         "summary": (
             "Your selected research, video creation, and rendering pipeline is ready. Optional publishing channels can be connected anytime."
@@ -790,7 +808,7 @@ def workflow_readiness_summary(session, conf, workspace_id: str) -> dict[str, An
                 "status": "ready" if s1_ok else "blocked",
                 "provider_label": s1_label,
                 "detail": s1_detail,
-                "action_href": "/connections",
+                "action_href": "/connections/ai",
             },
             {
                 "key": "video_creation",
@@ -799,7 +817,7 @@ def workflow_readiness_summary(session, conf, workspace_id: str) -> dict[str, An
                 "status": "ready" if s2_ok else "blocked",
                 "provider_label": s2_label,
                 "detail": s2_detail,
-                "action_href": "/connections",
+                "action_href": "/connections/ai",
             },
             {
                 "key": "renderer",
@@ -817,7 +835,7 @@ def workflow_readiness_summary(session, conf, workspace_id: str) -> dict[str, An
                 "status": "ready" if speech_ok else "optional",
                 "provider_label": speech_caps[0]["label"] if speech_caps else "System voice",
                 "detail": f"{len(speech_caps)} voice provider(s) available." if speech_caps else "Local fallback voice available.",
-                "action_href": "/connections",
+                "action_href": "/connections/ai",
             },
             {
                 "key": "publishing",

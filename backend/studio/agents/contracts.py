@@ -6,10 +6,13 @@ from typing import Any, Literal, TypedDict
 
 from pydantic import Field
 
-from ..contracts import Strict
+from ..contracts import CRITIQUE_MAX_SAMPLES, Strict
 
 GRAPH_VERSION = "1.2.0"
 REGISTERED_GRAPH_VERSION = "2.0.0"
+# Creative Production 2.0 graph (concepts, technical consultation, runtime lock, native AV evaluation, candidate
+# selection). Distinct, opt-in via execution.graph_version; historical versions keep their frozen topology.
+CP2_GRAPH_VERSION = "3.0.0"
 
 AgentRoleId = Literal[
     "director",
@@ -212,10 +215,15 @@ class AudioPlan(Strict):
     timing_summary: dict[str, Any] = Field(default_factory=dict)
 
 
+FrameCritiqueCriterion = Literal["visual_originality", "hook", "editing", "continuity", "technical_presentation"]
+
+
 class CritiqueFinding(Strict):
     issue_id: str
     category: Literal["objective_technical", "evidence_requirement", "subjective_creative"]
     severity: Literal["critical", "warning", "info"]
+    criterion: FrameCritiqueCriterion | None = Field(default=None, exclude_if=lambda value: value is None)
+    confidence: float | None = Field(default=None, ge=0, le=1, exclude_if=lambda value: value is None)
     affected_scene_ids: list[str] = Field(default_factory=list)
     affected_shot_ids: list[str] = Field(default_factory=list)
     evidence_timestamps_seconds: list[float] = Field(default_factory=list)
@@ -225,8 +233,23 @@ class CritiqueFinding(Strict):
     repair_route: Literal["none", "deterministic", "audio", "source_code", "scene_regenerate"] = "none"
 
 
+class CritiqueSample(Strict):
+    id: str
+    scene_id: str
+    shot_id: str
+    seconds: float = Field(ge=0)
+
+
+class CritiqueCoverage(Strict):
+    video_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    samples: list[CritiqueSample] = Field(default_factory=list, max_length=CRITIQUE_MAX_SAMPLES)
+    audio: Literal["measured_levels", "absent", "unassessed"]
+    budget_limited: bool = False
+    full_av_review: Literal[False] = False
+
+
 class CritiqueReport(Strict):
-    schema_version: Literal["1.0.0", "1.1.0"] = "1.0.0"
+    schema_version: Literal["1.0.0", "1.1.0", "1.2.0"] = "1.0.0"
     reviewed_version: int = 1
     overall_verdict: Literal["pass", "revise", "human_review_required"]
     objective_failures: list[CritiqueFinding] = Field(default_factory=list)
@@ -234,7 +257,8 @@ class CritiqueReport(Strict):
     subjective_judgments: list[CritiqueFinding] = Field(default_factory=list)
     affected_scene_ids: list[str] = Field(default_factory=list)
     review_model: str | None = None
-    analysis_basis: Literal["multimodal_frames", "deterministic_metrics_only"] = "deterministic_metrics_only"
+    analysis_basis: Literal["multimodal_frames", "ordered_frame_samples", "deterministic_metrics_only"] = "deterministic_metrics_only"
+    coverage: CritiqueCoverage | None = Field(default=None, exclude_if=lambda coverage: coverage is None)
     repair_cycle: int = 0
 
 
@@ -290,6 +314,7 @@ class ProductionGraphState(TypedDict, total=False):
     repair_target_scene_ids: list[str]
     repair_cycle: int
     repair_audio: bool
+    repair_audio_scene_ids: list[str]
     max_repair_cycles: int
     plan_approved: bool | None
     error_code: str | None

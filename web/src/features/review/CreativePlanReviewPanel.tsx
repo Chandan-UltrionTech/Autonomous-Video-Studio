@@ -201,13 +201,27 @@ export function CreativePlanReviewPanel({
         </div>
         {spec?.title ? (
           <div className="text-right">
-            <span className="block text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
+            <span className="block text-[12px] font-medium text-[var(--color-text-muted)]">
               Working script title
             </span>
             <span className="text-[14px] font-semibold text-[var(--color-text)]">{spec.title}</span>
           </div>
         ) : null}
       </div>
+
+      {plan?.script_review && (
+        <section aria-label="Independent script review" className="space-y-2.5">
+          <h3 className="text-[15px] font-semibold">Independent script review</h3>
+          {!plan.script_review.script_notes.length && <p>The critic raised no concerns.</p>}
+          {plan.script_review.script_notes.map((note, index) => (
+            <div key={index} className="space-y-1 rounded-lg border border-[var(--color-border)] p-3 text-sm">
+              <strong>{note.scene_id} / {note.criterion}</strong>
+              <p>{note.problem}</p>
+              <p className="text-[var(--color-text-muted)]">Suggested change / {note.repair}</p>
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* Research sources & claims */}
       {(researchSources.length > 0 || sourceClaims.length > 0) ? (
@@ -285,7 +299,7 @@ export function CreativePlanReviewPanel({
         <section aria-label="Story overview" className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-4 space-y-2">
           {spec.hook ? (
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
+              <span className="text-[12px] font-medium text-[var(--color-text-muted)]">
                 Opening hook
               </span>
               <p className="mt-0.5 text-[15px] font-medium text-[var(--color-text)]">{spec.hook}</p>
@@ -293,7 +307,7 @@ export function CreativePlanReviewPanel({
           ) : null}
           {spec.story_beats && spec.story_beats.length > 0 ? (
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
+              <span className="text-[12px] font-medium text-[var(--color-text-muted)]">
                 Story beats
               </span>
               <ol className="mt-1 list-decimal space-y-1 pl-5 text-[13px] text-[var(--color-text)]">
@@ -323,7 +337,7 @@ export function CreativePlanReviewPanel({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge intent="neutral" className="tabular-nums">
-                      Scene {index + 1} · {formatTimestamp(scene.start_seconds)} – {formatTimestamp(scene.end_seconds)}
+                      Scene {index + 1} ({formatTimestamp(scene.start_seconds)} to {formatTimestamp(scene.end_seconds)})
                     </Badge>
                     <h4 className="text-[15px] font-semibold text-[var(--color-text)]">{scene.purpose}</h4>
                   </div>
@@ -331,7 +345,7 @@ export function CreativePlanReviewPanel({
 
                 {scene.narration ? (
                   <div className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
-                    <span className="block text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
+                    <span className="block text-[12px] font-medium text-[var(--color-text-muted)]">
                       Narration
                     </span>
                     <p className="mt-1 text-[14px] leading-relaxed text-[var(--color-text)]">{scene.narration}</p>
@@ -340,7 +354,7 @@ export function CreativePlanReviewPanel({
 
                 {scene.visual_direction ? (
                   <div>
-                    <span className="block text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--color-text-muted)]">
+                    <span className="block text-[12px] font-medium text-[var(--color-text-muted)]">
                       Visual notes
                     </span>
                     <p className="mt-0.5 text-[13px] leading-relaxed text-[var(--color-text-muted)]">
@@ -414,7 +428,7 @@ export function CreativePlanReviewPanel({
       {isPlanReview && plan ? (
         <form onSubmit={handleSubmit} className="space-y-4 border-t border-[var(--color-border)] pt-4">
           {!canProduce ? (
-            <div className="rounded-[8px] border border-[#ebd1a1] bg-[var(--color-warning-soft)] p-3 text-[13px] text-[var(--color-warning-ink)]">
+            <div className="rounded-[8px] border border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] p-3 text-[13px] text-[var(--color-warning-ink)]">
               Your current workspace role is read-only for creative plan decisions. A Creator or Admin must approve or request edits.
             </div>
           ) : null}
@@ -499,7 +513,7 @@ export function CreativePlanReviewPanel({
           {successNotice ? (
             <div
               role="status"
-              className="rounded-[8px] border border-[#b8dacb] bg-[var(--color-success-soft)] px-3 py-2 text-[13px] font-medium text-[var(--color-success-ink)]"
+              className="rounded-[8px] border border-[var(--color-border-success)] bg-[var(--color-success-soft)] px-3 py-2 text-[13px] font-medium text-[var(--color-success-ink)]"
             >
               {successNotice}
             </div>

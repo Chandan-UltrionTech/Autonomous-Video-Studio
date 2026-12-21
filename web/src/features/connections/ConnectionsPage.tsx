@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -55,11 +55,10 @@ type ConnectionTab =
   | "ai_defaults";
 
 const CATEGORY_TABS: Array<{ id: ConnectionTab; label: string }> = [
-  { id: "all", label: "All services" },
+  { id: "all", label: "All AI models" },
   { id: "research", label: "Creative AI" },
   { id: "production", label: "Video creation engines" },
   { id: "speech", label: "Voice & audio" },
-  { id: "publish", label: "Publishing" },
   { id: "video_generation", label: "Optional video gen" },
   { id: "ai_defaults", label: "AI model defaults" },
 ];
@@ -194,6 +193,7 @@ export function ConnectionsPage() {
     const q = search.trim().toLowerCase();
     return providers.filter((p) => {
       const cat = getProviderCategory(p);
+      if (cat === "publish") return false;
       if (activeTab !== "all" && activeTab !== "ai_defaults" && cat !== activeTab) return false;
       const connected = isProviderConnected(p, connectionByProvider.has(p.provider_id));
       if (onlyConnected && !connected) return false;
@@ -226,21 +226,34 @@ export function ConnectionsPage() {
     setSearchParams(copy, { replace: true });
   };
 
+  const rawTab = searchParams.get("tab");
+  if (rawTab === "publish" || rawTab === "publishing" || oauthPlatform) {
+    const forward = new URLSearchParams(searchParams);
+    forward.delete("tab");
+    const qs = forward.toString();
+    return <Navigate to={qs ? `/connections/social?${qs}` : "/connections/social"} replace />;
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Connections & AI defaults"
-        subtitle="Verify what your studio needs to create videos, manage API credentials securely, and choose workspace AI defaults."
+        title="AI Models"
+        subtitle="Verify OpenAI, Anthropic, Gemini, Voice/TTS, and coding engine readiness, manage API credentials securely, and set workspace AI defaults."
         actions={
-          <Link to="/create">
-            <Button variant="primary">Create a video</Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to="/connections/social">
+              <Button variant="outline">Social Accounts</Button>
+            </Link>
+            <Link to="/create">
+              <Button variant="primary">Create a video</Button>
+            </Link>
+          </div>
         }
       />
 
       {/* OAuth result notification banners */}
       {oauthPlatform && oauthError ? (
-        <Surface role="alert" className="border-[#e9bcbc] bg-[var(--color-danger-soft)]">
+        <Surface role="alert" className="border-[var(--color-border-danger)] bg-[var(--color-danger-soft)]">
           <p className="text-[14px] font-semibold text-[var(--color-danger-ink)]">
             Could not connect {oauthPlatform === "youtube" ? "YouTube" : "Instagram"} ({oauthError})
           </p>
@@ -249,7 +262,7 @@ export function ConnectionsPage() {
           </p>
         </Surface>
       ) : oauthPlatform && oauthResult === "authorized" ? (
-        <Surface className="border-[#b8dacb] bg-[var(--color-success-soft)]">
+        <Surface className="border-[var(--color-border-success)] bg-[var(--color-success-soft)]">
           <p className="text-[14px] font-semibold text-[var(--color-success-ink)]">
             {oauthPlatform === "youtube" ? "YouTube" : "Instagram"} channel connected cleanly.
           </p>
@@ -262,8 +275,8 @@ export function ConnectionsPage() {
           padded="md"
           className={
             readiness.can_create_videos
-              ? "border-[#b8dacb] bg-[var(--color-success-soft)]"
-              : "border-[#ebd1a1] bg-[var(--color-warning-soft)]"
+              ? "border-[var(--color-border-success)] bg-[var(--color-success-soft)]"
+              : "border-[var(--color-border-warning)] bg-[var(--color-warning-soft)]"
           }
         >
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

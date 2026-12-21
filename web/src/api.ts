@@ -2,6 +2,8 @@ export type Identity = {
   id: string
   email: string
   workspace_id: string
+  no_spend?: boolean
+  spending_control?: { revision: number; expires_at: string | null }
   workspace_name: string
   roles: string[]
 }
@@ -148,9 +150,25 @@ export type ExecutionFeatures = {
   reference_vision?: boolean
   reference_video_frames?: boolean
   scene_parallel?: boolean
+  script_review?: boolean
   creative_critic?: boolean
   agent_editor?: boolean
   max_repair_cycles?: number
+  graph_version?: 'legacy' | '3.0.0'
+  quality_preset?: 'fast' | 'balanced' | 'studio' | 'custom'
+  mode?: 'autonomous' | 'director'
+  concepts?: number
+  max_turns?: number
+  max_tool_calls?: number
+  max_compute_seconds?: number
+  max_parallel_experiments?: number
+  mcp_tools?: Record<string, string>
+  library_version_ids?: string[]
+  music_catalog_sha256?: string
+  sfx_catalog_sha256?: string
+  required_runtime?: "web_canvas" | "webgl_three_gsap" | "python_frame" | "manim" | "remotion"
+  av_evaluator?: { provider: 'gemini'; model: string; authorized: boolean; max_cost_usd?: number }
+  reserve_for_final_render_usd?: number
 }
 export type AgentModelOverride = {
   provider: string
@@ -320,6 +338,7 @@ export type Job = {
   usage?: UsageRecord[]
   creative_plan?: {
     id: string; sha256: string; number: number; decision: 'approve' | 'regenerate' | 'auto' | null
+    script_review?: { script_notes: { scene_id: string; criterion: string; problem: string; repair: string }[] }
     reference_assignments?: { scene_id: string; asset_ids: string[] }[]
   } | null
 }
@@ -408,7 +427,8 @@ export type Publication = {
 export type Rule = {
   id: string; name: string; enabled: boolean; timezone: string; local_time: string; region: string; audience: string; language: string
   categories: string[]; exclusions: string[]; max_daily_jobs: number; max_daily_spend: number; max_age_hours: number
-  min_sources: number; video: Omit<CreateVideo, 'topic'>; next_run_at?: string | null
+  min_sources: number; target_account_ids?: string[]; per_account_daily_cap?: Record<string, number>; format_class?: 'auto' | 'shorts' | 'long_form'
+  video: Omit<CreateVideo, 'topic'>; next_run_at?: string | null
   last_run_at?: string | null; last_result?: { job_id?: string; status?: string; reason?: string }
 }
 export type ProductionTargetInput = {
@@ -508,6 +528,10 @@ export type Skill = {
   id: string; name: string; version: string; description: string; sha256?: string
   publisher: string; trust: string; compatible_providers: string[]; permissions: string[]
   supported_roles?: string[]
+  upstream?: { url: string; license: string }
+  runtime_status?: "guidance" | "blocked_review"
+  runtime_note?: string
+  file_manifest?: string[]
 }
 export type SkillsLibraryResponse = {
   built_in: Skill[]

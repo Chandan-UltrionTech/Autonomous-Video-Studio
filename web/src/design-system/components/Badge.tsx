@@ -9,11 +9,11 @@ export const badgeVariants = cva(
     variants: {
       intent: {
         neutral: "bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] border-[var(--color-border)]",
-        info: "bg-[var(--color-info-soft)] text-[var(--color-info-ink)] border-[#bfd6e4]",
-        attention: "bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)] border-[#ebd1a1]",
-        success: "bg-[var(--color-success-soft)] text-[var(--color-success-ink)] border-[#b8dacb]",
-        danger: "bg-[var(--color-danger-soft)] text-[var(--color-danger-ink)] border-[#e9bcbc]",
-        brand: "bg-[var(--color-primary-soft)] text-[var(--color-primary-ink)] border-[#b9d9d1]",
+        info: "bg-[var(--color-info-soft)] text-[var(--color-info-ink)] border-[var(--color-border-info)]",
+        attention: "bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)] border-[var(--color-border-warning)]",
+        success: "bg-[var(--color-success-soft)] text-[var(--color-success-ink)] border-[var(--color-border-success)]",
+        danger: "bg-[var(--color-danger-soft)] text-[var(--color-danger-ink)] border-[var(--color-border-danger)]",
+        brand: "bg-[var(--color-primary-soft)] text-[var(--color-primary-ink)] border-[var(--color-border-brand)]",
       },
     },
     defaultVariants: {

@@ -19,6 +19,7 @@ from .contracts import (
     CreativePlanReview,
     Error,
     Login,
+    NoSpendChange,
     ReviewInput,
     VideoTitleInput,
     utcnow,
@@ -122,9 +123,13 @@ def usage_data(row):
     return fields(row, "id job_id provider model stage metrics basis amount created_at")
 
 
-def identity(session, user):
+def identity(session, user, conf=None):
+    from .spending import local_control, no_spend, policy
+
+    control = policy(session) if conf and "admin" in user.roles and local_control(conf) else None
+
     workspace = session.get(Workspace, user.workspace_id)
-    return fields(user, "id email workspace_id roles") | {"workspace_name": workspace.name, "workspace": workspace.slug}
+    return fields(user, "id email workspace_id roles") | {"no_spend": no_spend(), "spending_control": control, "workspace_name": workspace.name, "workspace": workspace.slug}
 
 
 def claims(actor, capability):
@@ -219,7 +224,9 @@ def create_app(config=None):
     @app.get("/health/live")
     @app.get(f"{BASE}/health/live")
     def live(request: Request):
-        return data(request, {"status": "alive", "version": VERSION})
+        from .spending import no_spend
+
+        return data(request, {"status": "alive", "version": VERSION, "no_spend": no_spend()})
 
     @app.get("/health/ready")
     @app.get(f"{BASE}/health/ready")
@@ -290,7 +297,7 @@ def create_app(config=None):
                     )
                 )
                 audit(session, person.workspace_id, person.id, "auth.login", person.id)
-                result = identity(session, person)
+                result = identity(session, person, conf)
         if not success:
             raise Error("AUTH_REQUIRED", "Check your workspace, email and password.", 401)
         response.set_cookie(COOKIE, token, httponly=True, secure=secure, samesite="strict", max_age=28800)
@@ -309,7 +316,28 @@ def create_app(config=None):
     @app.get(f"{BASE}/me")
     def me(request: Request, actor: Actor):
         with db(conf) as session:
-            return data(request, identity(session, actor))
+            return data(request, identity(session, actor, conf))
+
+    @app.post(f"{BASE}/settings/no-spend")
+    def change_no_spend(request: Request, actor: Actor, body: NoSpendChange):
+        from .spending import ACTION, local_control, policy
+
+        claims(actor, "admin")
+        if not local_control(conf):
+            raise Error("SPENDING_LOCKED", "This installation is controlled by the operator.", 403)
+        with db(conf, write=True) as session:
+            lock_workspace(session, actor.workspace_id)
+            current = policy(session)
+            if current is None:
+                raise Error("SPENDING_LOCKED", "This control requires a single local workspace.", 403)
+            if not body.no_spend:
+                if not body.accept_charges:
+                    raise Error("CONFIRM_COST", "Confirm that provider charges may apply.", 409)
+                if body.revision != current["revision"] or current["expires_at"]:
+                    raise Error("POLICY_CHANGED", "The spending setting changed. Refresh and try again.", 409)
+            audit(session, actor.workspace_id, actor.id, ACTION, actor.workspace_id, no_spend=body.no_spend)
+        with db(conf) as session:
+            return data(request, identity(session, actor, conf))
 
     @app.get(f"{BASE}/home/summary")
     def home_summary(request: Request, actor: Actor):
@@ -507,6 +535,20 @@ def create_app(config=None):
             scoped(session, Job, identifier, actor.workspace_id)
             items = session.scalars(select(Version).where(Version.job_id == identifier).order_by(Version.number.desc()))
             return data(request, [version_data(session, item) for item in items])
+
+    @app.get(f"{BASE}/videos/{{identifier}}/versions/{{version_id}}/evidence")
+    def download_evidence(identifier: str, version_id: str, actor: Actor):
+        from starlette.background import BackgroundTask
+
+        from .evidence import chunks, create_archive
+
+        with db(conf) as session:
+            job = scoped(session, Job, identifier, actor.workspace_id)
+            archive = create_archive(session, conf, job, version_id)
+        return StreamingResponse(chunks(archive), media_type="application/zip",
+                                 headers={"Cache-Control": "private, no-store",
+                                          "Content-Disposition": 'attachment; filename="avs-evidence.zip"'},
+                                 background=BackgroundTask(archive.close))
 
     @app.get(f"{BASE}/artifacts/{{identifier}}")
     def file(identifier: str, actor: Actor, download: bool = False):

@@ -14,6 +14,25 @@ def _durations(log: str, field: str) -> list[float]:
     return [float(value) for value in values]
 
 
+def near_static_intervals(log, duration, quiet):
+    """Match FFmpeg events in order, including a hold extending to the last decoded frame."""
+    intervals = []
+    start = None
+    for event, value in re.findall(r"\bfreeze_(start|end):\s*([0-9]+(?:\.[0-9]+)?)", log) + [("end", duration)]:
+        time = min(duration, float(value))
+        if event == "start":
+            start = time
+        elif start is not None:
+            if time > start:
+                item = {"start_seconds": round(start, 4), "end_seconds": round(time, 4)}
+                if quiet is not None:
+                    overlap = sum(max(0, min(time, q["end_seconds"]) - max(start, q["start_seconds"])) for q in quiet)
+                    item["quiet_overlap_seconds"] = round(overlap, 4)
+                intervals.append(item)
+            start = None
+    return intervals
+
+
 def validate_video(
     video: Path,
     settings: dict,
@@ -112,13 +131,13 @@ def validate_video(
             "-map",
             "0:v:0",
             "-vf",
-            "scale=360:-2,blackdetect=d=0.18:pix_th=0.08:pic_th=0.98",
+            "scale=360:-2,blackdetect=d=0.18:pix_th=0.08:pic_th=0.98,freezedetect=n=-50dB:d=0.75",
             "-filter_threads",
             "2",
         ]
         if a_streams:
             command.extend(
-                ["-map", "0:a:0", "-af", "silencedetect=n=-45dB:d=0.45,volumedetect"]
+                ["-map", "0:a:0", "-af", "ebur128=peak=true:framelog=verbose,silencedetect=n=-45dB:d=0.45,volumedetect"]
             )
         command.extend(["-f", "null", "-"])
         decoded = run_local(command, timeout=max(45, round(duration * 3)))
@@ -132,14 +151,28 @@ def validate_video(
             for start, end in re.findall(r"\bblack_start:(\d+(?:\.\d+)?)\s+black_end:(\d+(?:\.\d+)?)", log)
         ]
         silence = _durations(log, "silence_duration")
+        quiet_intervals = []
+        decimal = r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"
+        for end, span in re.findall(rf"\bsilence_end:\s*({decimal})\s*\|\s*silence_duration:\s*({decimal})", log):
+            stop = min(actual_duration, float(end))
+            start = max(0.0, float(end) - float(span))
+            if start < stop:
+                quiet_intervals.append({"start_seconds": round(start, 4), "end_seconds": round(stop, 4)})
         peaks = re.findall(r"\bmax_volume:\s*(-?\d+(?:\.\d+)?)\s*dB", log)
         peak = float(peaks[-1]) if peaks else None
+        loudness = re.search(r"Integrated loudness:\s*I:\s*(-?\d+(?:\.\d+)?)\s*LUFS", log)
+        true_peak_match = re.search(r"True peak:\s*Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS", log)
+        true_peak = float(true_peak_match[1]) if true_peak_match else None
         qa["analysis"] = {
             "full_decode": True,
             "black_intervals_seconds": black,
             "black_segments": black_segments,
             "silent_intervals_seconds": silence,
+            "quiet_intervals": quiet_intervals,
+            "near_static_intervals": near_static_intervals(log, actual_duration, quiet_intervals if a_streams else None),
             "max_volume_dbfs": peak,
+            "integrated_loudness_lufs": float(loudness[1]) if loudness else None,
+            "true_peak_dbtp": true_peak,
         }
         if black and max(black) > min(0.5, actual_duration * 0.2):
             errors.append("Video contains a prolonged black interval.")
@@ -149,7 +182,7 @@ def validate_video(
             errors.append("Expected narration is missing or inaudible.")
         elif speech_expected and sum(silence) > actual_duration * 0.55:
             warnings.append("Extended silence detected. Review narration pacing.")
-        if peak is not None and peak > -0.2:
+        if any(level is not None and level > -0.2 for level in (peak, true_peak)):
             warnings.append("Audio level approaches clipping.")
     except subprocess.TimeoutExpired:
         errors.append("Media QA exceeded its timeout.")

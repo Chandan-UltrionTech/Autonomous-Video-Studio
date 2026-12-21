@@ -15,7 +15,8 @@ SPECIALIST_CONTRACTS: dict[AgentRoleId, AgentContract] = {
         display_name="Creative Director",
         responsibility="Interpret creative brief, define CreativeBible, select production strategy, and govern creative consistency.",
         required_capabilities=["structured_output"],
-        allowed_tools=["read_project_brief", "read_reference_metadata", "write_creative_bible", "route_strategy"],
+        allowed_tools=["read_project_brief", "read_reference_metadata", "write_creative_bible", "route_strategy",
+                       "propose_concepts", "select_concept"],
         allowed_skills=["documentary-storytelling", "short-form-storytelling", "cinematic-direction"],
         max_budget_usd=0.50,
         timeout_seconds=120,
@@ -87,7 +88,7 @@ SPECIALIST_CONTRACTS: dict[AgentRoleId, AgentContract] = {
         display_name="Video Coding Specialist",
         responsibility="Invoke CodingAgentDriver to author executable video-specific animation/audio source code for full projects or individual scenes.",
         required_capabilities=["coding"],
-        allowed_tools=["coding_agent_driver", "validate_source_archive", "sandbox_render"],
+        allowed_tools=["coding_agent_driver", "validate_source_archive", "sandbox_render", "technical_consultation"],
         allowed_skills=[
             "motion-hierarchy",
             "character-animation",
@@ -120,7 +121,8 @@ SPECIALIST_CONTRACTS: dict[AgentRoleId, AgentContract] = {
         display_name="Film Critic / Creative QA Agent",
         responsibility="Evaluate rendered frames, audio metrics, and spec adherence; emit CritiqueReport separating measured facts from subjective judgment.",
         required_capabilities=["structured_output"],
-        allowed_tools=["inspect_rendered_frames", "read_technical_qa", "write_critique_report"],
+        allowed_tools=["review_screenplay", "inspect_rendered_frames", "read_technical_qa", "write_critique_report",
+                       "review_concepts"],
         allowed_skills=["visual-quality-assessment", "scene-continuity"],
         max_budget_usd=0.50,
         timeout_seconds=120,
@@ -277,7 +279,7 @@ def list_registered_skills() -> list[dict[str, Any]]:
     curated = curated_skills(include_guidance=False)
     seen = {item["id"] for item in curated}
     combined = [
-        item | {"state": "registered", "supported_roles": ["video_coder"]}
+        item | {"state": "registered", "supported_roles": item.get("supported_roles", ["video_coder"])}
         for item in curated
     ]
     for skill in ROLE_SKILLS_CATALOG:
@@ -363,7 +365,7 @@ def resolve_skills_for_role(
     for pin in pinned_skills or []:
         pin_id = str(pin.get("id") or "")
         roles = pin.get("supported_roles") or ["video_coder"]
-        if role not in roles or pin_id in seen_pinned:
+        if role not in roles or pin_id in seen_pinned or pin.get("state") == "blocked_review":
             continue
         compat = pin.get("compatible_providers") or []
         is_delivered = not compat or provider == "auto" or provider in compat
@@ -379,6 +381,9 @@ def resolve_skills_for_role(
                 "state": "delivered" if is_delivered else "activated_incompatible",
                 "guidance": (pin.get("guidance") or "") if is_delivered else "",
             }
+            | ({"trust": "bundled"} if pin.get("trust") == "bundled" else {})
+            | ({"resource_delivery": pin["resource_delivery"]} if "resource_delivery" in pin else {})
+            | ({"required": True} if pin.get("required") is True and pin.get("trust") in {"curated", "bundled"} else {})
         )
         seen_pinned.add(pin_id)
 

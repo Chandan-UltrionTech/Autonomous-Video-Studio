@@ -17,6 +17,7 @@ x-database-environment: &database-environment
 x-runtime-environment: &runtime-environment
   <<: *database-environment
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:5173}
+  STUDIO_NO_SPEND: ${STUDIO_NO_SPEND:-local-ui}
   STUDIO_LOCAL_HTTP: ${STUDIO_LOCAL_HTTP:-1}
   STUDIO_ENCRYPTION_KEY: ${STUDIO_ENCRYPTION_KEY:?Set a backend Fernet encryption key}
   STUDIO_STAGE1_RATES_JSON: ${STUDIO_STAGE1_RATES_JSON:-}

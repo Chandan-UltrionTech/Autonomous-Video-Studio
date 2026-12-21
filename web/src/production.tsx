@@ -184,7 +184,7 @@ function DestinationSelector({
             </label>
             <small>{item.formatLabel}</small>
             {!item.adapterReady ? <Status value="export_only" /> : readyAccounts.length > 0
-              ? <Status value="ready" /> : <small className="muted">No connected {words(item.platform)} account — Export MP4 available</small>}
+              ? <Status value="ready" /> : <small className="muted">No connected {words(item.platform)} account. Export MP4 available.</small>}
             {cur.checked && item.adapterReady && matchingAccounts.length > 0 && (
               <Field label="Account">
                 <select value={cur.exportOnly ? '__export__' : (cur.accountId || readyAccounts[0]?.id || '')} onChange={e => {
@@ -707,10 +707,10 @@ function VideoForm({ projectId, draftScope, onProject }: {
             <Status value={activeQuote.confidence} />
           </div>
           <div className="kpi-strip">
-            <div className="kpi-card"><small>Low estimate</small><strong>USD {activeQuote.low_usd.toFixed(2)}</strong></div>
-            <div className="kpi-card"><small>Expected estimate</small><strong>USD {activeQuote.expected_usd.toFixed(2)}</strong></div>
-            <div className="kpi-card"><small>Conservative estimate</small><strong>USD {activeQuote.conservative_usd.toFixed(2)}</strong></div>
-            <div className="kpi-card"><small>Shared creative vs incremental</small><strong>USD {activeQuote.shared_expected_usd.toFixed(2)} + USD {activeQuote.incremental_expected_usd.toFixed(2)}</strong></div>
+            <div><small>Low estimate</small><strong>USD {activeQuote.low_usd.toFixed(2)}</strong></div>
+            <div><small>Expected estimate</small><strong>USD {activeQuote.expected_usd.toFixed(2)}</strong></div>
+            <div><small>Conservative estimate</small><strong>USD {activeQuote.conservative_usd.toFixed(2)}</strong></div>
+            <div><small>Shared vs incremental</small><strong>USD {activeQuote.shared_expected_usd.toFixed(2)} + USD {activeQuote.incremental_expected_usd.toFixed(2)}</strong></div>
           </div>
           <small>
             Selected models: Stage 1 {activeQuote.model_policy.stage1.provider}/{activeQuote.model_policy.stage1.model} · Stage 2 {activeQuote.model_policy.stage2.provider}/{activeQuote.model_policy.stage2.model}.

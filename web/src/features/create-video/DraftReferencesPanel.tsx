@@ -112,7 +112,7 @@ function AssetThumbnail({ asset, parentId }: { asset: ReferenceAsset; parentId: 
         playsInline
         aria-label={asset.label}
         onError={() => setFailed(true)}
-        className="h-24 w-40 shrink-0 rounded-[8px] border border-[var(--color-border)] bg-[#1b2926] object-contain"
+        className="h-24 w-40 shrink-0 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-stage-video)] object-contain"
       />
     );
   }
@@ -398,7 +398,7 @@ export function DraftReferencesPanel() {
       {expiredPresentation ? (
         <div
           role="alert"
-          className="flex flex-col gap-3 rounded-[8px] border border-[#ebd1a1] bg-[var(--color-warning-soft)] p-3 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-3 rounded-[8px] border border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] p-3 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-warning-ink)]" aria-hidden="true" />
@@ -495,8 +495,8 @@ export function DraftReferencesPanel() {
           className={cn(
             "flex items-start gap-2.5 rounded-[8px] border p-3 text-[13px]",
             rights === "authorized_reuse"
-              ? "border-[#b9d9d1] bg-[var(--color-primary-soft)] text-[var(--color-primary-ink)]"
-              : "border-[#ebd1a1] bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]"
+              ? "border-[var(--color-border-brand)] bg-[var(--color-primary-soft)] text-[var(--color-primary-ink)]"
+              : "border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]"
           )}
         >
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -513,7 +513,7 @@ export function DraftReferencesPanel() {
       {uploadUnavailable ? (
         <div
           role="status"
-          className="rounded-[8px] border border-[#ebd1a1] bg-[var(--color-warning-soft)] p-3 text-[13px] text-[var(--color-warning-ink)]"
+          className="rounded-[8px] border border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] p-3 text-[13px] text-[var(--color-warning-ink)]"
         >
           Reference uploads are unavailable until the isolated media inspector runtime is running. You can still attach previously saved references below.
         </div>
@@ -578,7 +578,7 @@ export function DraftReferencesPanel() {
           {pendingUploads.map((item) => (
             <div
               key={item.tempId}
-              className="flex items-center justify-between gap-3 rounded-[8px] border border-[#bfd6e4] bg-[var(--color-info-soft)] px-3 py-2 text-[13px] text-[var(--color-info-ink)]"
+              className="flex items-center justify-between gap-3 rounded-[8px] border border-[var(--color-border-info)] bg-[var(--color-info-soft)] px-3 py-2 text-[13px] text-[var(--color-info-ink)]"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
@@ -593,7 +593,7 @@ export function DraftReferencesPanel() {
       {localError ? (
         <div
           role="alert"
-          className="rounded-[8px] border border-[#e9bcbc] bg-[var(--color-danger-soft)] px-3 py-2.5 text-[13px] font-medium text-[var(--color-danger-ink)]"
+          className="rounded-[8px] border border-[var(--color-border-danger)] bg-[var(--color-danger-soft)] px-3 py-2.5 text-[13px] font-medium text-[var(--color-danger-ink)]"
         >
           {localError}
         </div>
@@ -605,8 +605,8 @@ export function DraftReferencesPanel() {
           className={cn(
             "rounded-[8px] border px-3 py-2.5 text-[13px]",
             serverPresentation.severity === "attention"
-              ? "border-[#ebd1a1] bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]"
-              : "border-[#e9bcbc] bg-[var(--color-danger-soft)] text-[var(--color-danger-ink)]"
+              ? "border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]"
+              : "border-[var(--color-border-danger)] bg-[var(--color-danger-soft)] text-[var(--color-danger-ink)]"
           )}
         >
           <p className="font-semibold">{serverPresentation.humanTitle}</p>
@@ -744,7 +744,7 @@ export function DraftReferencesPanel() {
         </div>
       ) : (
         <p className="text-[13px] text-[var(--color-text-muted)]">
-          No references attached yet. References are optional — you can continue without them or drop files above anytime.
+          No references yet. Optional: drop files above or continue.
         </p>
       )}
     </Surface>

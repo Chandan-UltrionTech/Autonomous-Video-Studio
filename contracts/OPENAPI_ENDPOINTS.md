@@ -1,4 +1,6 @@
 # REST and stream endpoint blueprint
+
+Additive policy v1. GET /me, /health/live, /providers/readiness and the home readiness projection include no_spend (boolean). During no-spend operation can_create_videos is false. NO_SPEND_MODE (409) requires an operator configuration change. Clients must avoid automatic retries.
 Base `/api/v1`; JWT or secure session + RBAC for all. Return envelope `{data, request_id}` or `{error:{code,message,retriable,details},request_id}`. Pagination cursor or offset+limit, stable sort. **Generate an actual OpenAPI document from FastAPI models**, then export typed TS client; this markdown is semantic contract.
 
 | Verb | Endpoint | Permission | Meaning |
@@ -152,7 +154,9 @@ During creative-plan review, `regenerate` accepts optional `reference_assignment
 
 Video creation and preflight accept optional `reference_vision` and `skill_ids` in the v1 request. Omitted values retain the prior request fingerprint. Preflight describes each selected reference's eligible representation. Completed creative and coding dispatches expose `applied.reference_delivery` (version 1.0.0) with media hashes, roles, rights, scene assignments and representation. Normalized image bytes never appear in job responses or dispatch manifests.
 
-- `GET /skills` lists the AVS-installed, instruction-only registry for producers. `applied.skills_manifest` (version 1.0.0) snapshots selected packages at admission and records when guidance was supplied. It records delivery evidence, with no assertion of model adherence.
+- `GET /skills` lists AVS-installed skills for authenticated users. Producers see their selectable built-ins and approved workspace packages. Other roles see the built-in catalog. `applied.skills_manifest` (version 1.0.0) snapshots selected packages at admission and records when guidance was supplied. It records delivery evidence, with no assertion of model adherence.
+- Original upstream skill packages appear in `GET /skills` and `GET /skills/library` for every workspace. Bundled entries include `upstream: { url, license }`, the archive SHA-256, file manifest, and AVS runtime status. Authenticated users may download the byte-verified archive at `GET /skills/built-in/{id}/download`. Available agent guidance is read-only and supplied from the pinned original package. A package can be present in the catalog while its agent guidance is blocked by security review.
+- AVS also selects required built-ins from the effective genre, style, user brief and authorized reference types during quote and job admission. These snapshot entries carry `required: true` and `routing_version: "1.0.0"`. The four-skill limit applies to user attachments. The job delivers required guidance only to compatible specialists and includes it in the quote-bound plan. Required packages whose guidance is blocked remain visible in provenance with `state: "blocked_review"`.
 - Edit-session responses expose `planner_mode` (`basic`, `model`, or `unknown` for older records) and optional `planner_model`. The edit-plan schema remains at 1.0.0. Provider errors for explicitly requested model plans are reported to the operator. Basic planning uses `use_llm: false`.
 - Timeline responses expose `thumbnail_url` when a rendered JPEG exists. The authorized `GET /timelines/{id}/thumbnail` route uses the same workspace scope as video and captions.
 
@@ -198,6 +202,14 @@ security review, including personal submissions. It confers review access only.
 exact package SHA-256, a reason, and an `approved`, `rejected`, or `revoked`
 decision. Flagged versions must be corrected in a new version before approval.
 Only approved, active, instruction-only versions can enter production.
+
+Uploaded ZIPs are stored byte for byte. Folder and GitHub imports retain
+each file in the selected skill and offer a downloadable archive.
+New job snapshots carry `resource_delivery: "1.1"` for imported skills.
+Agents receive the full Markdown instructions and eligible text references
+within the existing limits of 64 KiB per resource and 256 KiB per call.
+Resource paths are relative to the selected skill directory. Scripts and
+other ineligible resources stay in the stored package for download.
 
 `GET /jobs/{id}/deliveries` and its video alias only read the current plan,
 variants, and materialization status. `POST /jobs/{id}/deliveries/recover`
@@ -292,9 +304,37 @@ list, hook and director brief. It does not create a video job.
 
 `POST /api/v1/skills/import-source` queues `{source, scope}` with an
 `Idempotency-Key`. Supported sources are public GitHub repository URLs,
-URLs to a skill folder at a full commit SHA, and
-`npx skills add <owner>/<repository> --skill <slug>` commands. The worker
-never executes the command. It pins an upstream commit, reads a bounded
-archive, and submits a single selected package to the normal skill review.
-`GET /api/v1/skills/import-source/{id}` returns the requester-scoped outcome
-with commit provenance. Repositories with multiple skills require a selection.
+`tree` links to folders, `blob` links to `SKILL.md`, and
+`npx skills add <owner>/<repository> --skill <slug>` commands. Folder and
+file links accept a branch, tag, or full commit SHA. The worker resolves
+the ref to an immutable commit and reads bounded files from the selected
+skill folder and repository license notices. Installer commands are parsed
+as text. Package activation follows the existing security review policy.
+
+`GET /api/v1/skills/import-source/{id}` returns the requester-scoped
+operation. Version 1.1 retains the v1.0 status values and imported-package
+result fields. When more than one skill matches, `status: "completed"`
+returns `result: { repository, commit, choices: [{ path, source }] }`
+without creating a skill version. Each choice identifies a `SKILL.md`
+at the resolved commit. Submit its `source` to the same POST endpoint
+with the intended scope and a new idempotency key to import that skill.
+
+## Workspace reference reuse
+
+`GET /api/v1/production-library/assets` lists normalized reusable project references
+in the current workspace. Producers and admins can filter by `q` and paginate with
+`limit` and `offset`. The `1.0` response contains `items` and `has_more`. Draft and
+inspiration-only references are excluded.
+
+`POST /api/v1/production-library/assets/{asset_id}/reuse` takes `project_id`,
+`expected_sha256`, and `confirm_reuse_rights: true` under schema `1.0`. The server
+checks both project scopes and exact asset bytes, applies existing quotas, and creates
+a separate immutable reference with preserved source provenance. Retrying that version
+returns the same target reference. The source and target each retain their own object.
+
+POST /api/v1/production-library/assets/{asset_id}/versions (1.0) pins an authorized normalized object in an immutable workspace sequence. Send expected_sha256, confirm_reuse_rights=true, name and optional parent_id (latest version ID). A stale parent is a conflict. GET /api/v1/production-library/assets returns additive version metadata. Reuse continues to address exact asset ID and digest. Pinned objects cannot be deleted.
+
+CP2 v1. POST /api/v1/videos/{id}/concept-choice accepts concept_id and choices_sha256 from the pending decision. Requires produce. GET /api/v1/compound-assets returns reviewed workspace versions with rights and runtime compatibility.
+### Local rehearsal v1
+
+POST /api/v1/voices/local-rehearsal requires produce permission. Input schema_version 1.0.0 and text (up to five plain English lines and 320 characters). The response includes a local voice label, base64 mono PCM WAV at 48 kHz, duration_seconds, measured line cues in seconds, warnings and SRT text. Private no-store. No job, cloud fallback, reservation or stored user media. Concurrent requests return 429. An unavailable system voice returns 503.

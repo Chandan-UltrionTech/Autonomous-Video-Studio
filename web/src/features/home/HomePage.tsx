@@ -223,7 +223,7 @@ export function HomePage() {
     <div className="space-y-6">
       <PageHeader
         title="Your studio"
-        subtitle="See active video productions, handle items awaiting your decision, and start new work."
+        subtitle="Active runs, reviews, and recent cuts."
         actions={
           canProduce ? (
             <Link to="/create">
@@ -251,11 +251,7 @@ export function HomePage() {
             <StatCard
               label="Creating"
               value={home.counts.creating}
-              detail={
-                home.counts.creating === 1
-                  ? "1 video currently in progress"
-                  : `${home.counts.creating} videos currently in progress`
-              }
+              detail={home.counts.creating === 1 ? "In progress" : "Running now"}
               to="/videos?status_group=creating"
               intent="info"
               icon={<Film className="h-4 w-4" aria-hidden="true" />}
@@ -263,11 +259,7 @@ export function HomePage() {
             <StatCard
               label="Needs review"
               value={home.counts.needs_review}
-              detail={
-                home.counts.needs_review > 0
-                  ? "Scripts or videos awaiting approval"
-                  : "No pending reviews"
-              }
+              detail={home.counts.needs_review > 0 ? "Waiting on you" : "Clear"}
               to="/review"
               intent={home.counts.needs_review > 0 ? "attention" : "neutral"}
               icon={<Eye className="h-4 w-4" aria-hidden="true" />}
@@ -275,24 +267,25 @@ export function HomePage() {
             <StatCard
               label="Needs attention"
               value={home.counts.needs_attention}
-              detail={
-                home.counts.needs_attention > 0
-                  ? "Interrupted or blocked productions"
-                  : "No blocked productions"
-              }
+              detail={home.counts.needs_attention > 0 ? "Blocked or stopped" : "None blocked"}
               to="/videos?status_group=needs_attention"
               intent={home.counts.needs_attention > 0 ? "danger" : "neutral"}
               icon={<AlertTriangle className="h-4 w-4" aria-hidden="true" />}
             />
           </section>
 
-          {/* Concise setup readiness banner focused strictly on required capabilities */}
-          <Surface
+          {/* Single-pass readiness strip */}
+          {home.readiness.no_spend ? (
+            <Surface padded="sm" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span>{home.readiness.summary}</span>
+              <Link to="/create" className="font-semibold underline">Open local drafting</Link>
+            </Surface>
+          ) : <Surface
             padded="sm"
             className={
               home.readiness.can_create_videos
                 ? "border-[var(--color-border)] bg-[var(--color-surface)]"
-                : "border-[#ebd1a1] bg-[var(--color-warning-soft)]"
+                : "border-[var(--color-border-warning)] bg-[var(--color-warning-soft)]"
             }
           >
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -306,7 +299,7 @@ export function HomePage() {
                   <span className="text-[14px] font-semibold text-[var(--color-text)]">
                     {home.readiness.can_create_videos
                       ? "Core studio ready"
-                      : "Required setup needed before creating videos"}
+                      : "Setup required"}
                   </span>
                 </div>
 
@@ -328,16 +321,14 @@ export function HomePage() {
                 </div>
               </div>
 
-              {!home.readiness.can_create_videos ? (
-                <Link to="/connections" className="shrink-0">
-                  <Button variant="outline" size="sm" className="bg-white">
-                    <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Connect providers</span>
-                  </Button>
-                </Link>
-              ) : null}
+              <Link to="/connections/ai" className="shrink-0">
+                <Button variant="outline" size="sm">
+                  <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{home.readiness.can_create_videos ? "Connections" : "Connect providers"}</span>
+                </Button>
+              </Link>
             </div>
-          </Surface>
+          </Surface>}
 
           {/* Main 2/3 + 1/3 layout */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -347,14 +338,13 @@ export function HomePage() {
               <section aria-labelledby="active-productions-heading">
                 <SectionHeader
                   title="Active productions"
-                  description="Continue working on videos currently being researched, coded, or rendered."
                   action={
                     home.active_work.length > 0 ? (
                       <Link
                         to="/videos?status_group=creating"
                         className="text-[13px] font-medium text-[var(--color-primary)] hover:underline"
                       >
-                        View all creating
+                        View all
                       </Link>
                     ) : undefined
                   }
@@ -369,8 +359,8 @@ export function HomePage() {
                   <EmptyState
                     compact
                     icon={<Film className="h-5 w-5" aria-hidden="true" />}
-                    title="No active productions right now"
-                    description="Start a brief to research verified sources, review your script, and render a new video."
+                    title="Nothing running"
+                    description="Start a brief to draft a script and render a cut."
                     action={
                       canProduce ? (
                         <Link to="/create">
@@ -390,13 +380,12 @@ export function HomePage() {
                 <section aria-labelledby="needs-action-heading">
                   <SectionHeader
                     title="Needs your action"
-                    description="Items waiting for script approval, final video review, issue resolution, or release."
                     action={
                       <Link
                         to="/review"
                         className="text-[13px] font-medium text-[var(--color-primary)] hover:underline"
                       >
-                        Open review queue
+                        Review queue
                       </Link>
                     }
                   />
@@ -455,7 +444,6 @@ export function HomePage() {
               <section aria-labelledby="recent-videos-heading">
                 <SectionHeader
                   title="Recent videos"
-                  description="Latest productions in your workspace with cached thumbnails."
                   action={
                     <Link
                       to="/videos"
@@ -481,8 +469,8 @@ export function HomePage() {
                 ) : (
                   <EmptyState
                     icon={<Film className="h-5 w-5" aria-hidden="true" />}
-                    title="No videos created yet"
-                    description="Create your first video brief to see rendered previews and version history here."
+                    title="No videos yet"
+                    description="Create a brief to build your first cut."
                     action={
                       canProduce ? (
                         <Link to="/create">
@@ -500,48 +488,6 @@ export function HomePage() {
 
             {/* Right ~1/3 sidebar */}
             <aside className="space-y-5 lg:col-span-4" aria-label="Studio sidebar details">
-              {/* Compact Studio readiness */}
-              <Surface padded="md" className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-[15px] font-semibold text-[var(--color-text)]">
-                    Studio readiness
-                  </h2>
-                  <Link
-                    to="/connections"
-                    className="text-[13px] font-medium text-[var(--color-primary)] hover:underline"
-                  >
-                    Manage
-                  </Link>
-                </div>
-
-                <div className="divide-y divide-[var(--color-border)]">
-                  {home.readiness.checks
-                    .filter((c) => c.required)
-                    .map((check) => (
-                      <div
-                        key={check.key}
-                        className="flex items-center justify-between gap-2 py-2.5 first:pt-1 last:pb-1"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-[13px] font-medium text-[var(--color-text)]">
-                            {readinessLabel(check)}
-                          </p>
-                          <p className="truncate text-[12px] text-[var(--color-text-muted)]">
-                            {check.provider_label}
-                          </p>
-                        </div>
-                        <Badge intent={check.status === "ready" ? "success" : "attention"}>
-                          {check.status === "ready" ? "Ready" : "Required"}
-                        </Badge>
-                      </div>
-                    ))}
-                </div>
-
-                <p className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-[12px] text-[var(--color-text-muted)]">
-                  Publishing channels optional — download MP4 exports directly or connect channels when ready.
-                </p>
-              </Surface>
-
               {/* Conditional Autopilot summary card */}
               {home.autopilot ? (
                 <Surface padded="md" className="space-y-3">
@@ -600,7 +546,7 @@ export function HomePage() {
                     <Badge intent="neutral">{home.spending_today.currency || "USD"}</Badge>
                   </div>
                   <p className="text-[12px] text-[var(--color-text-muted)]">
-                    Provider-reported and observed spend · {home.spending_today.timezone} ({home.spending_today.date})
+                    Reported spend in {home.spending_today.timezone}, {home.spending_today.date}
                   </p>
                 </Surface>
               ) : null}
@@ -634,11 +580,15 @@ export function HomePage() {
                           <p className="truncate text-[14px] font-medium text-[var(--color-text)]">
                             {project.name}
                           </p>
-                          <p className="text-[12px] text-[var(--color-text-muted)] tabular-nums">
-                            {project.video_count}{" "}
-                            {project.video_count === 1 ? "video" : "videos"} ·{" "}
-                            {project.reference_count}{" "}
-                            {project.reference_count === 1 ? "reference" : "references"}
+                          <p className="flex items-center gap-2 text-[12px] text-[var(--color-text-muted)] tabular-nums">
+                            <span>
+                              {project.video_count}{" "}
+                              {project.video_count === 1 ? "video" : "videos"}
+                            </span>
+                            <span>
+                              {project.reference_count}{" "}
+                              {project.reference_count === 1 ? "ref" : "refs"}
+                            </span>
                           </p>
                         </div>
                         <span className="shrink-0 text-[12px] text-[var(--color-text-muted)]">
@@ -651,7 +601,7 @@ export function HomePage() {
                   </div>
                 ) : (
                   <p className="text-[13px] text-[var(--color-text-muted)]">
-                    Saved projects will appear here once you organize briefs or references.
+                    No projects yet.
                   </p>
                 )}
               </Surface>

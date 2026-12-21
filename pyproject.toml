@@ -19,6 +19,7 @@ dependencies = [
     "langgraph-checkpoint>=4.0,<5",
     "langgraph-checkpoint-postgres>=3.0,<4",
     "langgraph-checkpoint-sqlite>=3.0,<4",
+    "mcp==1.30.0",
     "pillow>=12.3,<14",
     "psycopg[binary]>=3.2.12,<4",
     "pydantic>=2.12,<3",
@@ -38,12 +39,13 @@ studio = "studio.__main__:main"
 where = ["backend"]
 
 [tool.setuptools.package-data]
-studio = ["curated_skills/*/SKILL.md", "media/*.mjs"]
+studio = ["curated_skills/*/SKILL.md", "curated_skills/catalog.json", "curated_skills/packages/*.zip", "curated_skills/licenses/*", "media/*.mjs"]
 
 [tool.setuptools.data-files]
 "share/avs/contracts" = ["contracts/*.schema.json"]
 
 [tool.pytest.ini_options]
+markers = ["fixture_providers: exercise simulated provider sessions or loopback services under a network trap"]
 testpaths = ["tests"]
 pythonpath = ["backend"]
 

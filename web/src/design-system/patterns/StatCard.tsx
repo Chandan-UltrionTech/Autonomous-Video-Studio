@@ -14,12 +14,12 @@ export interface StatCardProps {
   className?: string;
 }
 
-const ACCENT_BY_INTENT: Record<StatusIntent, string> = {
-  neutral: "border-l-[var(--color-border-strong)]",
-  info: "border-l-[var(--color-info)]",
-  attention: "border-l-[var(--color-warning)]",
-  success: "border-l-[var(--color-success)]",
-  danger: "border-l-[var(--color-danger)]",
+const ICON_COLOR_BY_INTENT: Record<StatusIntent, string> = {
+  neutral: "text-[var(--color-text-muted)]",
+  info: "text-[var(--color-info)]",
+  attention: "text-[var(--color-warning)]",
+  success: "text-[var(--color-success)]",
+  danger: "text-[var(--color-danger)]",
 };
 
 export function StatCard({
@@ -35,17 +35,16 @@ export function StatCard({
     <Surface
       padded="md"
       className={cn(
-        "flex h-full flex-col justify-between gap-2 border-l-[3px] transition-colors",
-        ACCENT_BY_INTENT[intent],
-        to && "hover:border-[var(--color-primary)] hover:bg-[var(--color-surface-subtle)]",
+        "flex h-full flex-col justify-between gap-2 transition-colors",
+        to && "hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-subtle)]",
         className
       )}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[13px] font-medium text-[var(--color-text-muted)]">{label}</span>
-        {icon ? <span className="text-[var(--color-text-muted)]">{icon}</span> : null}
+        {icon ? <span className={ICON_COLOR_BY_INTENT[intent]}>{icon}</span> : null}
       </div>
-      <div className="tabular-nums text-[28px] leading-[1.15] font-semibold tracking-[-0.02em] text-[var(--color-text)]">
+      <div className="tabular-nums text-[30px] leading-[1.1] font-semibold tracking-[-0.025em] text-[var(--color-text)]">
         {value}
       </div>
       {detail ? <p className="text-[12px] text-[var(--color-text-muted)]">{detail}</p> : null}

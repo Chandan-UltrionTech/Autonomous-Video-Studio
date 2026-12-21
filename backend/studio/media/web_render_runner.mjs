@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -31,7 +32,7 @@ const MIME = {
   '.ttf': 'font/ttf',
 };
 
-function startStaticServer(rootDir) {
+function startStaticServer(rootDir, reads) {
   const root = path.resolve(rootDir);
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
@@ -51,7 +52,17 @@ function startStaticServer(rootDir) {
         }
         const ext = path.extname(resolved).toLowerCase();
         res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
-        fs.createReadStream(resolved).pipe(res);
+        const stream = fs.createReadStream(resolved);
+        const hash = createHash('sha256');
+        let bytes = 0;
+        stream.on('data', (chunk) => { bytes += chunk.length; hash.update(chunk); });
+        stream.on('error', () => res.destroy());
+        res.once('finish', () => {
+          if (stream.readableEnded && bytes > 0 && reads.size < 1024) {
+            reads.add(hash.digest('hex'));
+          }
+        });
+        stream.pipe(res);
       } catch {
         res.writeHead(500);
         res.end('Internal error');
@@ -120,7 +131,8 @@ async function main() {
     if (logs.length < 128) logs.push(line.slice(0, 512));
   };
 
-  const { server, port } = await startStaticServer(projectDir);
+  const reads = new Set();
+  const { server, port } = await startStaticServer(projectDir, reads);
   const allowedOrigin = `http://127.0.0.1:${port}`;
   let browser;
   let ffmpeg;
@@ -265,6 +277,8 @@ async function main() {
     }
     ffmpeg.stdin.end();
     await ffDone;
+    fs.writeFileSync(path.join(path.dirname(outLog), 'render-reads.json'),
+      JSON.stringify({ version: 1, sha256: [...reads].sort() }), { flag: 'wx' });
     logs.push(`RENDER_COMPLETE: ${totalFrames} frames at ${width}x${height} ${fps}fps`);
   } finally {
     fs.writeFileSync(outLog, logs.join('\n') + '\n', 'utf8');

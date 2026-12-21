@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from ...db import AgentRun, CreativeArtifact, Job, ProductionRun, SceneTask, db, lock_row, now, uid
 from ...skills_registry import skill_provenance
 from ..checkpoint_manager import deterministic_thread_id
-from ..contracts import GRAPH_VERSION, REGISTERED_GRAPH_VERSION
+from ..contracts import CP2_GRAPH_VERSION, GRAPH_VERSION, REGISTERED_GRAPH_VERSION
 
 
 def ensure_production_run(
@@ -57,7 +57,8 @@ def ensure_production_run(
             project_id=job.project_id,
             job_id=job.id,
             graph_name=graph_name,
-            graph_version=REGISTERED_GRAPH_VERSION if applied.get("storyboard_wire_version") == "2.0" else GRAPH_VERSION,
+            graph_version=(CP2_GRAPH_VERSION if (feature_flags or {}).get("graph_version") == CP2_GRAPH_VERSION
+                           else REGISTERED_GRAPH_VERSION if applied.get("storyboard_wire_version") == "2.0" else GRAPH_VERSION),
             workflow_engine=workflow_engine,
             thread_id=thread_id,
             status="running",

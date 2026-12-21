@@ -412,14 +412,14 @@ textarea { resize: vertical; }
 .skill-choice { gap: 4px; }
 .home-start .button, .project-views .button { min-height: var(--studio-hit); }
 .platform-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 12px; }
-.platform-card { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); }
+.platform-card { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); }
 .platform-card.selected { border-color: var(--focus); background: var(--accent-tint); }
 .quote-card { padding: 16px; border: 1px solid var(--focus); border-radius: var(--radius); background: var(--studio-surface); display: grid; gap: 12px; }
 .deliveries-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 16px; }
-.safezone-stage { position: relative; display: inline-block; max-width: 100%; background: #0b1021; border-radius: 8px; overflow: hidden; }
+.safezone-stage { position: relative; display: inline-block; max-width: 100%; background: var(--color-stage-dark); border-radius: 8px; overflow: hidden; }
 .safezone-stage video { display: block; max-height: 360px; width: 100%; object-fit: contain; }
-.safezone-overlay { position: absolute; inset: 0; pointer-events: none; border: 2px dashed rgba(255, 255, 255, 0.45); }
-.safezone-overlay-box { position: absolute; border: 2px dashed #38bdf8; background: rgba(56, 189, 248, 0.08); }
+.safezone-overlay { position: absolute; inset: 0; pointer-events: none; border: 2px dashed var(--color-safe-zone-frame); }
+.safezone-overlay-box { position: absolute; border: 2px dashed var(--color-safe-zone); background: var(--color-safe-zone-soft); }
 .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 12px; }
 .kpi-card { padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--studio-surface); display: grid; gap: 4px; }
 .kpi-card strong { font-size: 20px; font-variant-numeric: tabular-nums; }

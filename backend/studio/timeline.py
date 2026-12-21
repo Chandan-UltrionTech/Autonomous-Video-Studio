@@ -22,7 +22,7 @@ from .media.audio import SAMPLE_RATE, run_local
 from .media.composition import caption_cues, frame_index, vtt_time
 from .media.qa import validate_video
 from .media.sandbox_runner import _render_web_canvas, dynamic_renderer_status
-from .storage import artifact_path, store_file
+from .storage import artifact_path, file_hash, store_file
 from .workflow import audit, revoke_reviews
 
 
@@ -162,8 +162,9 @@ def build_timeline_from_job(session, job: Job) -> dict[str, Any]:
     total_frames = max(1, frame_index(float(job.spec["duration_target_seconds"]), fps))
 
     version = session.get(Version, job.active_version_id) if job.active_version_id else None
+    motion = version and version.qa.get("engine") in {"manim", "remotion"}
     agent_art = (
-        session.scalar(select(Artifact).where(Artifact.version_id == version.id, Artifact.kind == "agent_project"))
+        session.scalar(select(Artifact).where(Artifact.version_id == version.id, Artifact.kind == ("project" if motion else "agent_project")))
         if version
         else None
     )
@@ -299,7 +300,7 @@ def build_timeline_from_job(session, job: Job) -> dict[str, Any]:
             })
 
     doc = {
-        "schema_version": "1.0.0",
+        "schema_version": "1.0.0" if width < height else "1.1.0",
         "fps": fps,
         "width": width,
         "height": height,
@@ -419,13 +420,30 @@ def _render_source_archive_video(
 ) -> Path:
     if artifact_id in cache:
         return cache[artifact_id]
-    if not dynamic_renderer_status()["web_canvas_ready"]:
-        raise Error("RUNTIME_NOT_READY", "Playwright Chromium and FFmpeg are required for source-coded timeline clips.", 503)
     art = session.get(Artifact, artifact_id)
     if art is None:
         raise Error("NOT_FOUND", "Source project archive artifact not found.", 404)
     zip_path = artifact_path(conf, art.storage_key)
+    if file_hash(zip_path) != art.sha256:
+        raise Error("ARTIFACT_INVALID", "Timeline source no longer matches its version.", 409)
     entries = inspect_archive(zip_path.read_bytes())
+    version = session.get(Version, art.version_id)
+    if version and version.qa.get("engine") in {"manim", "remotion"}:
+        from .media.sandbox_runner import rerender_authored_project
+
+        if art.kind != "project" or "avs-motion.json" not in entries:
+            raise Error("RUNTIME_LOCKED", "Missing the saved motion renderer profile.", 409)
+        owner = session.get(Job, version.job_id)
+        result = rerender_authored_project(zip_path, work_dir / f"motion_{artifact_id}",
+                                           motion_cache=conf.data_dir / "motion-cache" / owner.workspace_id / owner.id,
+                                           options={
+            "width": width, "height": height, "fps": fps, "crf": crf, "preset": preset})
+        if not result["qa"]["passed"] or result["qa"]["engine"] != version.qa["engine"]:
+            raise Error("RENDER_FAILED", "Timeline source did not pass motion QA.", 422)
+        cache[artifact_id] = result["files"]["video"]
+        return cache[artifact_id]
+    if not dynamic_renderer_status()["web_canvas_ready"]:
+        raise Error("RUNTIME_NOT_READY", "Playwright Chromium and FFmpeg are required for source-coded timeline clips.", 503)
     src_dir = work_dir / f"src_{artifact_id[:8]}"
     extract_entries(entries, src_dir)
     spec = json.loads((src_dir / "video_spec.json").read_text("utf-8"))

@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from studio import spending
+
 from .http import GEMINI, ProviderError, path_segment, request
 
 RUNWAY_ORIGIN = "https://api.dev.runwayml.com/v1"
@@ -55,7 +57,7 @@ def _video_http_client(provider_id: str, credentials: dict) -> httpx.Client:
     if not key.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in key):
         raise ProviderError("The configured API key is malformed.", "AUTH_REQUIRED")
     if provider_id in {"gemini_omni", "veo"}:
-        return httpx.Client(
+        return spending.http_client(
             base_url=GEMINI,
             headers={"x-goog-api-key": key},
             timeout=httpx.Timeout(120, connect=10),
@@ -63,7 +65,7 @@ def _video_http_client(provider_id: str, credentials: dict) -> httpx.Client:
             trust_env=False,
         )
     if provider_id == "runway":
-        return httpx.Client(
+        return spending.http_client(
             base_url=RUNWAY_ORIGIN,
             headers={"Authorization": f"Bearer {key}", "X-Runway-Version": RUNWAY_VERSION},
             timeout=httpx.Timeout(120, connect=10),
@@ -93,7 +95,7 @@ def _validate_download_url(url: str) -> None:
 def _download_bytes(url: str, *, headers: dict[str, str] | None = None, http: httpx.Client | None = None) -> bytes:
     _validate_download_url(url)
     owns = http is None
-    client_inst = http or httpx.Client(timeout=httpx.Timeout(120, connect=10), follow_redirects=False, trust_env=False)
+    client_inst = http or spending.http_client(timeout=httpx.Timeout(120, connect=10), follow_redirects=False, trust_env=False)
     try:
         with client_inst.stream("GET", url, headers=headers or {}) as response:
             if not response.is_success:

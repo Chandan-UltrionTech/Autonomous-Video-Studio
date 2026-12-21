@@ -4,9 +4,19 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
+from studio import spending
+
 from .contracts import AutopilotInput, CreateVideo, Error, digest, utcnow
-from .db import Job, Rule, User, Workspace, db, now
-from .research import SENSITIVE, nasa_candidates, public_link, trend_candidates, words
+from .db import Account, Job, Rule, User, Workspace, db, now
+from .research import (
+    SENSITIVE,
+    extract_format_angles,
+    freshness_tier,
+    nasa_candidates,
+    public_link,
+    trend_candidates,
+    words,
+)
 from .workflow import audit, enqueue
 
 _VISUAL_CUES = frozenset({
@@ -99,19 +109,29 @@ def rank_candidate(
     cost_fit = 6.0 if expected_cost >= 1.5 else 3.0
     search_floor = candidate.get("search_count_floor")
 
+    audience_fit_score = round(min(10.0, 4.0 + audience_hits * 3.0), 2)
+    source_diversity_count = len(publishers)
+    recency_tier = freshness_tier(candidate.get("published_at"))
+    format_angles = extract_format_angles(
+        title,
+        valid_sources,
+        audience=getattr(rule, "audience", "General audience"),
+        genre=getattr(getattr(rule, "video", None), "genre", "educational"),
+    )
+
     # 10-factor evaluation; high search count cannot override weak evidence
     components = {
         "relevance": round(12.0 if (not categories or (words(title) & categories)) else 7.0, 2),
         "freshness": round(18.0 * max(0.0, 1.0 - age / rule.max_age_hours), 2),
         "evidence_quality": round(22.0 * evidence_quality, 2),
-        "audience_suitability": round(min(10.0, 4.0 + audience_hits * 3.0), 2),
+        "audience_suitability": audience_fit_score,
         "creative_potential": round(min(10.0, 4.0 + len(valid_sources) * 2.0), 2),
         "visual_feasibility": round(min(10.0, 4.0 + visual_hits * 2.0), 2),
         "novelty": novelty_score,
         "previous_coverage": prev_penalty,
         "expected_cost_fit": cost_fit,
         "safety_factual_risk": 10.0 if len(publishers) >= 2 else 4.0,
-        "distinct_publishers": min(12, len(publishers) * 4),
+        "distinct_publishers": min(12, source_diversity_count * 4),
         "search_count_signal": min(8.0, round(2.0 * math.log10(1 + search_floor), 2)) if search_floor else 0.0,
     }
     evidence_hash = digest(sorted(s["url"] for s in valid_sources))
@@ -122,6 +142,10 @@ def rank_candidate(
             "score": round(sum(components.values()), 2),
             "evidence_quality": round(evidence_quality, 3),
             "evidence_hash": evidence_hash,
+            "audience_fit_score": audience_fit_score,
+            "source_diversity_count": source_diversity_count,
+            "freshness_tier": recency_tier,
+            "format_angles": format_angles,
             "selection_reason": "Ranked by 10-factor evaluation (evidence quality, freshness, visual feasibility, novelty, safety, audience fit).",
             "fingerprint": digest(sorted(title_words)),
             "observed_at": utcnow().isoformat(),
@@ -178,6 +202,7 @@ def select_novel_topic(
 
 
 def enqueue_rule(session, row, actor, key, *, conf=None):
+    spending.require_remote()
     past = session.scalar(select(Job).where(Job.workspace_id == row.workspace_id, Job.idempotency_key == key))
     if past:
         if past.config.get("auto_rule_id") != row.id or past.user_id != actor:
@@ -193,6 +218,28 @@ def enqueue_rule(session, row, actor, key, *, conf=None):
         or sum(j.reserved for j in own) + config.video.generation.max_cost > config.max_daily_spend
     ):
         raise Error("QUOTA_EXCEEDED", "The Autopilot rule reached its daily budget or job count.")
+    # Multi-account target resolution & per-account daily cap enforcement
+    eligible_accounts: list[str] = []
+    if config.target_account_ids:
+        for account_id in config.target_account_ids:
+            acc = session.get(Account, account_id)
+            if acc is None or acc.workspace_id != row.workspace_id or acc.status != "ready":
+                continue
+            rule_cap = config.per_account_daily_cap.get(account_id)
+            acc_cap = acc.daily_publish_cap
+            effective_cap = min(c for c in (rule_cap, acc_cap) if c is not None) if (rule_cap is not None or acc_cap is not None) else None
+            if effective_cap is not None:
+                used_today = sum(
+                    1
+                    for j in today
+                    if account_id in (((j.config or {}).get("stage3") or {}).get("destination_account_ids") or [])
+                )
+                if used_today >= effective_cap:
+                    continue
+            eligible_accounts.append(account_id)
+        if not eligible_accounts:
+            raise Error("QUOTA_EXCEEDED", "All target accounts for this Autopilot rule reached their daily cap or are disconnected.")
+
     values = config.video.model_dump() | {
         "entry_mode": "autonomous",
         "topic": None,
@@ -201,6 +248,12 @@ def enqueue_rule(session, row, actor, key, *, conf=None):
         "audience": config.audience,
         "language": config.language,
     }
+    if config.format_class == "long_form":
+        values["aspect_ratio"] = "16:9"
+    elif config.format_class == "shorts":
+        values["aspect_ratio"] = "9:16"
+    if eligible_accounts:
+        values["stage3"] = dict(values.get("stage3") or {}) | {"destination_account_ids": eligible_accounts}
     cv = CreateVideo.model_validate(values)
     if conf is not None:
         from .finance import create_production_quote
@@ -221,6 +274,8 @@ def enqueue_rule(session, row, actor, key, *, conf=None):
 
 
 def schedule(conf):
+    if spending.no_spend():
+        return False
     with db(conf, write=True) as session:
         for row in session.scalars(select(Rule)):
             settings = session.get(Workspace, row.workspace_id).settings

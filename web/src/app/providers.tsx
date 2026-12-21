@@ -83,6 +83,7 @@ function SessionBridge({ children }: { children: ReactNode }) {
   const meQuery = useQuery({
     queryKey: queryKeys.me(),
     queryFn: () => request<Identity>("/me"),
+    refetchInterval: query => query.state.data?.spending_control ? 15_000 : false,
     retry: false,
   });
 

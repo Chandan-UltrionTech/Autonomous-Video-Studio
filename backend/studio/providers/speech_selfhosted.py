@@ -11,6 +11,8 @@ from typing import Any
 
 import httpx
 
+from studio import spending
+
 from ..media.audio import LANGUAGE_ALIASES, speak, speech_engine
 from .http import ProviderError
 from .speech_base import (
@@ -60,7 +62,7 @@ def _self_hosted_client(credentials: dict[str, Any]) -> tuple[httpx.Client, str]
             raise ProviderError("The self-hosted auth token is malformed.", "AUTH_REQUIRED")
         headers["Authorization"] = f"Bearer {token.strip()}"
     return (
-        httpx.Client(
+        spending.http_client(
             base_url=origin,
             headers=headers,
             timeout=httpx.Timeout(60, connect=5),

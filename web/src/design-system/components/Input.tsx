@@ -12,7 +12,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
       className={cn(
         baseFieldClass,
         "min-h-[42px]",
-        hasError && "border-[var(--color-danger)] bg-[#fffafb]",
+        hasError && "border-[var(--color-danger)] bg-[var(--color-input-error-bg)]",
         className
       )}
       {...props}
@@ -32,7 +32,7 @@ export const Textarea = forwardRef<
     className={cn(
       baseFieldClass,
       "leading-relaxed",
-      hasError && "border-[var(--color-danger)] bg-[#fffafb]",
+      hasError && "border-[var(--color-danger)] bg-[var(--color-input-error-bg)]",
       className
     )}
     {...props}
