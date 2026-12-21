@@ -1,17 +1,18 @@
 # Deployment, infrastructure and environment
 
 ## Local development
-Docker Compose: Postgres, API, orchestration worker, renderer worker, frontend, MinIO-compatible object storage, queue service only if chosen, optional mock webhook receiver in tests. Use `docker compose up --build`; env comes from `.env.example`/secret manager, not committed real keys. Render image pins Node, FFmpeg, browser, fonts and animation dependencies.
+Docker Compose (`compose.yaml`, optional motion overlay `infra/compose.motion.yaml`): Postgres, API, orchestration worker, isolated renderer workers (Manim, Remotion, Three.js/GSAP under gVisor/`runsc`), frontend, and MinIO-compatible object storage. Use `docker compose up --build -d --wait`; env comes from `.env.example`/secret manager, never committed real keys. Keep `STUDIO_NO_SPEND=1` by default until a funded run is authorized.
 
-## Production reference
-- Frontend: static hosted SPA (Azure Static Web Apps or equivalent) with HTTPS.
-- API and orchestrator: containers (Azure Container Apps/App Service containers or equivalent), separate worker processes; dedicated service identity.
-- Durable DB: managed PostgreSQL with TLS/backups and PITR.
-- Job broker: durable Redis queue with persistence or Postgres queue + leases/outbox. Confirm reliability against load profile.
-- Artifact store: Azure Blob/S3-compatible, hashed immutable objects, lifecycle/retention rules and signed URLs.
-- Render workers: isolated container apps/jobs or Kubernetes jobs with CPU/memory caps; GPU only when necessary; remote agent sandbox output may offload code stage.
-- Secrets: Azure Key Vault/equivalent; telemetry: OpenTelemetry and logs/metrics dashboard; webhooks behind TLS ingress.
-- Scheduled automation: a single lease-protected scheduler service; avoid duplicate runs across replicas.
+Local Compose defaults to `local-ui` protected until explicit confirmation. Render images pin Node, Python, FFmpeg, Playwright/Chromium, fonts, and animation libraries. See [operations/RUNBOOK.md](file:///e:/Autonomous-Video-Studio/operations/RUNBOOK.md) and [project/SANDBOX_AND_PRODUCTION_READINESS.md](file:///e:/Autonomous-Video-Studio/project/SANDBOX_AND_PRODUCTION_READINESS.md).
+
+## Production reference (Live Pilot Target)
+- Frontend: static hosted SPA with HTTPS.
+- API and orchestrator: containers with separate production and publisher worker processes; dedicated service identity.
+- Durable DB: managed PostgreSQL 18 with TLS, backups, and PITR. Apply Alembic migrations through `0022_multi_account_and_schedules` before starting updated workers.
+- Artifact store: S3-compatible object storage, hashed immutable objects, lifecycle/retention rules, and signed URLs.
+- Render workers: isolated Linux hosts/containers running **gVisor (`runsc`)** with CPU/memory caps, private persistent broker socket/lease directories (`studio.socket_owner`, separate per engine), and guest PID 1 attempt deadlines.
+- Secrets: managed secret store (never in frontend, agent prompts, or render containers); telemetry: OpenTelemetry + logs/metrics dashboard; webhooks behind TLS ingress.
+- Scheduled automation: lease-protected scheduler supporting multi-account rules (`target_account_ids`, `per_account_daily_cap`, `format_class`, `use_global_schedule`).
 
 ## Environment variables (placeholders only)
 `DATABASE_URL`, `OBJECT_STORE_ENDPOINT`, `OBJECT_STORE_BUCKET`, `OBJECT_STORE_REGION`, `QUEUE_URL` (if applicable), `SESSION_SIGNING_KEY_REF`, `OPENAI_API_KEY_REF`, `ANTHROPIC_API_KEY_REF`, `GEMINI_API_KEY_REF`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_SECRET_REF`, `META_APP_ID`, `META_APP_SECRET_REF`, `POSTIZ_API_KEY_REF`, `PUBLIC_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `RENDER_IMAGE_VERSION`, `MAX_RENDER_CONCURRENCY`, `DEFAULT_ORG_TIMEZONE`, `OTEL_EXPORTER_OTLP_ENDPOINT`.

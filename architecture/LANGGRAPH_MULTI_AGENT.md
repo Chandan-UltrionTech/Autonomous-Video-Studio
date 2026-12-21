@@ -93,7 +93,7 @@ No historical `jobs`, `versions`, `artifacts`, `reviews`, or approval SHA-256 ha
 
 ## Operations
 
-- Start from the locked dependencies and migrate to `0010_multi_agent_langgraph`. Deploy graph-aware workers together before admitting graph jobs. API, generation workers and publisher still use the same deployment entry points. See [local startup](../operations/LOCAL_START.md) and the [runbook](../operations/RUNBOOK.md).
+- Start from the locked dependencies and migrate to the current Alembic head (`0022_multi_account_and_schedules`). Deploy graph-aware workers together before admitting graph jobs. API, generation workers and publisher still use the same deployment entry points. See the [README](../README.md) and the [runbook](../operations/RUNBOOK.md).
 - When a run reports an unknown submission, inspect the operation ledger and the provider dashboard using the attempt reference. Retrying a graph run checks for the same result before any new dispatch. Synchronous Stage 1 calls with unknown outcomes require operator investigation because the current adapters lack remote reconciliation IDs.
 - Targeted scene regeneration is available for the current graph-produced version. It retains the base creative plan and stored narration, reuses unchanged source and rendered scenes, and creates a new immutable version. Use the canonical timeline editor for a version produced by timeline edits.
 - Current source reuse covers verified Web Canvas scene archives. Older runs without individually retained archives can require recoding. Binary image inputs are supported on compatible creative reference paths. Scene coding receives text observations and assignment context. Video interpretation and live reference adherence still require proof.

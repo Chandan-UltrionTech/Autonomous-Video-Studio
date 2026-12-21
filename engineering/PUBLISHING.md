@@ -1,5 +1,7 @@
 # Approval and publishing specification
 
+> **Status (2026-12-21):** Local approval-hash enforcement, multi-account delivery variants, global scheduling (`use_global_schedule`), and interrupted-upload recovery are verified offline (`STUDIO_NO_SPEND=1`). Real authorized OAuth uploads to YouTube/Instagram test accounts and confirmed post receipts remain part of the live pilot gate.
+
 ## Approval model
 Reviewer sees actual MP4, spec, script, claims/sources, QA, metadata and destination accounts. Approve action records actor, exact artifact SHA256, exact metadata SHA256 (title/caption/description/privacy/target account list), expiration if configured. Revision or metadata modification invalidates previous approval. API/database checks mandatory. A reviewer cannot approve one version and publish another. Organization may require second approver.
 

@@ -1,22 +1,26 @@
-# START_HERE — Single entry point for builders
+# START_HERE — Entry point for builders
 
-## Critical first reads
-Read `ROLE_GLOSSARY.md`, `GOAL.md`, `product/USER_JOURNEYS_AND_BOUNDARIES.md`, `contracts/VIDEO_PROJECT_ARTIFACT_CONTRACT.md`, `engineering/VIDEO_CODING_AGENT_EXECUTION.md`, and `quality/DYNAMIC_VIDEO_E2E_PROOF.md` **before** interpreting any older provider/template instructions. Current repository contains partial implementation: preserve it and repair Stage 2; do not reset to a blank repository.
+> **Do NOT read `archive/`.** All superseded prompts, dated blueprints, and rotated logs live there strictly for human reference.
 
+## Current Baseline (2026-12-21)
+- **Local engineering verification:** Complete under `STUDIO_NO_SPEND=1` (407 Python tests reconciled, Alembic head `0022_multi_account_and_schedules`, Graph `3.0.0`, isolated Manim/Remotion/Three.js+GSAP renderers verified under WSL gVisor `runsc`).
+- **Active phase:** Live pilot & hosted deployment (paid APIs, gVisor Linux host, real MP4 + review, real YouTube/Instagram OAuth uploads, and the 30-video blinded human benchmark).
+- **Audience:** Solo owner + AI coding agents working in this repository.
 
-Read `GOAL.md` and `AGENTS.md` first, then **`CLOUD_INTEGRATION_AND_LAUNCH_GATE.md`** (mandatory cloud execution, media and publishing proof), PRD, architecture, contracts, security, acceptance, implementation plan. Verify actual repository code and installed dependencies. Create or update project state files (templates provided). Implement actual functionality against the contracts. Run concrete integration and end-to-end tests; document truthful failures.
+## Required First Reads
+1. `AGENTS.md` — binding rules (including `STUDIO_NO_SPEND=1` and `archive/` exclusion)
+2. `ROLE_GLOSSARY.md` & `GOAL.md` — product vision and role separation
+3. `project/CURRENT_WORK.md` & `project/CURRENT_HANDOFF.md` — live state and immediate next steps
+4. `project/SANDBOX_AND_PRODUCTION_READINESS.md` & `project/FINAL_OFFLINE_AUDIT.md` — what is proven locally vs open live gates
+5. `contracts/VIDEO_PROJECT_ARTIFACT_CONTRACT.md` & `contracts/RENDER_SANDBOX.md` — Stage 2 artifact and sandbox rules
+6. `CLOUD_INTEGRATION_AND_LAUNCH_GATE.md` & `product/ACCEPTANCE.md` — binding LG-01..LG-14 and AC-01..AC-18 gates
 
-## Order of technical dependency, not reductions in product scope
-- Freeze schemas, provider capability model, job state machine, storage contract and approval invariant.
-- Establish real cloud-agent-to-MP4 artifact execution and a local/hybrid fallback.
-- Build independent API, worker, dashboard, research and publishing capabilities against those contracts in parallel; integrate continuously.
-- Verify manual/autopilot, provider switching, revision, approval and publishing together.
+## Active Architecture
+- **Workflow:** LangGraph multi-agent **Graph `3.0.0`** (research, concept, script, storyboard, audio, coding, critique, bounded repair, assembly, QA).
+- **Coding Agents:** OpenAI Managed Agents, Claude Managed Agents, and self-hosted Codex/Claude execution.
+- **Isolated Renderers:** Remotion, Manim, and Three.js/GSAP under Docker + gVisor (`runsc`) with lease/deadline safeguards.
+- **Autopilot & Publishing:** Multi-account schedules (`target_account_ids`, `per_account_daily_cap`, `format_class`, `use_global_schedule`) and exact-hash-approved YouTube/Instagram OAuth uploads.
+- **Quality Benchmark:** 30-video blinded comparison with 3 independent human reviewers (`quality/CREATIVE_BENCHMARK.md`).
 
-## Workspace conventions
-Keep **existing** `web/` and `backend/studio/` directories if present; never force a monorepo restructuring merely because early docs proposed `apps/*` and `packages/*`. Use whatever working structure is present, with clear provider/renderer boundaries. API is the source of truth for state. Workers never write browser state directly.
-
-## Mandatory first preflight
-Check environment: Python/Node/FFmpeg/Chromium dependencies, network restrictions, container runtime, selected cloud agent API eligibility, provider key scopes, credential storage, OAuth callback domain, test channels, Remotion license, disk and RAM. Record status in `project/PROJECT_STATE.yaml`; absent access is a blocker not an invitation to fabricate a connector.
-
-## Top-level success definition
-One real user creates a video, one unattended cycle discovers a source-backed topic, workers create playable MP4s, manager reviews and approves a specific artifact, at least one connected social channel records a real uploaded post. If external review/permissions prevent upload, document exact external impediment and keep the rest production-ready.
+## Workspace Conventions
+Keep existing `web/` and `backend/studio/` layout. The API is the source of truth for state; workers never write browser state directly. Check `operations/RUNBOOK.md` and `README.md` for commands and deployment.

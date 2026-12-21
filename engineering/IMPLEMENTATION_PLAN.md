@@ -1,50 +1,29 @@
-# Integrated Implementation Plan — Full Scope, No Reduced-Feature Phases
+# Live Pilot & Production Closure Plan
 
-## Work policy
-Build the complete product described by PRD and acceptance criteria. **Workstreams are parallel ownership zones, not a promise to postpone requested features**. The critical path is real cloud session -> produced project/video -> verified artifact -> actual approval -> actual publisher, while all remaining features are built concurrently. Merge continuously into a single running application.
+> **Updated 2026-12-21.** The original Dec 11 multi-team build plan is superseded by the current working tree (Graph `3.0.0`, Alembic `0022_multi_account_and_schedules`, isolated Manim/Remotion/Three.js+GSAP renderers verified locally under WSL gVisor `runsc`). Do **not** consult `archive/` for planning.
 
-## Workstream A: Foundation / contracts / infrastructure
-Owner: architecture lead. Deliver monorepo, CI, Docker, Postgres/Alembic, object store, queue, auth/RBAC, central Pydantic/TS schemas, job state machine, outbox, integration fixtures. Tests: migrations, tenancy, authorization, restart. Do not block other teams: publish schema and mock fixture adapters first, but never represent fixtures as provider integration.
+## Current Baseline
+- Local offline engineering verification is complete under `STUDIO_NO_SPEND=1` (407 Python tests reconciled, Vitest 24, Playwright 26, PostgreSQL 18.3 & SQLite migrations verified).
+- See [project/FINAL_OFFLINE_AUDIT.md](file:///e:/Autonomous-Video-Studio/project/FINAL_OFFLINE_AUDIT.md) and [project/SANDBOX_AND_PRODUCTION_READINESS.md](file:///e:/Autonomous-Video-Studio/project/SANDBOX_AND_PRODUCTION_READINESS.md).
 
-## Workstream B: Stage 1 research and creative director
-Owner: AI/research engineer. Deliver trend collectors, manual prompts, source snapshots and claims ledger, topic scoring/dedup, model adapters, structured output validation, narrative/editable script, creative direction, style and platform constraints; tests with source verification and schema fixtures. Split research facts and creativity to reduce hallucination.
+## Remaining Milestones (Live Pilot → Launch)
 
-## Workstream C: Stage 2 managed coding agents
-Owner: cloud agents engineer. Deliver OpenAI Agents and Claude Managed VIDEO CODING AGENT adapters, eligibility/credential checks, remote sessions executing detailed full director prompt, **video-specific executable source code creation**, runnable project artifacts, logs, render handoff, cancellation/revision, safe retries, model/effort/speed mapping. Keep self-hosted adapters extensible. Require actual video fixture smoke test for each enabled provider.
-
-## Workstream D: Rendering, assets and QA
-Owner: media engineer. Deliver isolated sandbox RENDER WORKER that builds and executes **VIDEO CODING AGENT generated projects**, optional reusable starter libraries for mascot/doodle/comic coding, provider-agnostic audio/asset adapters, captions, licensed sound, FFmpeg QA, cloud/hybrid mode, render controls and manifest validation. Do not use hardcoded visual motifs as the main renderer. Reuse existing successful video project's animation setup when provided; otherwise original test templates. Document experimental 3D/advanced styles and implement explicit supported capability flags with tests.
-
-## Workstream E: Frontend / review UX
-Owner: web engineer. Deliver dashboard, creation form with provider stage selectors, real-time job details, autopilot rules, preview player, comments/QA sources, approval/reject/revise, library/version diff, publishing calendars, usage, connectors, account/admin settings, accessibility. Typed API client generated from contracts; implement all error/loading states.
-
-## Workstream F: Stage 3 publishing and compliance
-Owner: integrations engineer. Deliver YouTube OAuth/upload/polling, Meta professional account authorization/publish/polling, Postiz option, approval hash guard, publish metadata verification, duplicate-prevention, schedule/retry and audit, publishing/legal validations and integration tests. API integrations blocked by ungranted app/creator permissions must report exact reason and pass adapter conformance tests without fake posting.
-
-## Workstream G: Cross-cutting QA, reliability and deployment
-Owner: integrator/test engineer. Deliver regression tests, end-to-end jobs, source/policy/security testing, metrics/cost controls, kill switch, docs/state updates, deployment, incident runbook, cloud provider outage and worker crash recovery. Own cross-workstream merge.
-
-## Parallel coordination
-- One integrator owns `packages/contracts`, DB migrations and state machine, accepts contract change proposals through PR.
-- Teams own nonoverlapping directories; each PR includes contract-version compatibility and tests.
-- Merge slice by slice along one real job flow, not per UI page. Demonstrate generated MP4 early but **do not** treat that as end of project.
-- Every merge updates state and verification; if CI integration fails, fix before expanding feature surface.
-
-## Implementation task graph (all required)
-A1 schemas/capabilities → A2 DB/auth/queue/artifacts → B1 source connectors → B2 structured stories → C1 cloud-session adapters → C2 retrieval/logging → D1 renderer/templates → D2 QA → E1 create/jobs UI → E2 review/history → F1 OAuth → F2 approval-locked publishing → G1 end-to-end tests/observability/deployment. In parallel: B3 Autopilot, E3 provider connections, C3 self-hosted/fallback, D3 style and audio library, F3 additional platforms, G2 security/cost.
-
-## 24-hour execution cadence (planning, not feature cuts)
-0–2h: contract freeze, credentials preflight, actual remote-agent artifact test, repo+CI boot.
-2–7h: parallel implementation of all seven workstreams; first integrated manual creation/MP4 smoke test.
-7–13h: connect auto discovery, extra providers, rendering controls, review and publishing; run integrated test after each connector.
-13–19h: full UI, QA, revision/versioning, storage, security, recovery, video templates; real credentials tested.
-19–24h: end-to-end manual + autonomous + publication tests, fix integration failures, deploy, document remaining external blockers. If team capacity insufficient, continue implementation; never claim incomplete features finished.
-
-## Key risks/mitigations
-Cloud API beta entitlement → check credentials at minute zero; self-hosted fallback. Managed sandbox lacks video dependencies → hybrid isolated renderer. OAuth app approval delays → honest blocked status and test-account walkthrough; no bypass. 3D/complex animation inconsistent → reusable template capability registry + per-style QA. Costs spike → budget reservation, policy limits and kill switch. Trend feed unavailable → multiple independent compliant sources and freshness fallbacks. Multiple coding agents conflict → directory ownership and contract gate.
-
-## Deliverable proof
-Working code, UI, production config, schema migrations, tests and generated video artifacts. Attach exact job trace, MP4 hash, research links, approvals, post URL/remote ID if connected, provider tests/capability status, cost report and unresolved external blockers. `product/ACCEPTANCE.md` controls finish line.
-
-## Hard correction to existing codebase (not a restart)
-Inspect `backend/studio/providers/production.py`, `backend/studio/media/composition.py`, `backend/studio/media/audio.py`, workflow/API/UI and current integration tests. Retain working auth/queue/storage/provider eventing/review. Replace composition-only Stage 2 with real code-authored video project contract and separate source-executing render worker. Update stale docs and acceptance evidence. Test two distinct creative prompts, revision, source bundle, actual MP4 and publishing approval. These are **parallel technical dependencies**, not an excuse to postpone full product goals.
+1. **Freeze Release Candidate**
+   - Review uncommitted working-tree changes, freeze an exact revision, build pinned API/worker/web/Manim/Remotion images, and run the full regression suite against that revision.
+2. **Provision Hosted Environment (Linux + gVisor)**
+   - Deploy Linux workers, private isolated rendering brokers (`runsc`), PostgreSQL 18, S3-compatible object storage, HTTPS ingress, secrets store, backups, and monitoring.
+   - Apply Alembic migrations through `0022_multi_account_and_schedules` before starting updated API/worker processes.
+   - Verify restore, isolation, cancellation, socket ownership recovery, and browser-disconnect continuity on the actual host.
+3. **Controlled Live Pilot**
+   - Keep `STUDIO_NO_SPEND=1` until explicit funding/authorization is granted.
+   - Proposed pilot cap: `$50` API funding, `$10` first-job target, concurrency `1`, auto-publishing disabled.
+   - Verify live OpenAI Managed Agents, Claude Managed Agents (separate run), Gemini audiovisual review, usage/cost reconciliation, and provider file cleanup.
+   - Inspect one deliberately weak first cut, its critique, and the bounded repair delta.
+4. **Autopilot & Multi-Account Publishing**
+   - Validate blank-topic discovery → draft → approval queue using multi-account rules (`target_account_ids`, `per_account_daily_cap`, `format_class`, `use_global_schedule`).
+   - Connect real YouTube Data API v3 and Instagram API OAuth test accounts, approve one exact artifact hash, upload, and verify remote post ID/URL.
+5. **Registered Creative Benchmark**
+   - Execute [quality/CREATIVE_BENCHMARK.md](file:///e:/Autonomous-Video-Studio/quality/CREATIVE_BENCHMARK.md): 30 videos across 5 categories, 15 blinded pairs, 3 independent human reviewers (≥ 45 judgments).
+   - Promotion requires ≥ 70% preference on non-tied pairs, median ≥ 4/5, no category regression, and zero critical integrity/rights failures.
+6. **Sign-Off**
+   - Reconcile every binding item in [product/ACCEPTANCE.md](file:///e:/Autonomous-Video-Studio/product/ACCEPTANCE.md) (AC-01–18) and [CLOUD_INTEGRATION_AND_LAUNCH_GATE.md](file:///e:/Autonomous-Video-Studio/CLOUD_INTEGRATION_AND_LAUNCH_GATE.md) (LG-01–14) before production release.

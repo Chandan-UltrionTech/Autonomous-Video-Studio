@@ -1,17 +1,20 @@
-# Autonomous Video Studio — Complete Build Specification
+# Autonomous Video Studio
 
-## Corrected source-of-truth (2026-12-11)
-**Read `ROLE_GLOSSARY.md` first.** This is an orchestrator for video-specific **coding agents** (Codex/Claude cloud) that write executable scenes and audio code for every video job. The backend renderer executes that agent-authored project; it must not replace the project with fixed motifs. See `reference/SPEC_CORRECTION_REPORT.md` and `FILE_ACTIONS.md` for migration details.
+> **Current baseline (2026-12-21):** Local engineering verification is complete under `STUDIO_NO_SPEND=1` (Graph `3.0.0`, Alembic `0022_multi_account_and_schedules`, isolated Manim/Remotion/Three.js+GSAP renderers under gVisor/`runsc`). Next phase: **live pilot & hosted deployment**.
+>
+> **Note for AI agents:** Do **not** read files under `archive/` — they are historical/superseded docs kept only for reference. Start with `AGENTS.md` and `START_HERE.md`.
 
-**Baseline:** 2026-12-11  | **Status:** implementation-ready product blueprint | **Product scope:** entire system, not a staged MVP
+**Read `ROLE_GLOSSARY.md` first.** AVS is a provider-agnostic orchestrator for video-specific **coding agents** (OpenAI/Claude Managed Agents and self-hosted Codex/Claude) that write executable scenes and audio code for every video job. Isolated renderers (Remotion, Manim, Three.js/GSAP under gVisor/Docker) execute that agent-authored project; AVS does not replace projects with fixed motifs.
 
-> Read in order: `GOAL.md` → `AGENTS.md` → `START_HERE.md` → `product/PRD.md` → `architecture/SYSTEM_ARCHITECTURE.md` → `contracts/CONTRACTS.md` → `engineering/IMPLEMENTATION_PLAN.md`.
-
-This repository specification describes a provider-agnostic, autonomous video creation, human review, and post-approval publishing platform. A user can submit a brief or enable unattended trend discovery. Each production stage exposes selectable providers and controls. Generated code and rendered artifacts are safely handled, auditable, and reproducible.
+This platform supports both manual briefs and autonomous trend discovery (autopilot) with multi-account scheduling, human exact-hash review, real YouTube/Instagram OAuth publishing, and the registered 30-video blinded creative benchmark.
 
 ## Running the project
 
-To share a workspace snapshot, run `python compress.py` from the checkout root or launch `compress.bat` on Windows. The archive includes matching working-tree files under the script’s existing exclusions, including unstaged source.
+To share a workspace snapshot, run `python compress.py` from the checkout root or launch `compress.bat` on Windows.
+
+> **No-spend default:** `STUDIO_NO_SPEND=1` (or unset) blocks external paid API calls, queues, autopilot, publisher, S3, and realtime speech. Only set `STUDIO_NO_SPEND=0` when explicitly authorized for a live pilot.
+
+> **Quick start helper:** On Windows, `start-dev.ps1` is also available in the checkout root alongside the manual commands below.
 
 ### 1. Prerequisites
 - Python `>=3.12,<3.15` (with virtual environment at `.venv`)
@@ -115,13 +118,18 @@ npm --prefix web test
 8. Failure recovery, safety controls, provenance, no duplicate posting, content rights, source verification, and provider policy compliance are first-class.
 
 ## File index
-- `GOAL.md` enduring product vision, visual/UX target, user journeys, finish line.
-- `AGENTS.md`, `START_HERE.md`, `agents/*` developer-agent operational rules, parallel ownership, handoffs, execution prompt.
-- `product/PRD.md`, `product/UX_SPEC.md`, `product/ACCEPTANCE.md` full requirements, UX and definition of done.
-- `architecture/SYSTEM_ARCHITECTURE.md`, `architecture/DATA_MODEL.md`, `architecture/SECURITY.md`, `architecture/DEPLOYMENT.md` system decisions.
-- `contracts/CONTRACTS.md`, `contracts/OPENAPI_ENDPOINTS.md`, `contracts/VIDEO_SPEC.schema.json`, `contracts/PROVIDER_CAPABILITIES.schema.json` integration contracts.
-- `engineering/TECH_STACK.md`, `engineering/IMPLEMENTATION_PLAN.md`, `engineering/PROVIDER_PLAYBOOK.md`, `engineering/RENDERING.md`, `engineering/AUTOPILOT.md`, `engineering/PUBLISHING.md` implementation blueprint.
-- `quality/TEST_PLAN.md`, `operations/RUNBOOK.md`, `operations/OBSERVABILITY.md`, `reference/SOURCES.md` verification and reference links.
+- `GOAL.md`, `ROLE_GLOSSARY.md` — enduring product vision and role separation.
+- `AGENTS.md`, `START_HERE.md` — AI agent rules, `archive/` exclusion, and current entry point.
+- `project/CURRENT_WORK.md`, `project/CURRENT_HANDOFF.md`, `project/VERIFICATION.md`, `project/PROJECT_STATE.yaml` — concise live checkpoints.
+- `project/SANDBOX_AND_PRODUCTION_READINESS.md`, `project/FINAL_OFFLINE_AUDIT.md`, `project/CREATIVE_TRACEABILITY.md` — readiness and offline audit.
+- `product/PRD.md`, `product/UX_SPEC.md`, `product/USER_JOURNEYS_AND_BOUNDARIES.md`, `product/ACCEPTANCE.md` — requirements, UX, and AC/LG acceptance matrix.
+- `architecture/*` — `SYSTEM_ARCHITECTURE.md`, `LANGGRAPH_MULTI_AGENT.md`, `DATA_MODEL.md`, `SECURITY.md`, `DEPLOYMENT.md`, `PRODUCTION_READINESS_ADR.md`.
+- `contracts/*` — `CONTRACTS.md`, `OPENAPI_ENDPOINTS.md`, `RENDER_SANDBOX.md`, `RUNTIME_CONTRACT.md`, `VIDEO_PROJECT_ARTIFACT_CONTRACT.md`, and JSON schemas.
+- `engineering/*` — `IMPLEMENTATION_PLAN.md`, `TECH_STACK.md`, `VIDEO_CODING_AGENT_EXECUTION.md`, `RENDERING.md`, `AUDIO_OWNERSHIP.md`, `PROVIDER_PLAYBOOK.md`, `AUTOPILOT.md`, `PUBLISHING.md`.
+- `quality/*` — `CREATIVE_BENCHMARK.md`, `DYNAMIC_VIDEO_E2E_PROOF.md`, `TEST_PLAN.md`.
+- `operations/*` — `PRODUCT_GUIDE.md`, `RUNBOOK.md`, `OBSERVABILITY.md`.
+- `design/DESIGN.md`, `reference/SOURCES.md` — UI design tokens and external references.
+- `archive/` — historical/superseded prompts, blueprints, old reports, and rotated logs (**do not read** in agent sessions).
 
 ## Reality check
 A complete product is the target; the requirement is not permission to fabricate a completed integration. Remote API access, account permissions, provider beta eligibility, OAuth review, rendering licenses, external quotas and elapsed development time may constrain demonstrated functionality. Maintain honest feature status and never bypass the human publication gate. Deliver all product capabilities in the backlog and work continuously to complete them; log any external blocker explicitly.
