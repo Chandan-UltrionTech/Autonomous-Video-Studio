@@ -241,7 +241,29 @@ def selected_discovery_candidate(session, workspace, user, request):
     raise Error("DISCOVERY_SELECTION_INVALID", "Select a completed discovery result matching this topic.", 422)
 
 
-def resolve_production_plan(session, workspace, user, request, *, conf=None, freeze_models=True):
+def resolve_production_plan(
+    session,
+    workspace,
+    user,
+    request,
+    *,
+    conf=None,
+    freeze_models=True,
+    allow_gated_profile=False,
+):
+    from .production_profiles import default_targets_for_profile, long_execution_enabled
+
+    if (
+        request.production_profile is not None
+        and request.production_profile.kind == "long"
+        and not allow_gated_profile
+        and not long_execution_enabled()
+    ):
+        raise Error(
+            "LONG_PROGRAM_GATED",
+            "Long-form program execution is gated until P3 verification is enabled. Draft preparation and quoting remain available.",
+            409,
+        )
     project = scoped(session, Project, request.project_id, workspace) if request.project_id else None
     draft_id = getattr(request, "draft_id", None)
     draft = scoped(session, Project, draft_id, workspace) if draft_id else None
@@ -292,10 +314,10 @@ def resolve_production_plan(session, workspace, user, request, *, conf=None, fre
             agent_policy = resolve_agent_model_policy(
                 stage1_selection=selections["stage1"],
                 stage2_selection=selections["stage2"],
-                workspace_policy=ws_settings.agent_model_policy.model_dump(mode="json")
+                workspace_policy=ws_settings.agent_model_policy.model_dump(mode="json", exclude_unset=True)
                 if ws_settings.agent_model_policy
                 else None,
-                job_policy=request.agent_model_policy.model_dump(mode="json")
+                job_policy=request.agent_model_policy.model_dump(mode="json", exclude_unset=True)
                 if request.agent_model_policy
                 else None,
                 default_max_cost_usd=request.generation.max_cost,
@@ -339,7 +361,9 @@ def resolve_production_plan(session, workspace, user, request, *, conf=None, fre
     targets_input = [t.model_dump(mode="json") for t in request.targets]
     if not targets_input:
         aspect_now = request.resolved_aspect_ratio()
-        if request.stage3.destination_account_ids:
+        if request.production_profile is not None and not request.stage3.destination_account_ids:
+            targets_input = default_targets_for_profile(request.production_profile.kind, export_only=True)
+        elif request.stage3.destination_account_ids:
             for acc_id in request.stage3.destination_account_ids:
                 acc = scoped(session, Account, acc_id, workspace)
                 if acc.platform == "instagram":
@@ -363,6 +387,7 @@ def resolve_production_plan(session, workspace, user, request, *, conf=None, fre
     applied = request.applied() | {
         "model_selection": selections,
         "execution": execution_cfg,
+        "production_profile": request.production_profile.model_dump(mode="json") if request.production_profile else None,
         "storyboard_wire_version": rollout.default_storyboard_wire_version,
         "rollout": {
             "canary_percent": rollout.workflow_canary_percent,
@@ -371,6 +396,13 @@ def resolve_production_plan(session, workspace, user, request, *, conf=None, fre
             "max_repair_cycles_cap": rollout.max_repair_cycles_cap,
         },
     }
+    if request.production_profile and request.production_profile.kind == "long" and not allow_gated_profile:
+        coder = ((agent_policy or {}).get("video_coder") or {}).get("provider")
+        if coder in {None, "auto"}:
+            coder = selections["stage2"]["provider"]
+        if (execution_cfg.get("graph_version") != "3.0.0" or execution_cfg["workflow_engine"] != "langgraph_v1"
+                or request.stage2.execution_mode != "hybrid" or coder not in {"openai_agents", "claude_managed"}):
+            raise Error("UNSUPPORTED_CAPABILITY", "Long programs require a managed Graph 3 hybrid provider.", 422)
     if execution_cfg.get("required_runtime") in {"webgl_three_gsap", "manim", "remotion"}:
         coder = ((agent_policy or {}).get("video_coder") or {}).get("provider")
         if coder in {None, "auto"}:
@@ -476,6 +508,8 @@ def enqueue(session, workspace, user, request, key, *, conf=None):
         data.pop("draft_id", None)
     if getattr(request, "title", None) is None:
         data.pop("title", None)
+    if getattr(request, "production_profile", None) is None:
+        data.pop("production_profile", None)
     if not request.reference_asset_ids:
         data.pop("reference_asset_ids")
     if not request.reference_vision:
@@ -549,12 +583,23 @@ def enqueue(session, workspace, user, request, key, *, conf=None):
         request.genre, request.style_id, duration_seconds=float(request.target_duration_seconds or 30),
     )
     applied["genre_routing"] = genre_routing
+    has_campaign_brief = (
+        bool((applied.get("production_profile") or {}).get("editorial_revision"))
+        and not (applied.get("production_profile") or {}).get("cleared_asset_hashes")
+        and any(marker in (request.brief or "") for marker in ("Supplied voice-over:", "Opening:", "Timed outline:", "Main point:"))
+    )
     if (
         applied.get("execution", {}).get("workflow_engine") == "langgraph_v1"
         and request.entry_mode == "manual" and request.topic
         and genre_routing["evidence_policy"] == "fiction"
     ):
         applied["evidence_policy"] = "fiction"
+    elif (
+        applied.get("execution", {}).get("workflow_engine") == "langgraph_v1"
+        and request.entry_mode == "manual" and request.topic
+        and has_campaign_brief
+    ):
+        applied["evidence_policy"] = "supplied_script"
     data.update(request.model_dump(mode="json", include=project_defaults | {"voice_config", "speaker_cast"}, exclude_none=True))
     data["aspect_ratio"] = plan["request"]["aspect_ratio"]
     draft_id = getattr(request, "draft_id", None)
@@ -596,6 +641,10 @@ def enqueue(session, workspace, user, request, key, *, conf=None):
     )
     session.add(row)
     session.flush()
+    if request.production_profile and request.production_profile.editorial_revision:
+        from .campaigns import pin_job_to_idea_revision
+
+        pin_job_to_idea_revision(session, workspace, row.id, request.production_profile.editorial_revision, conf=conf)
     for vid in applied["execution"].get("library_version_ids", []):
         from .production_assets.library import bind
 
@@ -716,6 +765,10 @@ def valid_reviews(session, job, version, binding=None):
 
 def decide(session, config, job, actor, body, key):
     lock_workspace(session, job.workspace_id)
+    if body.decision == "approve":
+        from .release_reservations import reject_campaign_legacy_release
+
+        reject_campaign_legacy_release(session, job)
     payload = body.model_dump(mode="json")
     if body.additional_budget_usd is None:
         payload.pop("additional_budget_usd")
@@ -773,6 +826,9 @@ def decide(session, config, job, actor, body, key):
                 if error.code != "PROJECT_BUDGET_EXCEEDED":
                     raise
                 raise Error(error.code, str(error), 409) from None
+            from .cuts import flag_descendants_for_review
+
+            flag_descendants_for_review(session, job.workspace_id, version.id)
             job.revision = {"version_id": version.id, "scene_ids": body.scene_ids, "comments": body.comments}
             job.remote_id = job.attempt_ref = job.stage2_connection = job.stage2_connection_hash = None
             job.dispatch_attempted = False
@@ -816,7 +872,22 @@ def decide(session, config, job, actor, body, key):
     return item
 
 
+def guard_program_destination(job, platform, duration_ms=0):
+    if platform != "instagram":
+        return
+    cfg = job.config or {}
+    if ((cfg.get("production_profile") or {}).get("kind") == "long"
+            or float(cfg.get("target_duration_seconds") or 0) >= 300
+            or (duration_ms or 0) >= 300_000):
+        raise Error("POLICY_BLOCKED", "Create a separately reviewed cut for Instagram.", 403)
+
+
 def authorize_release(session, config, job, account, scheduled_at, publication=None):
+    guard_program_destination(job, account.platform)
+    from .release_reservations import reject_campaign_legacy_release
+
+    if not publication or not publication.delivery_variant_id:
+        reject_campaign_legacy_release(session, job)
     settings = session.get(Workspace, job.workspace_id).settings
     if settings.get("paused"):
         raise Error("STUDIO_PAUSED", "Publication is paused by the workspace administrator.")
@@ -835,6 +906,10 @@ def authorize_release(session, config, job, account, scheduled_at, publication=N
             raise Error("POLICY_BLOCKED", "The deliverable did not pass platform QA and rights policy.", 403)
         if account.workspace_id != job.workspace_id or account.status != "ready" or account.platform not in {"youtube", "instagram"}:
             raise Error("PUBLISH_ACCOUNT_INVALID", "This destination is disconnected or unsupported.")
+        from .demo_evidence import check_variant_recording
+
+        guard_program_destination(job, account.platform, variant.duration_ms)
+        check_variant_recording(session, config, variant)
         schedule_hash = digest({"scheduled_at": scheduled_at})
         matching_var = [
             a
@@ -861,6 +936,9 @@ def authorize_release(session, config, job, account, scheduled_at, publication=N
         review = session.get(Review, publication.review_id)
         if review is None or review.revoked_at is not None or review.asset_hash != publication.asset_hash:
             raise Error("APPROVAL_STALE", "The queued release approval is no longer valid.", 403)
+        from .release_reservations import guard_variant
+
+        guard_variant(session, variant, account.id, variant.metadata_json, review.reviewer_id, "dispatch")
         verify_release(publication, account=account, review=review, variant=variant)
         return version, review, path
 

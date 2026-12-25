@@ -186,6 +186,8 @@ def register(app, conf, Actor):
             return data(request, project_summaries(session, [row])[0])
 
     def pub_data(session, row):
+        from .distribution import publication_projection
+
         account = session.get(Account, row.account_id)
         return fields(
             row,
@@ -194,6 +196,7 @@ def register(app, conf, Actor):
             "platform": account.platform,
             "account_name": account.name,
             "last_error": row.error,
+            **(publication_projection(session, conf, row, account) if account else {}),
         }
 
     def finish_publishing_oauth(request, callback, state, code, cookie, path, platform):

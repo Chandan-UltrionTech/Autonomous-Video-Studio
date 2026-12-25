@@ -137,7 +137,16 @@ def _claim(conf):
             row.state = "needs_review"
             return None
         orphan = row.state in ("staging", "orphan")
+        timeout_grace = (
+            row.provider in CODERS
+            and job.status == "failed"
+            and bool(job.remote_id)
+            and (job.error or {}).get("code") == "TIMEOUT"
+            and bool(job.updated_at)
+            and utcnow() - datetime.fromisoformat(job.updated_at) < timedelta(hours=2)
+        )
         if ((job.lease_until and job.lease_until > now()) or
+                timeout_grace or
                 (not orphan and row.provider in CODERS and (job.status not in FINISHED or
                  (job.status == "failed" and job.dispatch_attempted and not job.remote_id)))):
             row.due_at = _later(120)

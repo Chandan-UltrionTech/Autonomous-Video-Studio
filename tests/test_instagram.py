@@ -124,10 +124,29 @@ def test_instagram_business_oauth_confirms_professional_channel(context, outgoin
         assert "long-lived" not in account.encrypted
 
 
-def test_approved_reel_uses_scoped_url_and_waits_for_verified_permalink(context, outgoing):
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_approved_reel_uses_scoped_url_and_waits_for_verified_permalink(context, outgoing, disconnect):
     cfg, _ = context
     publication_id, asset = _queued(context)
     captured = {}
+    if disconnect:
+        from backend.studio.distribution import publication_projection
+        from backend.studio.publication_policy import retry_publication
+
+        with db(cfg, write=True) as session:
+            account = session.get(Account, session.get(Publication, publication_id).account_id)
+            saved = account.encrypted
+            account.encrypted = encrypt(cfg, {"expires_at": "2000"})
+        outgoing(lambda request: pytest.fail("Expired credentials must fail before transport"))
+        assert instagram.process_one(cfg)
+        with db(cfg, write=True) as session:
+            item = session.get(Publication, publication_id)
+            account = session.get(Account, item.account_id)
+            assert publication_projection(session, cfg, item, account)["distribution"]["overall_status"] == "blocked_auth"
+            account.status, account.encrypted = "ready", saved
+            card = publication_projection(session, cfg, item, account)["distribution"]
+            assert card["next_safe_action"] == "retry_preflight"
+            assert retry_publication(session, cfg, item, "instagram").status == "queued"
 
     def respond(request):
         if request.url.path.endswith("/me"):
@@ -208,3 +227,15 @@ def test_lost_instagram_publish_receipt_requires_channel_reconciliation(context,
         assert rejected.value.code == "RECONCILIATION_REQUIRED"
     assert not instagram.process_one(cfg)
     assert len(publish_calls) == 1
+
+
+def test_long_master_rejected_at_instagram_dispatch(context, outgoing):
+    cfg, _ = context
+    publication_id, _ = _queued(context)
+    with db(cfg, write=True) as session:
+        item = session.get(Publication, publication_id)
+        session.get(Job, item.job_id).config = {"production_profile": {"kind": "long"}, "target_duration_seconds": 390}
+    outgoing(lambda request: pytest.fail("Long master reached Instagram transport"))
+    assert instagram.process_one(cfg)
+    with db(cfg) as session:
+        assert session.get(Publication, publication_id).status == "failed"

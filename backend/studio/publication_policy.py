@@ -46,11 +46,25 @@ def retry_publication(session, config, row, platform):
     row = lock_row(session, Publication, row.id)
     if row.status not in {"failed", "needs_reconciliation"} or row.retries >= 8:
         raise Error("RETRY_UNAVAILABLE", "No safe retry is available for this publication.")
+    from .db import Account, Job, JobIdeaLink
+    from .workflow import authorize_release
+
+    job = session.get(Job, row.job_id)
+    if (job.config or {}).get("production_profile") or session.scalar(
+        select(JobIdeaLink.id).where(JobIdeaLink.job_id == job.id)
+    ):
+        authorize_release(session, config, job, session.get(Account, row.account_id), row.scheduled_at, row)
     if row.remote_post_id:
         row.status = "processing"
     elif row.encrypted_upload:
         receipt = decrypt(config, row.encrypted_upload)
-        if platform == "instagram" and receipt.get("container_id") and not receipt.get("publish_dispatched_at"):
+        if platform == "instagram" and receipt == {"instagram_preflight_failed": True}:
+            account = session.get(Account, row.account_id)
+            if not account or account.workspace_id != row.workspace_id or account.status != "ready":
+                raise Error("INSTAGRAM_RECONNECT", "Reconnect the approved account first.", 409)
+            row.encrypted_upload = None
+            row.status = "scheduled" if row.scheduled_at else "queued"
+        elif platform == "instagram" and receipt.get("container_id") and not receipt.get("publish_dispatched_at"):
             row.status = "uploading"
         elif platform == "youtube" and receipt.get("uri") and receipt.get("size"):
             row.status = "uploading"

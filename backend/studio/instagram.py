@@ -466,6 +466,9 @@ def _process(config, client, item_id, lease, starts_upload):
                 item = _owned(session, item_id, lease, finalize=True)
                 job, account, _, _ = _guard(session, config, item)
                 item.status, item.error = "published", None
+                from .campaign_outcomes import record_verified_campaign_publication
+
+                record_verified_campaign_publication(session, item, "instagram")
                 item.remote_url = permalink
                 item.encrypted_upload = encrypt(config, {"container_id": receipt.get("container_id"), "published": True})
                 account.last_verified_at = now()
@@ -564,10 +567,15 @@ def _record_failure(config, item_id, lease, error):
                 item.status = "scheduled" if item.scheduled_at else "queued"
             _reschedule(item, 20)
             return
-        if error.code == "INSTAGRAM_RECONNECT":
+        if error.code in {"INSTAGRAM_RECONNECT", "PUBLISH_ACCOUNT_INVALID"}:
             account = session.get(Account, item.account_id)
-            if account and account.workspace_id == item.workspace_id:
-                account.status = "permission_required"
+            if account and account.workspace_id == item.workspace_id and account.platform == "instagram":
+                # The media token is persisted before container creation. Only
+                # a proven preflight failure can restart without a remote ID.
+                if item.status == "dispatching" and not item.encrypted_upload and not item.remote_post_id:
+                    item.encrypted_upload = encrypt(config, {"instagram_preflight_failed": True})
+                if error.code == "INSTAGRAM_RECONNECT" and account.status != "disconnected":
+                    account.status = "permission_required"
         item.retries += 1
         if error.code in {"INSTAGRAM_RECONCILIATION_REQUIRED"} or (
             error.retriable and item.retries >= MAX_FAILURES and item.encrypted_upload

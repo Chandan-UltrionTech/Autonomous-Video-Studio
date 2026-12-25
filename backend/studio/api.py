@@ -720,7 +720,9 @@ def create_app(config=None):
             )
             return data(request, review_data(item))
 
+    from .campaign_routes import register_campaigns
     register(app, conf, Actor)
+    register_campaigns(app, conf, Actor)
     register_agents(app, conf, Actor)
     register_speech(app, conf, Actor)
     register_video_gen(app, conf, Actor)

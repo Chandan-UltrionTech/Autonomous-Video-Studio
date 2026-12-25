@@ -272,7 +272,7 @@ class ProductionTargetInput(Strict):
 class Generation(Strict):
     preset: Literal["fast", "balanced", "studio"] = "balanced"
     priority: int = Field(default=0, ge=0, le=10)
-    timeout_seconds: int = Field(default=600, ge=60, le=3600)
+    timeout_seconds: int = Field(default=1800, ge=60, le=3600)
     max_iterations: int = Field(default=2, ge=1, le=3)
     max_cost: float = Field(default=2, gt=0, le=100)
     render: RenderOptions = Field(default_factory=RenderOptions)
@@ -324,6 +324,15 @@ class DiscoverySelection(Strict):
     candidate_id: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class ProductionProfileSpec(Strict):
+    version: Literal["1.0.0"] = "1.0.0"
+    kind: Literal["short", "long", "cut"]
+    editorial_revision: str | None = Field(default=None, max_length=64)
+    cleared_asset_hashes: list[Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]] = Field(
+        default_factory=list, max_length=16
+    )
+
+
 class CreateVideo(Strict):
     schema_version: Literal["1.0.0"] = VERSION
     entry_mode: Literal["manual", "autonomous"] = "manual"
@@ -346,8 +355,9 @@ class CreateVideo(Strict):
     voice_config: VoiceConfiguration | None = None
     speaker_cast: dict[str, SpeakerCastEntry] | None = None
     region: str = Field(default="US", pattern=r"^[A-Z]{2}$")
-    target_duration_seconds: int = Field(default=30, ge=3, le=180)
+    target_duration_seconds: int = Field(default=30, ge=3, le=420)
     aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
+    production_profile: ProductionProfileSpec | None = None
     targets: list[ProductionTargetInput] = Field(default_factory=list, max_length=12)
     quote_id: str | None = Field(default=None, max_length=36)
     quote_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
@@ -362,6 +372,25 @@ class CreateVideo(Strict):
 
     @model_validator(mode="after")
     def valid_controls(self):
+        from .production_profiles import CHAPTER_RUNTIMES, validate_editorial_window, validate_profiled_surfaces
+
+        effective_aspect = self.resolved_aspect_ratio()
+        if self.production_profile is None:
+            if self.target_duration_seconds > 180:
+                raise ValueError(
+                    "Unprofiled studio requests support target_duration_seconds between 3 and 180 seconds. "
+                    "Select a campaign production_profile (e.g. kind='long') for 300–420s programs."
+                )
+        else:
+            validate_editorial_window(
+                self.production_profile.kind,
+                self.target_duration_seconds,
+                effective_aspect,
+            )
+            validate_profiled_surfaces(self.production_profile.kind, self.targets)
+            if (self.production_profile.kind == "long" and self.execution
+                    and self.execution.required_runtime not in (None, *CHAPTER_RUNTIMES)):
+                raise ValueError(f"Supported chapter engines: {CHAPTER_RUNTIMES}.")
         if self.discovery_selection and (self.entry_mode != "manual" or not self.topic):
             raise ValueError("A discovery selection requires a manual request with its selected topic.")
         if self.reference_asset_ids and (
@@ -384,7 +413,6 @@ class CreateVideo(Strict):
             raise ValueError("Brand profiles are unavailable.")
         render = self.applied()["render"]
         w, h = render["width"], render["height"]
-        effective_aspect = self.resolved_aspect_ratio()
         if effective_aspect == "9:16" and w * 16 != h * 9:
             raise ValueError("The width and height must be a supported 9:16 pair.")
         if effective_aspect == "16:9" and w * 9 != h * 16:
@@ -394,7 +422,11 @@ class CreateVideo(Strict):
         return self
 
     def resolved_aspect_ratio(self) -> Literal["9:16", "16:9", "1:1"]:
-        if "aspect_ratio" in self.model_fields_set or not self.targets:
+        if "aspect_ratio" in self.model_fields_set:
+            return self.aspect_ratio
+        if self.production_profile is not None:
+            return "16:9" if self.production_profile.kind == "long" else "9:16"
+        if not self.targets:
             return self.aspect_ratio
         # Infer canonical aspect ratio when user selects platform targets without manual pixel dimensions
         surfaces = {(t.platform, t.surface) for t in self.targets}

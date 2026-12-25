@@ -178,6 +178,7 @@ LangGraph reference artifacts at schema version 1.1.0 may use the `sampled_video
 
 | Verb | Endpoint | Permission | Meaning |
 |---|---|---|---|
+| GET | `/production-profiles` | viewer | versioned server-owned editorial production profiles (short 30–60s 9:16, long 300–420s 16:9, cut 30–60s 9:16, legacy 3–180s) with execution availability |
 | GET | `/platform-profiles` | viewer | versioned server-owned official platform profiles (IG Reels, YT Shorts up to 3m, YT Standard 16:9, TikTok/LinkedIn export-only) |
 | POST | `/production-quotes` | producer | create immutable pre-generation `ProductionQuote` (low/expected/conservative + shared vs incremental + unknown tariff disclosure) |
 | POST | `/production-quotes/{id}/authorize` | producer | atomically reserve workspace & project budget against a valid quote under narrow row lock |
@@ -338,3 +339,58 @@ CP2 v1. POST /api/v1/videos/{id}/concept-choice accepts concept_id and choices_s
 ### Local rehearsal v1
 
 POST /api/v1/voices/local-rehearsal requires produce permission. Input schema_version 1.0.0 and text (up to five plain English lines and 320 characters). The response includes a local voice label, base64 mono PCM WAV at 48 kHz, duration_seconds, measured line cues in seconds, warnings and SRT text. Private no-store. No job, cloud fallback, reservation or stored user media. Concurrent requests return 429. An unavailable system voice returns 503.
+
+### Campaign workflow under /api/v1
+
+The following routes require an authenticated workspace. Mutating calls require the standard request header. Supply Idempotency-Key for campaign creation, import apply, editorial revision, recording span, child cut, slot reservation and enquiry creation. Migration 0027 records the normalized request hash and result within the same transaction. The key is scoped by workspace, actor, HTTP method and path. Reuse with a different body returns 409. A replay describes the original command outcome. Refresh current resources before acting.
+
+| Method and path | Behaviour |
+|---|---|
+| GET or POST /campaigns | List workspace campaigns or create an explicit campaign with name, brand, key and audience. |
+| GET /campaigns/{id}/ideas | Filter bank entries. GET /ideas/{id} includes revision details. PATCH /ideas/{id} checks expected_revision. |
+| POST /campaigns/{id}/ideas/import | Preview first. Applying requires the corresponding preview_digest. Locally edited rows are protected. |
+| POST /ideas/{id}/prepare | Return quote_inputs with production_profile.editorial_revision, copy, timing, blockers and cost estimate. No production job. |
+| POST /campaigns/{id}/ideas/prepare-batch | Prepare up to five draft briefs. No approval or publication. |
+| PATCH /ideas/{id}/evidence-status | Clearance requires verified spans. Product demonstrations cannot opt out. Source-to-final comparison is still required before generation. |
+| GET /ideas/{id}/recordings | Producers can select up to 100 recent authorised video references from saved workspace projects. Draft projects are excluded. |
+| POST /ideas/{id}/evidence-spans | Require source_artifact_id, source_sha256, source_duration_ms and half-open [in_ms, out_ms). Record feature_name, claim and event_tags. Clearance also requires review permission. Client exceptions require a written permission reference. |
+| POST /ideas/{id}/verify-evidence | Optional JSON array of additional required events. S25 always requires invoice input, extracted fields, uncertain field and human check. Both verification and clearance recheck the reviewer, rights, duration and bytes. This does not enable demo generation. |
+| POST /versions/{id}/cuts | Save a draft child identifier, parent_sha256, ordered source_ranges, crop, caption and narration choices. Require current parent and validated duration. No child video is rendered here. |
+| PATCH /campaigns/{id}/policy | Administrators choose a designated reviewer, allowed account IDs, default reply owner and backup. Explicit null clears a reply assignment. Optional business_calendar contains workdays (Monday 0 to Sunday 6), start_hour, end_hour and ISO holiday dates in IST. Optional profile_readiness contains five manual booleans (bio, website, contact_path, free_call, pinned_post). A changed approval policy invalidates prior authorization. |
+| GET /deliveries/{id}/cover-options | Producer-only list of up to 100 JPEG or PNG candidates from authorised saved projects, restricted to the current workspace and YouTube standard campaign variants. |
+| PATCH /deliveries/{id}/cover | Send asset_id, asset_sha256 and previous_sha256. The previous hash may be null for a missing cover. Selecting a cover rechecks the 2 MB application limit and decoded image, revokes approval and advances held reservation revisions. Scheduled, active or published releases cannot be edited here. |
+| POST /deliveries/{id}/reserve | Hold an account slot. Send campaign_id, account_id and scheduled_at. Retain canonical scheduled_at_utc for variant approval and enqueue. |
+| PATCH or DELETE /release-reservations/{id} | Supply expected_revision and scheduled_at when editing. DELETE takes expected_revision in the query string. An unsent scheduled or queued publication can be recalled before lease acquisition. A change revokes prior approval and cancels pending dispatch. A lease, receipt or remote ID blocks recall. |
+| GET /campaigns/{id}/operations | Producer view of the workspace team, released creative IDs, contact references, due times, incidents and reply policy. Destination account details are returned only for administrators. Enquiries, releases and incidents each return up to 200 rows ordered by descending creation time and ID. When next_page is non-null, send its enquiries, releases and incidents values together as query parameters. Each value is the last returned ID or a dash for an exhausted list. An unknown or out-of-scope anchor returns 422 INVALID_CURSOR. Reload the first page after a stale cursor. Team and account selectors retain their 200-entry cap. |
+| POST /campaigns/{id}/enquiries | Record a pseudonymous contact_ref and received_at_iso, optional attribution and booking. Known source IDs must be released in the same campaign at receipt. PATCH /enquiries/{id} requires expected_revision and changes. The first reply timestamp must include an offset and cannot precede receipt. |
+| GET /campaigns/{id}/weekly | Supply start_ist and end_ist. Only fully contained metric periods contribute. Per-creative and aggregate account observations stay separate. Inventory excludes later releases. The comparison panel uses only creatives available for the full window and never changes scheduling. |
+| POST /campaigns/{id}/incidents | Record the failure, affected item and time lost. |
+
+Approval of a campaign YouTube standard variant requires cover_sha256 matching the displayed image. The bulk action cannot authorize this variant without an individual cover check. A campaign job requires its stored revision link. Campaign approval and publication must use the per-destination variant flow. Revalidation at dispatch requires a consumed reservation, current reviewer and policy, the same remote account and an unchanged approved payload. The global no-spend lock remains independent of these checks.
+
+### Campaign cut render v1
+POST /api/v1/versions/{version_id}/cuts/{cut_id}/render renders a saved single center-crop draft with sidecar captions. Requires produce access and an unchanged active parent. Replays return the existing child job_id and version_id. Child delivery starts export-only with fresh QA and no inherited approval.
+
+### Account delivery projection v1
+Publication list entries include distribution (avs.account-card/1) for account-specific upload, processing, thumbnail, metadata, visibility, blocking reason and recovery hints. Only confirmed published links and allowlisted receipt fields are exposed by the projection. Hints never authorize dispatch.
+
+### S25 comparison v1
+Timeline versions bind evidence_pairs to the original uploaded recording and final video. GET /api/v1/versions/{version_id}/comparison/{span_id}/{side} returns a reviewer-only PNG for source or final at the bound midpoint after renewed clearance checks.
+
+### Portrait cuts v1.1
+One original-audio span supports center_crop or reflow_table (stack left then right half of a two-panel table).
+Caption modes srt_only and burn_in both retain WebVTT. CTA occupies the last four seconds.
+Only the server may populate crop_spec.logo_png from the approved Ultrion Tech campaign logo.
+
+### Campaign capability extension v1.1
+Long profiles expose chapter_runtime. An incompatible explicit required_runtime is rejected at validation.
+Account card next_safe_action retry_preflight is restricted to an Instagram authorization failure before dispatch.
+
+### Campaign logo v1
+Admin PATCH /campaigns/{campaign_id}/policy accepts logo_png as raw base64 (transparent black PNG up to 96 KiB).
+A new logo invalidates pending policy approvals. Future campaign jobs and cut drafts pin the validated image.
+Existing version bytes remain immutable. Operations returns logo_sha256 and the campaign brand name.
+
+Long chapter_runtimes lists supported source formats. chapter_runtime is the default.
+Manim and Remotion require managed hybrid Graph 3, verified runsc images, and ordered independent
+avs-scenes.json entries. Each chapter must fit the existing 180-second sandbox limit.

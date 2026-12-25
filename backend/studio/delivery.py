@@ -529,7 +529,20 @@ def _heartbeat_delivery(conf, message_id, lease, stop):
             message.lease_until = (utcnow() + timedelta(seconds=DELIVERY_LEASE_SECONDS)).isoformat()
 
 
-def variant_dict(session, row: DeliveryVariant) -> dict[str, Any]:
+def variant_dict(session, row: DeliveryVariant, *, conf=None) -> dict[str, Any]:
+    from .db import JobIdeaLink, ReleaseReservation
+    from .distribution import publication_projection
+    from .release_reservations import reservation_dict
+
+    link = session.scalar(select(JobIdeaLink).where(JobIdeaLink.job_id == row.job_id))
+    slot = session.scalar(select(ReleaseReservation).where(
+        ReleaseReservation.workspace_id == row.workspace_id,
+        ReleaseReservation.variant_id == row.id,
+        ReleaseReservation.account_id == row.account_id,
+        ReleaseReservation.campaign_id == link.campaign_id,
+        ((ReleaseReservation.status == "held") & (ReleaseReservation.expires_at > now())) |
+        ((ReleaseReservation.status == "consumed") & (row.status == "scheduled")),
+    ).order_by(ReleaseReservation.created_at.desc())) if link else None
     target = session.get(ProductionTarget, row.target_id)
     account = session.get(Account, row.account_id) if row.account_id else None
     approvals = list(
@@ -549,6 +562,8 @@ def variant_dict(session, row: DeliveryVariant) -> dict[str, Any]:
     return {
         "id": row.id,
         "delivery_set_id": row.delivery_set_id,
+        "campaign_id": link.campaign_id if link else None,
+        "reservation": reservation_dict(slot) if slot else None,
         "job_id": row.job_id,
         "source_version_id": row.source_version_id,
         "target_id": row.target_id,
@@ -578,6 +593,7 @@ def variant_dict(session, row: DeliveryVariant) -> dict[str, Any]:
         "status": row.status,
         "preview_url": f"/api/v1/deliveries/{row.id}/media",
         "download_url": f"/api/v1/deliveries/{row.id}/media?download=1",
+        "cover_sha256": row.cover_sha256,
         "cover_url": f"/api/v1/deliveries/{row.id}/cover" if row.cover_storage_key else None,
         "captions_url": f"/api/v1/deliveries/{row.id}/captions" if row.captions_storage_key else None,
         "urls": {
@@ -609,6 +625,10 @@ def variant_dict(session, row: DeliveryVariant) -> dict[str, Any]:
                 "remote_url": p.remote_url,
                 "error": p.error,
                 "created_at": p.created_at,
+                **(publication_projection(session, conf, p, destination)
+                   if conf and p.workspace_id == row.workspace_id
+                   and (destination := session.get(Account, p.account_id))
+                   and destination.workspace_id == row.workspace_id else {}),
             }
             for p in pubs
         ],
@@ -617,7 +637,7 @@ def variant_dict(session, row: DeliveryVariant) -> dict[str, Any]:
     }
 
 
-def list_job_deliveries(session, workspace_id: str, job_id: str) -> dict[str, Any]:
+def list_job_deliveries(session, workspace_id: str, job_id: str, *, conf=None) -> dict[str, Any]:
     job = scoped(session, Job, job_id, workspace_id)
     plan = session.scalar(select(OutputPlan).where(OutputPlan.job_id == job.id))
     dsets = list(
@@ -660,7 +680,7 @@ def list_job_deliveries(session, workspace_id: str, job_id: str) -> dict[str, An
             }
             for s in dsets
         ],
-        "variants": [variant_dict(session, v) for v in variants],
+        "variants": [variant_dict(session, v, conf=conf) for v in variants],
     }
 
 
@@ -703,12 +723,24 @@ def approve_delivery_variant(
     confirm_publish_policy: bool,
     comments: str,
     idempotency_key: str,
+    cover_sha256: str | None = None,
 ) -> DeliveryApproval:
     lock_workspace(session, variant.workspace_id)
+    variant = lock_row(session, DeliveryVariant, variant.id)
+    from .campaign_cover import check_source, read_cover
+    from .db import JobIdeaLink
+
+    if (variant.platform == "youtube" and variant.surface == "standard"
+            and session.scalar(select(JobIdeaLink.id).where(JobIdeaLink.job_id == variant.job_id))):
+        if not cover_sha256 or cover_sha256 != variant.cover_sha256:
+            raise Error("APPROVAL_STALE", "Review the current cover before approving.", 409)
+        check_source(session, variant, variant.metadata_json or {})
+        read_cover(conf, variant.cover_storage_key, cover_sha256)
     req_hash = digest(
         {
             "variant_id": variant.id,
             "asset_hash": asset_hash,
+            **({"cover_sha256": cover_sha256} if cover_sha256 else {}),
             "metadata": metadata,
             "metadata_sha256": metadata_sha256,
             "account_id": account_id,
@@ -727,6 +759,9 @@ def approve_delivery_variant(
             raise Error("IDEMPOTENCY_CONFLICT", "This approval key belongs to another decision.")
         return past
 
+    from .demo_evidence import check_variant_recording
+
+    check_variant_recording(session, conf, variant)
     ensure_variant_mutable(session, variant.id)
     if not confirm_publish_policy:
         raise Error("APPROVAL_REQUIRED", "Confirm the release policy and exact deliverable hashes.", 422)
@@ -743,6 +778,8 @@ def approve_delivery_variant(
 
     effective_meta = dict(variant.metadata_json or {})
     if metadata:
+        if "campaign_cover_asset" in metadata and metadata["campaign_cover_asset"] != effective_meta.get("campaign_cover_asset"):
+            raise Error("INVALID_COVER", "Select a saved image through the cover picker.", 422)
         effective_meta.update({k: v for k, v in metadata.items() if v is not None})
         # Re-validate metadata against frozen profile snapshot
         target = session.get(ProductionTarget, variant.target_id)
@@ -765,6 +802,9 @@ def approve_delivery_variant(
         if acc.platform != variant.platform or acc.status != "ready":
             raise Error("PUBLISH_ACCOUNT_INVALID", "Selected publishing account is not ready for this platform.", 422)
 
+    from .release_reservations import guard_variant
+
+    guard_variant(session, variant, effective_account_id, effective_meta, actor.id, "approve")
     # Revoke prior variant approvals if metadata or account changed
     if effective_meta_hash != variant.metadata_sha256 or effective_account_id != variant.account_id:
         revoke_variant_approvals(session, job_id=variant.job_id, variant_ids=[variant.id])
@@ -830,6 +870,11 @@ def enqueue_variant_publish(
     if (ws.settings or {}).get("paused"):
         raise Error("STUDIO_PAUSED", "Publication is paused by the workspace administrator.")
 
+    from .workflow import guard_program_destination
+
+    if variant.platform == "instagram":
+        guard_program_destination(scoped(session, Job, variant.job_id, variant.workspace_id),
+                                  variant.platform, variant.duration_ms)
     target_account_id = account_id or variant.account_id
     if not target_account_id:
         raise Error("PUBLISH_ACCOUNT_INVALID", "This deliverable is export-only and has no connected destination account.", 422)
@@ -914,6 +959,9 @@ def enqueue_variant_publish(
     job = session.get(Job, variant.job_id)
     version = session.get(Version, variant.source_version_id)
     approval = matching_approvals[0]
+    from .release_reservations import guard_variant
+
+    guard_variant(session, variant, account.id, variant.metadata_json, approval.reviewer_id, "enqueue")
     release_payload = {
         "title": (variant.metadata_json or {}).get("title") or "Untitled video",
         "caption": (variant.metadata_json or {}).get("caption") or "",
@@ -924,6 +972,11 @@ def enqueue_variant_publish(
         "scheduled_at": scheduled_at,
         "policy": "human-release-v1",
     }
+    if ((job.config.get("production_profile") or {}).get("editorial_revision")
+            and variant.platform == "youtube" and variant.surface == "standard"):
+        if not variant.cover_storage_key or not variant.cover_sha256:
+            raise Error("MISSING_COVER", "Approve a cover for this campaign master.", 422)
+        release_payload["campaign_cover_sha256"] = variant.cover_sha256
     bridge_meta_hash = digest(release_payload)
     review_key = f"variant-bridge:{approval.id}:{account.id}"
     bridge_review = session.scalar(

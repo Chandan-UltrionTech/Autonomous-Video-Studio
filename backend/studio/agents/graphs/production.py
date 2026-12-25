@@ -16,6 +16,7 @@ from ...contracts import Error, canonical, digest
 from ...creative_qa import build_scene_provenance, evaluate_creative_qa
 from ...db import Artifact, CreativeArtifact, Job, ProductionRun, Rule, Version, Workspace, db, lock_row, now, uid
 from ...providers import ProviderError
+from ...shutdown import WorkerDraining
 from ...skills_registry import skill_provenance
 from ...speech_service import restore_narration
 from ...storage import artifact_path, file_hash, store_file
@@ -63,6 +64,7 @@ ARTIFACTS = {
     "review_qa": ("review_qa.json", "application/json"),
     "agent_project": ("agent_project.zip", "application/zip"),
     "agent_manifest": ("production-manifest.json", "application/json"),
+    "program_plan": ("program-plan.json", "application/json"),
     "build_log": ("build-log.txt", "text/plain"),
     "asset_inventory": ("asset_inventory.json", "application/json"),
 }
@@ -204,16 +206,23 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None, graph_v
             "current_stage": "creative_director",
             "creative_bible_id": bible_id,
             "production_strategy": strategy,
-            "fiction": job.applied.get("evidence_policy") == "fiction",
+            "fiction": job.applied.get("evidence_policy") in {"fiction", "supplied_script"},
         }
 
     def fiction_evidence(state: ProductionGraphState) -> dict[str, Any]:
         job = _load_job(state["job_id"])
         runtime = _runtime(state)
-        if job.applied.get("evidence_policy") != "fiction":
+        policy_name = job.applied.get("evidence_policy")
+        if policy_name not in {"fiction", "supplied_script"}:
             raise Error("EVIDENCE_REQUIRED", "This job requires source-backed evidence.", 422)
         update_production_run(conf, state["production_run_id"], current_node="fiction_evidence")
-        ledger = EvidenceLedger(topic=job.topic, evidence_limit="Original fictional production. No factual claims authorized.")
+        is_supplied = policy_name == "supplied_script"
+        limit_note = (
+            "Approved campaign supplied script. External academic citations not required; no invented metrics or product claims."
+            if is_supplied
+            else "Original fictional production. No factual claims authorized."
+        )
+        ledger = EvidenceLedger(topic=job.topic, evidence_limit=limit_note)
         artifact = save_creative_artifact(
             conf, workspace_id=job.workspace_id, project_id=job.project_id, job_id=job.id,
             production_run_id=runtime.production_run_id, agent_run_id=None, artifact_type="evidence_ledger",
@@ -221,10 +230,15 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None, graph_v
         )
         with db(conf, write=True) as session:
             row = runtime.require_active_job(session, fence=True)
-            row.research = {"topic": job.topic, "sources": [], "evidence_policy": "fiction"}
+            row.research = {"topic": job.topic, "sources": [], "evidence_policy": policy_name}
         emit_graph_event(
             conf, job_id=job.id, production_run_id=runtime.production_run_id, stage="fiction_evidence",
-            display_title="Fictional story policy applied", summary="The selected fictional premise uses no factual claims.",
+            display_title="Supplied script policy applied" if is_supplied else "Fictional story policy applied",
+            summary=(
+                "Using the campaign's supplied voice-over script without external academic citations."
+                if is_supplied
+                else "The selected fictional premise uses no factual claims."
+            ),
         )
         return {"current_stage": "fiction_evidence", "evidence_ledger_id": artifact.id, "eligible_claim_ids": []}
 
@@ -328,7 +342,7 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None, graph_v
         if eligible is None and ledger.schema_version != "1.2.0":
             # Historical checkpoints may already be past the research boundary.
             eligible = [claim.id for claim in ledger.claims if claim.verification_status == "verified"]
-        if not eligible and job.applied.get("evidence_policy") != "fiction":
+        if not eligible and job.applied.get("evidence_policy") not in {"fiction", "supplied_script"}:
             raise Error("EVIDENCE_REQUIRED", "Screenwriting requires evidence that answers the requested topic.", 422)
         ledger = ledger.model_copy(update={"claims": [claim for claim in ledger.claims if claim.id in (eligible or [])]})
         refs = get_latest_artifact_payload(conf, state["workspace_id"], state.get("reference_spec_id"))
@@ -555,6 +569,9 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None, graph_v
             if acquire_stems(conf, job, work_dir / "broker_stems") != inventory["catalog_stems"]:
                 raise Error("ARTIFACT_INVALID", "Catalog stem bindings changed.", 409)
         scene_parallel = bool((state.get("feature_flags") or {}).get("scene_parallel"))
+        if cp2 and (job.config.get("production_profile") or {}).get("kind") == "long":
+            lock = (job.applied.get("cp2") or {}).get("committed_runtime") or {}
+            scene_parallel = lock.get("runtime") == "web_canvas"
         target_scenes = state.get("repair_target_scene_ids") or (job.revision or {}).get("scene_ids")
         coding_res = run_video_coder(
             conf,
@@ -795,7 +812,8 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None, graph_v
         reviewed_hash = coverage.get("video_sha256")
         if reviewed_hash and reviewed_hash != checksum:
             raise Error("ARTIFACT_INVALID", "The final video bytes differ from the version inspected by creative review.", 409)
-        agent_manifest = json.loads((work_dir / "production-manifest.json").read_text("utf-8"))
+        manifest_root = render_dir if (render_dir / "production-manifest.json").is_file() else work_dir
+        agent_manifest = json.loads((manifest_root / "production-manifest.json").read_text("utf-8"))
         inv_path = work_dir / "asset_inventory.json"
         asset_inv = json.loads(inv_path.read_text("utf-8")) if inv_path.is_file() else {"assets": []}
         if not qa.get("creative_qa"):
@@ -811,6 +829,13 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None, graph_v
                 return {"current_stage": "awaiting_review", "status": "completed"}
             if row.status != "qa":
                 raise Error("LEASE_LOST", "The job left the quality review checkpoint.")
+            brand = row.applied.get("campaign_logo")
+            if brand and qa.get("campaign_logo_sha256") != brand["sha256"]:
+                raise Error("BRAND_MISMATCH", "Restore the approved campaign overlay before review.", 409)
+            if row.applied.get("recording_plan"):
+                from ...demo_evidence import require_comparison
+
+                require_comparison(session, conf, row, qa.get("evidence_pairs", []))
             c_arts = [
                 {
                     "id": a.id,
@@ -841,6 +866,7 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None, graph_v
                 },
                 provenance={
                     "workflow_engine": "langgraph_v1",
+                    "evidence_pairs": qa.get("evidence_pairs", []),
                     **({"repair_recovery": row.applied["repair_recovery"]} if restored_report(state, row) else {}),
                     "production_run_id": state["production_run_id"],
                     "production_timeline_artifact_id": timeline_id,
@@ -908,6 +934,10 @@ def build_production_graph(conf, checkpointer=None, *, lease_owner=None, graph_v
             session.flush()
             revoke_variant_approvals(session, job_id=row.id)
             queue_delivery_materialization(session, row, version)
+            if row.active_version_id:
+                from ...cuts import flag_descendants_for_review
+
+                flag_descendants_for_review(session, row.workspace_id, row.active_version_id)
             row.active_version_id, row.error, row.revision = version.id, None, None
             production_timeline = validate_timeline_document(
                 session, row.workspace_id, build_timeline_from_job(session, row)
@@ -1103,6 +1133,8 @@ def execute_production_graph(conf, job_id: str, *, lease_owner: str) -> dict[str
             result = compiled.invoke(graph_input, config, durability="sync")
             if any(task.interrupts for task in compiled.get_state(config).tasks):
                 return project_plan_interrupt()
+    except WorkerDraining:
+        raise
     except Exception as exc:
         with db(conf, write=True) as session:
             row = session.get(Job, job_id)

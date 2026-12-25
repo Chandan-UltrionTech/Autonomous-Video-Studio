@@ -810,6 +810,14 @@ def compile_and_render_timeline(
         if mres.returncode or not final_mp4.is_file():
             raise Error("RENDER_FAILED", "Final timeline MP4 mux failed.", 422)
 
+        from .demo_evidence import cleared_recordings
+        from .media.program_assembly import composite_recordings
+
+        evidence_pairs = []
+        if revision.job_id:
+            records = cleared_recordings(session, conf, workspace_id, revision.job_id)
+            final_mp4, evidence_pairs = composite_recordings(final_mp4, records)
+
         thumb_path = work_dir / "thumbnail.jpg"
         run_local(
             ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(final_mp4), "-ss", f"{min(0.5, total_duration / 2):.3f}", "-vframes", "1", str(thumb_path)],
@@ -862,6 +870,10 @@ def compile_and_render_timeline(
         if revision.job_id:
             job = lock_row(session, Job, revision.job_id)
             if job is not None:
+                if job.active_version_id:
+                    from .cuts import flag_descendants_for_review
+
+                    flag_descendants_for_review(session, workspace_id, job.active_version_id)
                 revoke_reviews(session, job)
                 v_num = (
                     session.scalar(select(func.coalesce(func.max(Version.number), 0)).where(Version.job_id == job.id)) + 1
@@ -885,6 +897,7 @@ def compile_and_render_timeline(
                         "timeline_sha256": revision.sha256,
                         "edit_instruction": revision.edit_instruction,
                         "render_mode": "hybrid_timeline",
+                        "evidence_pairs": evidence_pairs,
                     },
                 )
                 session.add(ver)

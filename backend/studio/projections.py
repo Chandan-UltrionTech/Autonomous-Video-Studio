@@ -157,9 +157,9 @@ ERROR_TAXONOMY: dict[str, dict[str, str]] = {
         "severity": "danger",
     },
     "REMOTE_SUBMISSION_UNKNOWN": {
-        "human_title": "Confirming remote provider status",
-        "explanation": "The system lost connection mid-request and is checking whether the provider already started.",
-        "next_action": "Wait for reconciliation instead of submitting a duplicate paid run.",
+        "human_title": "Provider response unconfirmed",
+        "explanation": "The provider may have received the request, but the outcome is unknown.",
+        "next_action": "Check the provider’s request and billing records with your operator before retrying. A duplicate run could incur another charge.",
         "severity": "attention",
     },
     "DRAFT_EXPIRED": {
@@ -712,6 +712,93 @@ def build_job_progress(session, job: Job) -> dict[str, Any]:
             "destination": f"/publishing?job_id={job.id}",
         }
 
+    stage_runs: list[dict[str, Any]] = []
+    if run is not None:
+        for ar in session.scalars(
+            select(AgentRun)
+            .where(AgentRun.production_run_id == run.id)
+            .order_by(AgentRun.created_at.asc())
+        ):
+            err_code = ar.error.get("code") if isinstance(ar.error, dict) else None
+            stage_runs.append(
+                {
+                    "id": ar.id,
+                    "agent_id": ar.agent_id,
+                    "node_name": ar.node_name,
+                    "status": ar.status,
+                    "provider": ar.provider,
+                    "model": ar.model,
+                    "latency_ms": ar.latency_ms,
+                    "actual_cost_usd": ar.actual_cost_usd,
+                    "estimated_cost_usd": ar.estimated_cost_usd,
+                    "error_code": str(err_code) if err_code else None,
+                    "created_at": ar.created_at,
+                    "updated_at": ar.updated_at,
+                }
+            )
+
+    narration_progress = None
+    if isinstance(job.spec, dict):
+        scenes = job.spec.get("scenes") or []
+        if scenes:
+            stem_count = session.scalar(
+                select(func.count(StageArtifact.id)).where(
+                    StageArtifact.job_id == job.id,
+                    StageArtifact.attempt_ref == (job.attempt_ref or ""),
+                )
+            )
+            if stem_count is not None:
+                narration_progress = {
+                    "completed": min(int(stem_count), len(scenes)),
+                    "total": len(scenes),
+                }
+
+    applied = job.applied if isinstance(job.applied, dict) else {}
+    provider_telemetry = applied.get("provider_telemetry") if isinstance(applied.get("provider_telemetry"), dict) else None
+    render_progress_raw = applied.get("render_progress") if isinstance(applied.get("render_progress"), dict) else None
+    budget_cents = applied.get("managed_budget_cents")
+    coding_progress = None
+    if provider_telemetry is not None:
+        coding_progress = dict(provider_telemetry)
+        if type(budget_cents) in (int, float) and budget_cents > 0:
+            coding_progress["budget_usd"] = round(float(budget_cents) / 100.0, 2)
+        if applied.get("langgraph_coding_deadline_at"):
+            coding_progress["deadline_at"] = applied["langgraph_coding_deadline_at"]
+        if status == "generating" and coding_progress.get("current_action"):
+            phase_label = str(coding_progress.get("phase_hint") or "authoring").replace("_", " ").capitalize()
+            current_task = {
+                "code": f"{status}:video_coder:{coding_progress.get('phase_hint') or 'active'}",
+                "title": f"Coding agent — {phase_label}",
+                "explanation": str(coding_progress["current_action"]),
+                "started_at": applied.get("managed_started_at") or task_started,
+            }
+
+    render_progress = None
+    if render_progress_raw is not None:
+        render_progress = dict(render_progress_raw)
+        if status == "rendering":
+            done_f = render_progress.get("done")
+            total_f = render_progress.get("total")
+            if type(done_f) is int and type(total_f) is int and total_f > 0:
+                units = {
+                    "completed": done_f,
+                    "total": total_f,
+                    "label": "frames rendered",
+                }
+                fps_val = render_progress.get("fps")
+                eta_val = render_progress.get("eta_seconds")
+                detail = f"Rendered {done_f} of {total_f} frames ({render_progress.get('percent', int(done_f * 100 / total_f))}%)"
+                if isinstance(fps_val, (int, float)) and fps_val > 0:
+                    detail += f" at {fps_val:.1f} fps"
+                if isinstance(eta_val, int) and eta_val > 0:
+                    detail += f" · ~{eta_val}s remaining"
+                current_task = {
+                    "code": "rendering:web_canvas",
+                    "title": "Rendering MP4 frames",
+                    "explanation": detail,
+                    "started_at": render_progress.get("started_at") or task_started,
+                }
+
     return {
         "job_id": job.id,
         "presentation_phase": status,
@@ -721,6 +808,10 @@ def build_job_progress(session, job: Job) -> dict[str, Any]:
         "worker": worker_info,
         "queue": {"position": queue_pos, "sampled_at": as_of_ts},
         "units": units,
+        "stage_runs": stage_runs,
+        "narration_progress": narration_progress,
+        "coding_progress": coding_progress,
+        "render_progress": render_progress,
         "elapsed_seconds": elapsed_seconds,
         "estimate": estimate,
         "action_required": action_required,

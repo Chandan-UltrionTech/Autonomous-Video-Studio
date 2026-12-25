@@ -381,6 +381,20 @@ BUILTIN_PRICE_CARDS: list[dict[str, Any]] = [
         "verified_status": "estimated_infra",
     },
     {
+        "id": "edge_tts:edge-tts:2026-01-01",
+        "provider": "edge_tts",
+        "model": "edge-tts",
+        "capability": "tts",
+        "tariff_unit": "per_minute",
+        "input_micro_usd": 0,
+        "output_micro_usd": 0,
+        "cached_read_micro_usd": None,
+        "cached_write_micro_usd": None,
+        "fixed_micro_usd": 0,
+        "source_url": "https://github.com/rany2/edge-tts",
+        "verified_status": "official_verified",
+    },
+    {
         "id": "local_system:system:2026-01-01",
         "provider": "local_system",
         "model": "system",
@@ -796,6 +810,7 @@ def build_quote_breakdown(
         "openai_realtime": "gpt-4o-mini-tts",
         "elevenlabs": "eleven_multilingual_v2",
         "gemini_tts": "gemini-2.5-flash-preview-tts",
+        "edge_tts": "edge-tts",
         "local_system": "system",
     }.get(speech_prov, "system")
     if not render.get("narration", True):
@@ -923,6 +938,25 @@ def build_quote_breakdown(
         }
     )
 
+    profile_snap = request.production_profile.model_dump(mode="json") if request.production_profile else None
+    assembly_exp = 0
+    assembly_high = 0
+    if duration > 180 or (profile_snap and profile_snap.get("kind") == "long"):
+        assembly_exp = max(15_000, int(duration * 60))
+        assembly_high = int(assembly_exp * 1.5)
+        line_items.append(
+            {
+                "category": "program_assembly",
+                "scope": "shared",
+                "provider": "local_worker",
+                "model": "trusted_ffmpeg_assembly",
+                "low_micro_usd": int(assembly_exp * 0.8),
+                "expected_micro_usd": assembly_exp,
+                "conservative_micro_usd": assembly_high,
+                "known": True,
+            }
+        )
+
     # 5. Multi-platform targets & incremental adaptation costs
     targets_payload = plan["targets"] if plan else [t.model_dump(mode="json") for t in request.targets]
     if not targets_payload:
@@ -1022,10 +1056,10 @@ def build_quote_breakdown(
         }
     )
 
-    shared_expected = s1_expected + tts_exp + s2_exp + canon_render_exp + retry_exp + critic_expected
-    low_total = s1_low + tts_low + s2_low + int(canon_render_exp * 0.8) + inc_low
+    shared_expected = s1_expected + tts_exp + s2_exp + canon_render_exp + assembly_exp + retry_exp + critic_expected
+    low_total = s1_low + tts_low + s2_low + int(canon_render_exp * 0.8) + int(assembly_exp * 0.8) + inc_low
     exp_total = shared_expected + inc_exp
-    high_total = s1_high + tts_high + s2_high + int(canon_render_exp * 1.4) + inc_high + retry_high + critic_high
+    high_total = s1_high + tts_high + s2_high + int(canon_render_exp * 1.4) + assembly_high + inc_high + retry_high + critic_high
 
     confidence = "contains_unknowns" if unknown_components else "heuristic"
 
@@ -1060,6 +1094,7 @@ def build_quote_breakdown(
         "confidence": confidence,
         "assumptions": {
             "duration_seconds": duration,
+            "production_profile": profile_snap,
             "scene_count": scene_count,
             "max_screenplay_scenes": max_screenplay_scenes,
             "langgraph_multi_agent": langgraph,
@@ -1101,7 +1136,9 @@ def create_production_quote(
         raise Error("QUOTE_PLAN_MISMATCH", "The quote project does not match the production request.", 409)
     if ceiling_usd is not None and usd_to_micro(ceiling_usd) != usd_to_micro(request.generation.max_cost):
         raise Error("QUOTE_AMOUNT_MISMATCH", "The quote ceiling must match generation.max_cost.", 422)
-    request, _, _, _, req_snapshot = resolve_production_plan(session, workspace_id, user_id, request, conf=conf)
+    request, _, _, _, req_snapshot = resolve_production_plan(
+        session, workspace_id, user_id, request, conf=conf, allow_gated_profile=True
+    )
     breakdown = build_quote_breakdown(session, workspace_id=workspace_id, request=request, plan=req_snapshot)
     req_hash = digest(req_snapshot)
     ceiling_micro = req_snapshot["ceiling_micro_usd"]
@@ -2015,15 +2052,28 @@ def simulate_usage_scenario(
     reasoning_effort: str | None = None,
     retry_rate: float = 0.15,
     voice_provider: str = "openai_realtime",
+    aspect_ratio: str | None = None,
+    production_profile: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    req = CreateVideo(
-        topic="Scenario simulation",
-        target_duration_seconds=duration_seconds,
-        targets=targets,
-        stage1={"provider": stage1_provider, "model": stage1_model, "reasoning_effort": reasoning_effort},
-        stage2={"provider": stage2_provider, "model": stage2_model, "reasoning_effort": reasoning_effort if reasoning_effort != "minimal" else "low"},
-        voice_config={"provider_id": voice_provider, "voice_id": "alloy", "language": "en"},
-    )
+    from pydantic import ValidationError
+
+    cv_kwargs: dict[str, Any] = {
+        "topic": "Scenario simulation",
+        "target_duration_seconds": duration_seconds,
+        "targets": targets,
+        "stage1": {"provider": stage1_provider, "model": stage1_model, "reasoning_effort": reasoning_effort},
+        "stage2": {"provider": stage2_provider, "model": stage2_model, "reasoning_effort": reasoning_effort if reasoning_effort != "minimal" else "low"},
+        "voice_config": {"provider_id": voice_provider, "voice_id": "alloy", "language": "en"},
+    }
+    if aspect_ratio is not None:
+        cv_kwargs["aspect_ratio"] = aspect_ratio
+    if production_profile is not None:
+        cv_kwargs["production_profile"] = production_profile
+    try:
+        req = CreateVideo(**cv_kwargs)
+    except ValidationError as exc:
+        msg = exc.errors()[0].get("msg", "Invalid scenario request.") if exc.errors() else str(exc)
+        raise Error("VALIDATION_ERROR", msg, 422) from None
     quote = build_quote_breakdown(session, workspace_id=workspace_id, request=req)
     base_per_job = quote["shared_expected_micro_usd"] + quote["incremental_expected_micro_usd"]
     per_job_with_retry = int(base_per_job * (1.0 + max(0.0, min(2.0, retry_rate)) * 0.45))

@@ -1289,6 +1289,228 @@ class BestCandidatePointer(Base):
     updated_at: Mapped[str] = mapped_column(String(40), default=now)
 
 
+class CampaignCommand(Base):
+    __tablename__ = "campaign_commands"
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    request_hash: Mapped[str] = mapped_column(String(64))
+    result: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class Campaign(Base):
+    __tablename__ = "campaigns"
+    __table_args__ = (UniqueConstraint("workspace_id", "campaign_key", name="uq_campaigns_workspace_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    campaign_key: Mapped[str] = mapped_column(String(80))
+    name: Mapped[str] = mapped_column(String(180))
+    audience: Mapped[str] = mapped_column(Text)
+    language: Mapped[str] = mapped_column(String(30), default="en")
+    region: Mapped[str] = mapped_column(String(8), default="IN")
+    timezone: Mapped[str] = mapped_column(String(100), default="Asia/Kolkata")
+    brand_name: Mapped[str] = mapped_column(String(120))
+    brand_asset_id: Mapped[str | None] = mapped_column(String(36))
+    logo_requirement: Mapped[str] = mapped_column(Text, default="")
+    approver_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    reply_owner_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    reply_backup_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    allowed_account_ids: Mapped[list] = mapped_column(JSON, default=list)
+    pillars: Mapped[list] = mapped_column(JSON, default=list)
+    source_hash: Mapped[str | None] = mapped_column(String(64))
+    policy_revision: Mapped[int] = mapped_column(Integer, default=1)
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class CampaignIdea(Base):
+    __tablename__ = "campaign_ideas"
+    __table_args__ = (UniqueConstraint("workspace_id", "campaign_id", "bank_id", name="uq_campaign_ideas_ws_camp_bank"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("campaigns.id"), index=True)
+    bank_id: Mapped[str] = mapped_column(String(16))
+    pillar: Mapped[int] = mapped_column(Integer)
+    format: Mapped[str] = mapped_column(String(16))
+    source_page: Mapped[int] = mapped_column(Integer)
+    source_mode: Mapped[str] = mapped_column(String(24))
+    current_revision_id: Mapped[str | None] = mapped_column(String(36))
+    current_revision_number: Mapped[int] = mapped_column(Integer, default=1)
+    evidence_status: Mapped[str] = mapped_column(String(32), default="not_required")
+    local_edited: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class CampaignIdeaRevision(Base):
+    __tablename__ = "campaign_idea_revisions"
+    __table_args__ = (UniqueConstraint("idea_id", "revision_number", name="uq_idea_revisions_idea_seq"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("campaigns.id"))
+    idea_id: Mapped[str] = mapped_column(ForeignKey("campaign_ideas.id"), index=True)
+    revision_number: Mapped[int] = mapped_column(Integer)
+    origin: Mapped[str] = mapped_column(String(24))
+    payload: Mapped[dict] = mapped_column(JSON)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class JobIdeaLink(Base):
+    __tablename__ = "job_idea_links"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), unique=True)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("campaigns.id"), index=True)
+    idea_id: Mapped[str] = mapped_column(ForeignKey("campaign_ideas.id"))
+    idea_revision_id: Mapped[str] = mapped_column(ForeignKey("campaign_idea_revisions.id"), index=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class EvidenceSpan(Base):
+    __tablename__ = "evidence_spans"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    idea_id: Mapped[str | None] = mapped_column(ForeignKey("campaign_ideas.id"), index=True)
+    source_artifact_id: Mapped[str | None] = mapped_column(String(36))
+    source_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    source_duration_ms: Mapped[int] = mapped_column(Integer)
+    in_ms: Mapped[int] = mapped_column(Integer)
+    out_ms: Mapped[int] = mapped_column(Integer)
+    feature_name: Mapped[str] = mapped_column(String(120))
+    claim: Mapped[str] = mapped_column(Text)
+    event_tags: Mapped[list] = mapped_column(JSON, default=list)
+    dataset_kind: Mapped[str] = mapped_column(String(24), default="fictional")
+    permission_ref: Mapped[str | None] = mapped_column(String(180))
+    clearance_status: Mapped[str] = mapped_column(String(24), default="pending")
+    cleared_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    expires_at: Mapped[str | None] = mapped_column(String(40))
+    superseded_by_id: Mapped[str | None] = mapped_column(String(36))
+    transforms: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class CutSource(Base):
+    __tablename__ = "cut_sources"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    child_version_id: Mapped[str] = mapped_column(String(36), unique=True)
+    parent_version_id: Mapped[str] = mapped_column(String(36), index=True)
+    parent_sha256: Mapped[str] = mapped_column(String(64))
+    source_ranges: Mapped[list] = mapped_column(JSON)
+    crop_spec: Mapped[dict] = mapped_column(JSON, default=dict)
+    caption_decisions: Mapped[dict] = mapped_column(JSON, default=dict)
+    narration_decisions: Mapped[dict] = mapped_column(JSON, default=dict)
+    cta_text: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(32), default="draft")
+    needs_fresh_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class ReleaseReservation(Base):
+    __tablename__ = "release_reservations"
+    __table_args__ = (Index("ix_release_reservations_account_date", "account_id", "local_date"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    campaign_id: Mapped[str | None] = mapped_column(ForeignKey("campaigns.id"))
+    account_id: Mapped[str] = mapped_column(ForeignKey("publish_accounts.id"))
+    expected_remote_account_id: Mapped[str] = mapped_column(String(180))
+    variant_id: Mapped[str] = mapped_column(String(64), index=True)
+    scheduled_at_utc: Mapped[str] = mapped_column(String(40))
+    display_timezone: Mapped[str] = mapped_column(String(100), default="Asia/Kolkata")
+    local_date: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(24), default="held")
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    approval_hash: Mapped[str | None] = mapped_column(String(64))
+    policy_revision: Mapped[int | None] = mapped_column(Integer)
+    expires_at: Mapped[str | None] = mapped_column(String(40))
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class CampaignCreativeRelease(Base):
+    __tablename__ = "campaign_creative_releases"
+    __table_args__ = (UniqueConstraint("workspace_id", "campaign_id", "creative_key", name="uq_creative_release_ws_camp_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("campaigns.id"), index=True)
+    creative_key: Mapped[str] = mapped_column(String(80))
+    bank_id: Mapped[str | None] = mapped_column(String(16))
+    pillar: Mapped[int | None] = mapped_column(Integer)
+    is_cut: Mapped[bool] = mapped_column(Boolean, default=False)
+    parent_creative_key: Mapped[str | None] = mapped_column(String(80))
+    platform_receipts: Mapped[list] = mapped_column(JSON, default=list)
+    released_at_utc: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class CampaignEnquiry(Base):
+    __tablename__ = "campaign_enquiries"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("campaigns.id"), index=True)
+    contact_ref: Mapped[str] = mapped_column(String(120))
+    received_at_utc: Mapped[str] = mapped_column(String(40))
+    owner_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    backup_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    reply_due_utc: Mapped[str | None] = mapped_column(String(40))
+    first_replied_at_utc: Mapped[str | None] = mapped_column(String(40))
+    primary_creative_key: Mapped[str | None] = mapped_column(String(80))
+    primary_pillar: Mapped[int | None] = mapped_column(Integer)
+    attribution_confidence: Mapped[str] = mapped_column(String(24), default="unknown")
+    keyword_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    additional_touches: Mapped[list] = mapped_column(JSON, default=list)
+    booking_ref: Mapped[str | None] = mapped_column(String(120))
+    booking_status: Mapped[str | None] = mapped_column(String(24))
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    retention_expires_at: Mapped[str | None] = mapped_column(String(40))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class CampaignMetricSnapshot(Base):
+    __tablename__ = "campaign_metric_snapshots"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("campaigns.id"), index=True)
+    creative_key: Mapped[str | None] = mapped_column(String(80))
+    platform: Mapped[str] = mapped_column(String(40))
+    period_start_utc: Mapped[str] = mapped_column(String(40))
+    period_end_utc: Mapped[str] = mapped_column(String(40))
+    account_total: Mapped[bool] = mapped_column(Boolean, default=False)
+    useful_comments: Mapped[int | None] = mapped_column(Integer)
+    messages: Mapped[int | None] = mapped_column(Integer)
+    profile_visits: Mapped[int | None] = mapped_column(Integer)
+    website_clicks: Mapped[int | None] = mapped_column(Integer)
+    views: Mapped[int | None] = mapped_column(Integer)
+    watch_time_seconds: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(40), default="manual")
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class CampaignIncident(Base):
+    __tablename__ = "campaign_incidents"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("campaigns.id"), index=True)
+    issue_date: Mapped[str] = mapped_column(String(10))
+    bank_id: Mapped[str | None] = mapped_column(String(16))
+    platform: Mapped[str] = mapped_column(String(40))
+    environment: Mapped[str] = mapped_column(String(24), default="offline")
+    symptom: Mapped[str] = mapped_column(Text)
+    minutes_lost: Mapped[int] = mapped_column(Integer, default=0)
+    fixed: Mapped[bool] = mapped_column(Boolean, default=False)
+    resolution: Mapped[str | None] = mapped_column(Text)
+    evidence_ref: Mapped[str | None] = mapped_column(String(240))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
 @lru_cache
 def engine(dsn):
     options = {"pool_pre_ping": True}

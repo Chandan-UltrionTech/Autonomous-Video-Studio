@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
+import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -177,7 +178,8 @@ def _measure_red_circle_aspect(mp4_path: Path, width: int, height: int) -> tuple
     return bbox_w, bbox_h, bbox_w / bbox_h
 
 
-def test_multiplatform_reflow_byte_reuse_approvals_and_partial_publish(tmp_path, monkeypatch):
+@pytest.mark.parametrize("interrupted", ["youtube", "instagram"])
+def test_multiplatform_reflow_byte_reuse_approvals_and_partial_publish(tmp_path, monkeypatch, interrupted):
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_ID", "fixture-client")
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_SECRET", "fixture-secret")
     monkeypatch.setenv("INSTAGRAM_APP_ID", "1234567890")
@@ -509,6 +511,41 @@ def test_multiplatform_reflow_byte_reuse_approvals_and_partial_publish(tmp_path,
 
         real_client = httpx.Client
         monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(transport=httpx.MockTransport(mock_transport), **kwargs))
+
+        if interrupted == "instagram":
+            yt_fail_next["value"] = False
+            for _ in range(3):
+                with db(conf, write=True) as session:
+                    session.get(Publication, yts_pub_id).next_at = "2020-01-01T00:00:00+00:00"
+                assert youtube.process_one(conf)
+            assert instagram.process_one(conf)
+            with db(conf, write=True) as session:
+                yt = session.get(Publication, yts_pub_id)
+                assert yt.status == "published" and yt.remote_post_id == yt_vid
+                original = yt.encrypted_upload
+                session.get(Account, ig_acc_id).status = "permission_required"
+                session.get(Publication, ig_pub_id).next_at = "2020-01-01T00:00:00+00:00"
+            before = len(ig_calls)
+            assert instagram.process_one(conf)
+            assert len(ig_calls) == before
+            cards = {p["account_id"]: p["distribution"] for p in client.get("/api/v1/publications").json()["data"]}
+            assert cards[ig_acc_id]["next_safe_action"] == "reconnect"
+            assert cards[yt_acc_id]["redacted_receipt"]["remote_post_id"] == yt_vid
+            with db(conf, write=True) as session:
+                session.get(Account, ig_acc_id).status = "ready"
+            resume = client.post(f"/api/v1/deliveries/{ig_var['id']}/retry-publish", headers=headers)
+            assert resume.status_code == 202, resume.text
+            for _ in range(2):
+                with db(conf, write=True) as session:
+                    session.get(Publication, ig_pub_id).next_at = "2020-01-01T00:00:00+00:00"
+                assert instagram.process_one(conf)
+            assert not youtube.process_one(conf)
+            with db(conf) as session:
+                yt = session.get(Publication, yts_pub_id)
+                assert yt.encrypted_upload == original and yt.remote_post_id == yt_vid
+                assert session.get(Publication, ig_pub_id).status == "published"
+            assert sum(path.endswith("/media") for _, path in ig_calls) == 1
+            return
 
         # Changes after the first external boundary cannot replace the approved payload.
         assert instagram.process_one(conf)

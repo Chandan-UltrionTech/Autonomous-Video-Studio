@@ -50,7 +50,15 @@ class QuoteRequest(CreateVideo):
     ceiling_usd: float | None = Field(default=None, ge=0.1, le=500.0)
 
 
+class CoverSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    asset_id: str = Field(min_length=1, max_length=36)
+    asset_sha256: str = Field(pattern="^[a-f0-9]{64}$")
+    previous_sha256: str | None
+
+
 class DeliveryApproveRequest(BaseModel):
+    cover_sha256: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     model_config = ConfigDict(extra="forbid")
 
     asset_hash: str
@@ -89,7 +97,9 @@ class UsageScenarioRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     videos_per_day: int = Field(default=1, ge=1, le=500)
-    duration_seconds: int = Field(default=45, ge=3, le=180)
+    duration_seconds: int = Field(default=45, ge=3, le=420)
+    aspect_ratio: str | None = Field(default=None, pattern=r"^(9:16|16:9|1:1)$")
+    production_profile: dict[str, Any] | None = None
     targets: list[dict[str, Any]] = Field(default_factory=list)
     stage1_provider: str = "openai"
     stage1_model: str = "gpt-5.4-mini"
@@ -104,6 +114,8 @@ def register_production_readiness(app, conf, Actor):
     from .api import BASE, claims, data, fields, key_required
 
     def pub_data(session, row):
+        from .distribution import publication_projection
+
         account = session.get(Account, row.account_id)
         return fields(
             row,
@@ -112,7 +124,14 @@ def register_production_readiness(app, conf, Actor):
             "platform": account.platform if account else None,
             "account_name": account.name if account else None,
             "last_error": row.error,
+            **(publication_projection(session, conf, row, account) if account else {}),
         }
+
+    @app.get(f"{BASE}/production-profiles")
+    def get_production_profiles(request: Request, actor: Actor):
+        from .production_profiles import capability_response
+
+        return data(request, capability_response(actor.workspace_id))
 
     @app.get(f"{BASE}/platform-profiles")
     def get_platform_profiles(request: Request, actor: Actor, include_legacy: bool = False):
@@ -174,7 +193,7 @@ def register_production_readiness(app, conf, Actor):
     @app.get(f"{BASE}/videos/{{job_id}}/deliveries")
     def get_job_deliveries(request: Request, job_id: str, actor: Actor):
         with db(conf) as session:
-            return data(request, list_job_deliveries(session, actor.workspace_id, job_id))
+            return data(request, list_job_deliveries(session, actor.workspace_id, job_id, conf=conf))
 
     @app.post(f"{BASE}/jobs/{{job_id}}/deliveries/recover", status_code=202)
     def recover_job_deliveries(request: Request, actor: Actor, job_id: str):
@@ -204,6 +223,65 @@ def register_production_readiness(app, conf, Actor):
                 content_disposition_type="attachment" if download else "inline",
             )
 
+    def cover_target(session, actor, variant_id):
+        from .db import JobIdeaLink
+
+        variant = scoped(session, DeliveryVariant, variant_id, actor.workspace_id)
+        if (variant.platform != "youtube" or variant.surface != "standard"
+                or not session.scalar(select(JobIdeaLink.id).where(
+                    JobIdeaLink.job_id == variant.job_id, JobIdeaLink.workspace_id == actor.workspace_id))):
+            raise Error("INVALID_COVER", "Choose a campaign YouTube master.", 422)
+        return variant
+
+    @app.get(f"{BASE}/deliveries/{{variant_id}}/cover-options")
+    def cover_options(variant_id: str, request: Request, actor: Actor):
+        from .db import MediaAsset
+
+        claims(actor, "produce")
+        with db(conf) as session:
+            cover_target(session, actor, variant_id)
+            rows = session.scalars(select(MediaAsset).join(Project, Project.id == MediaAsset.project_id).where(
+                Project.workspace_id == actor.workspace_id, Project.is_draft.is_(False),
+                MediaAsset.mime.in_(("image/png", "image/jpeg")), MediaAsset.rights == "authorized_reuse",
+                MediaAsset.size <= 2_000_000,
+            ).order_by(MediaAsset.created_at.desc()).limit(100))
+            return data(request, [{"id": row.id, "label": row.label, "sha256": row.sha256,
+                                   "url": f"{BASE}/projects/{row.project_id}/media/{row.id}"} for row in rows])
+
+    @app.patch(f"{BASE}/deliveries/{{variant_id}}/cover")
+    def select_cover(variant_id: str, request: Request, actor: Actor, body: CoverSelection):
+        from .campaign_cover import check_source, read_cover
+        from .db import ReleaseReservation, lock_row
+
+        claims(actor, "produce")
+        with db(conf, write=True) as session:
+            lock_workspace(session, actor.workspace_id)
+            variant = cover_target(session, actor, variant_id)
+            variant = lock_row(session, DeliveryVariant, variant.id)
+            if variant.cover_sha256 != body.previous_sha256:
+                raise Error("APPROVAL_STALE", "Refresh the current cover.", 409)
+            if variant.status not in {"approved", "ready_for_approval", "export_only"}:
+                raise Error("RELEASE_IN_PROGRESS", "Cancel any schedule before changing the cover.", 409)
+            ensure_variant_mutable(session, variant_id)
+            metadata = dict(variant.metadata_json or {}) | {"campaign_cover_asset": body.asset_id}
+            variant.cover_storage_key = f"{actor.workspace_id}/{body.asset_id}"
+            variant.cover_sha256 = body.asset_sha256
+            check_source(session, variant, metadata)
+            read_cover(conf, variant.cover_storage_key, variant.cover_sha256)
+            revoke_variant_approvals(session, job_id=variant.job_id, variant_ids=[variant.id])
+            for slot in session.scalars(select(ReleaseReservation).where(
+                    ReleaseReservation.variant_id == variant.id, ReleaseReservation.status == "held").with_for_update()):
+                slot.approval_hash = None
+                slot.revision += 1
+            variant.metadata_json = metadata
+            variant.metadata_sha256 = digest(metadata)
+            variant.status = "ready_for_approval" if variant.account_id else "export_only"
+            variant.updated_at = now()
+            audit(session, actor.workspace_id, actor.id, "delivery_variant.cover_selected", variant.id,
+                  sha256=variant.cover_sha256)
+            session.flush()
+            return data(request, variant_dict(session, variant, conf=conf))
+
     @app.get(f"{BASE}/deliveries/{{variant_id}}/cover")
     def get_delivery_cover(variant_id: str, actor: Actor, download: bool = False):
         with db(conf) as session:
@@ -213,10 +291,17 @@ def register_production_readiness(app, conf, Actor):
             path = artifact_path(conf, variant.cover_storage_key)
             if not path.is_file():
                 raise Error("ARTIFACT_MISSING", "Cover image missing from storage.", 404)
+            from .storage import file_hash
+
+            if file_hash(path) != variant.cover_sha256:
+                raise Error("APPROVAL_STALE", "Cover bytes have changed.", 409)
+            with path.open("rb") as stream:
+                png = stream.read(8) == b"\x89PNG\r\n\x1a\n"
             return FileResponse(
                 path,
-                media_type="image/jpeg",
-                filename=f"{variant.platform}-{variant.surface}-cover.jpg",
+                headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+                media_type="image/png" if png else "image/jpeg",
+                filename=f"{variant.platform}-{variant.surface}-cover.{'png' if png else 'jpg'}",
                 content_disposition_type="attachment" if download else "inline",
             )
 
@@ -242,6 +327,8 @@ def register_production_readiness(app, conf, Actor):
         with db(conf, write=True) as session:
             lock_workspace(session, actor.workspace_id)
             variant = scoped(session, DeliveryVariant, variant_id, actor.workspace_id)
+            if "campaign_cover_asset" in body.metadata:
+                raise Error("INVALID_COVER", "Use the cover picker to select an image.", 422)
             merged = dict(variant.metadata_json or {}) | body.metadata
             new_hash = digest(merged)
             if new_hash != variant.metadata_sha256 or (body.account_id and body.account_id != variant.account_id):
@@ -259,7 +346,7 @@ def register_production_readiness(app, conf, Actor):
                     variant.status = "export_only" if not variant.account_id else "ready_for_approval"
                 variant.updated_at = now()
                 audit(session, actor.workspace_id, actor.id, "delivery_variant.metadata_updated", variant.id)
-            return data(request, variant_dict(session, variant))
+            return data(request, variant_dict(session, variant, conf=conf))
 
     @app.post(f"{BASE}/deliveries/{{variant_id}}/approve")
     def post_approve_delivery(
@@ -282,6 +369,7 @@ def register_production_readiness(app, conf, Actor):
                 variant=variant,
                 actor=actor,
                 asset_hash=body.asset_hash,
+                cover_sha256=body.cover_sha256,
                 metadata=meta,
                 metadata_sha256=body.metadata_sha256,
                 account_id=body.account_id,
@@ -289,7 +377,7 @@ def register_production_readiness(app, conf, Actor):
                 comments=body.comments,
                 idempotency_key=key,
             )
-            return data(request, variant_dict(session, variant) | {"approval_id": approval.id})
+            return data(request, variant_dict(session, variant, conf=conf) | {"approval_id": approval.id})
 
     @app.post(f"{BASE}/delivery-sets/{{delivery_set_id}}/approve")
     def post_approve_delivery_set(
@@ -420,6 +508,8 @@ def register_production_readiness(app, conf, Actor):
                     reasoning_effort=body.reasoning_effort,
                     retry_rate=body.retry_rate,
                     voice_provider=body.voice_provider,
+                    aspect_ratio=body.aspect_ratio,
+                    production_profile=body.production_profile,
                 ),
             )
 

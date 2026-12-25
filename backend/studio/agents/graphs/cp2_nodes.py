@@ -105,6 +105,10 @@ def technical_consult(conf, state, *, runtime, load_job, lease_check) -> dict[st
         if any(available[k].available for k in ("manim", "remotion")) and isolated_runtime():
             supported.update({"manim", "remotion"})
     execution = (job.applied or {}).get("execution") or {}
+    if (job.config.get("production_profile") or {}).get("kind") == "long":
+        from ...production_profiles import CHAPTER_RUNTIMES
+
+        supported.intersection_update(CHAPTER_RUNTIMES)
     if execution.get("scene_parallel"):
         supported.difference_update({"manim", "remotion"})
     if required := execution.get("required_runtime"):
@@ -209,9 +213,10 @@ def evaluate_candidate(conf, state, *, load_job, lease_check) -> dict[str, Any]:
             for patch in _cp2(row).get("repair_plan", [])
             if parent and patch.get("candidate_id") == parent.id and patch.get("severity") in {"major", "critical"}
         ]
+        source_root = render_dir if (render_dir / "production-manifest.json").is_file() else work_dir
         candidate = selection.register_candidate(
             session, workspace_id=job.workspace_id, production_run_id=state["production_run_id"], job_id=job.id,
-            video_sha256=digest, source_manifest_sha256=hashlib.sha256((work_dir / "production-manifest.json").read_bytes()).hexdigest(),
+            video_sha256=digest, source_manifest_sha256=hashlib.sha256((source_root / "production-manifest.json").read_bytes()).hexdigest(),
             runtime=(_cp2(row).get("committed_runtime") or {}).get("runtime", "web_canvas"),
             scene_hashes={s["scene_id"]: s["visual_sha256"] for s in (qa.get("motion_render") or {}).get("scenes", [])},
             technical_qa={"review_files": reviewed, "repair_targets": repair_targets,
@@ -264,7 +269,8 @@ def evaluate_candidate(conf, state, *, load_job, lease_check) -> dict[str, Any]:
 
 def _review_files(render_dir):
     bound = {}
-    for name in ("review_qa.json", "qa.json", "project.zip", "render_manifest.json", "thumbnail.jpg", "captions.vtt"):
+    for name in ("review_qa.json", "qa.json", "project.zip", "render_manifest.json", "thumbnail.jpg", "captions.vtt",
+                 "production-manifest.json", "agent_project.zip", "program-plan.json"):
         path = render_dir / name
         if path.is_symlink() or (path.exists() and not path.is_file()):
             raise Error("ARTIFACT_INVALID", "Unexpected candidate artifact type.", 409)
@@ -289,11 +295,12 @@ def restore_best_for_final(conf, job_id: str, production_run_id: str, lease_chec
             raise Error("ARTIFACT_INVALID", "Retained candidate artifacts changed after evaluation.", 409)
         if file_hash(render_dir / "video.mp4") != best.video_sha256:
             raise Error("ARTIFACT_INVALID", "The retained best candidate changed on disk.", 409)
-        source = render_dir.parent / "production-manifest.json"
+        source_dir = render_dir if (render_dir / "production-manifest.json").is_file() else render_dir.parent
+        source = source_dir / "production-manifest.json"
         if hashlib.sha256(source.read_bytes()).hexdigest() != best.source_manifest_sha256:
             raise Error("ARTIFACT_INVALID", "Retained candidate source manifest changed.", 409)
         manifest = json.loads(source.read_bytes())
-        if file_hash(render_dir.parent / "agent_project.zip") != manifest["source_artifact_sha256"]:
+        if file_hash(source_dir / "agent_project.zip") != manifest["source_artifact_sha256"]:
             raise Error("ARTIFACT_INVALID", "Retained candidate source changed.", 409)
         row.attempt_ref, row.remote_id = render_dir.parent.name, manifest["remote_session_id"]
         previous = row.applied.get("repair_candidate") or {}

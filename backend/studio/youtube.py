@@ -658,6 +658,32 @@ def _upload_chunk(client, access, url, chunk, offset, total):
     return video_id
 
 
+def _approved_cover(session, config, item, metadata):
+    from .campaign_cover import check_source, read_cover
+
+    expected = metadata.get("campaign_cover_sha256")
+    if not expected:
+        return None
+    variant = session.get(DeliveryVariant, item.delivery_variant_id)
+    if not variant or not variant.cover_storage_key or expected != variant.cover_sha256:
+        raise Error("APPROVAL_STALE", "Reapprove the current YouTube cover.", 409)
+    check_source(session, variant, variant.metadata_json or {})
+    return read_cover(config, variant.cover_storage_key, expected)
+
+
+def _set_cover(client, access, post_id, data):
+    spending.require_remote()
+    if not _VIDEO_ID.fullmatch(post_id):
+        raise Error("YOUTUBE_RECONCILIATION_REQUIRED", "Invalid video ID for thumbnail.", 409)
+    mime = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
+    response = _request(client, "POST", "https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set",
+                        params={"videoId": post_id, "uploadType": "media"},
+                        headers=_headers(access) | {"Content-Type": mime}, content=data)
+    _check(response)
+    if not _json(response).get("items"):
+        raise Error("YOUTUBE_RECONCILIATION_REQUIRED", "Thumbnail not confirmed for existing video.", 409)
+
+
 def _get_processed(client, access, post_id, channel, metadata):
     if not _VIDEO_ID.fullmatch(post_id):
         raise Error("YOUTUBE_RECONCILIATION_REQUIRED", "The saved YouTube video ID is invalid.", 409)
@@ -687,11 +713,13 @@ def _get_processed(client, access, post_id, channel, metadata):
         or snippet.get("description", "") != metadata["caption"]
         or status.get("selfDeclaredMadeForKids", False) != metadata["made_for_kids"]
     ):
-        raise Error(
+        mismatch = Error(
             "YOUTUBE_RELEASE_MISMATCH",
             "YouTube completed processing with different privacy or metadata. Inspect the channel before retrying.",
             409,
         )
+        mismatch.observed_visibility = status.get("privacyStatus")
+        raise mismatch
     return True
 
 
@@ -750,6 +778,7 @@ def _process(config, client, item_id, lease, starts_upload):
         item = _owned(session, item_id, lease)
         _, account, metadata, path = _guard(session, config, item)
         _verify_connection(account, token_ref)
+        cover = _approved_cover(session, config, item, metadata)
         post_id, asset_hash = item.remote_post_id, item.asset_hash
         receipt = decrypt(config, item.encrypted_upload) if item.encrypted_upload else {}
 
@@ -762,6 +791,19 @@ def _process(config, client, item_id, lease, starts_upload):
         uri = _begin(client, access, metadata, total)
     elif post_id:
         processed = _get_processed(client, access, post_id, account.remote_account_id, metadata)
+        if processed and cover:
+            with db(config) as session:
+                current = _owned(session, item_id, lease)
+                _, account, current_meta, _ = _guard(session, config, current)
+                _verify_connection(account, token_ref)
+                if current.remote_post_id != post_id or _approved_cover(session, config, current, current_meta) != cover:
+                    raise Error("APPROVAL_STALE", "Thumbnail target changed during processing.", 409)
+            try:
+                _set_cover(client, access, post_id, cover)
+            except Error as error:
+                error.thumbnail_failed = True
+                error.observed_visibility = metadata["privacy"]
+                raise
         if not processed and receipt.get("received_at", "") < (utcnow() - timedelta(hours=3)).isoformat():
             raise Error("YOUTUBE_RECONCILIATION_REQUIRED", "Processing remains unconfirmed. Inspect the known video ID.", 409)
     else:
@@ -788,6 +830,13 @@ def _process(config, client, item_id, lease, starts_upload):
             job_event(session, job, "YouTube supplied a resumable upload receipt.", publication_id=item.id)
         elif processed:
             item.status, item.error = "published", None
+            from .campaign_outcomes import record_verified_campaign_publication
+
+            record_verified_campaign_publication(session, item, "youtube")
+            receipt.update(observed_visibility=metadata["privacy"], thumbnail_failed=False)
+            if cover:
+                receipt["cover_applied"] = metadata["campaign_cover_sha256"]
+            item.encrypted_upload = encrypt(config, receipt)
             item.remote_url = f"https://www.youtube.com/watch?v={post_id}"
             if item.delivery_variant_id and (variant := session.get(DeliveryVariant, item.delivery_variant_id)):
                 variant.status, variant.updated_at = "published", now()
@@ -813,6 +862,13 @@ def _record_failure(config, item_id, lease, error):
         if not item or item.lease_owner != lease or (item.lease_until or '') <= now():
             return
         job = session.get(Job, item.job_id)
+        observed = getattr(error, "observed_visibility", None)
+        if observed in ("private", "public", "unlisted") and item.remote_post_id:
+            receipt = decrypt(config, item.encrypted_upload) if item.encrypted_upload else {}
+            item.encrypted_upload = encrypt(config, receipt | {
+                "observed_visibility": observed, "thumbnail_failed": getattr(error, "thumbnail_failed", False),
+            })
+            item.remote_url = None
         item.error = str(error)[:280]
         if error.code == "STUDIO_PAUSED":
             if item.status == "dispatching" and not item.encrypted_upload:

@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://avs.local/contracts/CAMPAIGN_BANK.schema.json",
+  "title": "Campaign Bank Seed",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "campaign_key",
+    "name",
+    "source_document",
+    "audience",
+    "language",
+    "region",
+    "timezone",
+    "brand_name",
+    "logo_requirement",
+    "pillars",
+    "ideas"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "campaign_key": { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "source_document": {
+      "type": "object",
+      "required": ["title", "date", "author", "pages"],
+      "properties": {
+        "title": { "type": "string" },
+        "date": { "type": "string" },
+        "author": { "type": "string" },
+        "pages": { "type": "string" }
+      }
+    },
+    "audience": { "type": "string", "minLength": 1 },
+    "language": { "type": "string", "minLength": 1 },
+    "region": { "type": "string", "pattern": "^[A-Z]{2}$" },
+    "timezone": { "type": "string", "minLength": 1 },
+    "brand_name": { "type": "string", "minLength": 1 },
+    "logo_requirement": { "type": "string", "minLength": 1 },
+    "pillars": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["number", "name", "buyer_question", "service", "default_short_cta", "requires_real_footage"],
+        "properties": {
+          "number": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string" },
+          "buyer_question": { "type": "string" },
+          "service": { "type": "string" },
+          "default_short_cta": { "type": "string" },
+          "requires_real_footage": { "type": "boolean" }
+        }
+      }
+    },
+    "ideas": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bank_id",
+          "pillar",
+          "format",
+          "source_page",
+          "source_mode",
+          "title",
+          "opening_line",
+          "main_point",
+          "on_screen",
+          "required_footage",
+          "explicit_cta",
+          "cta_kind",
+          "supplied_voiceover",
+          "supplied_on_screen",
+          "social_copy",
+          "youtube_description",
+          "beats",
+          "related_ids"
+        ],
+        "properties": {
+          "bank_id": { "type": "string", "pattern": "^[SL][0-9]+$" },
+          "pillar": { "type": "integer", "minimum": 1 },
+          "format": { "enum": ["short", "long"] },
+          "source_page": { "type": "integer", "minimum": 1 },
+          "source_mode": { "enum": ["script", "outline", "brief_only"] },
+          "title": { "type": "string", "minLength": 1 },
+          "opening_line": { "type": ["string", "null"] },
+          "main_point": { "type": ["string", "null"] },
+          "on_screen": { "type": ["string", "null"] },
+          "required_footage": { "type": "boolean" },
+          "explicit_cta": { "type": ["string", "null"] },
+          "cta_kind": { "type": ["string", "null"], "enum": ["process", "save", "comment", "team", "process_or_email", null] },
+          "supplied_voiceover": { "type": ["string", "null"] },
+          "supplied_on_screen": { "type": ["string", "null"] },
+          "social_copy": { "type": ["string", "null"] },
+          "youtube_description": { "type": ["string", "null"] },
+          "beats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["ordinal", "start_seconds", "end_seconds", "label", "summary"],
+              "properties": {
+                "ordinal": { "type": "integer", "minimum": 1 },
+                "start_seconds": { "type": "integer", "minimum": 0 },
+                "end_seconds": { "type": "integer", "minimum": 1 },
+                "label": { "type": "string" },
+                "summary": { "type": "string" }
+              }
+            }
+          },
+          "related_ids": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[SL][0-9]+$" }
+          }
+        }
+      }
+    }
+  }
+}
