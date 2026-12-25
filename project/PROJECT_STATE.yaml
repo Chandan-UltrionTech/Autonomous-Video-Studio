@@ -1,5 +1,23 @@
+stage2_timeout:
+  policy_default_seconds: 900
+  job_cap_applies: true
+  direct_claude_deadline: persisted_per_new_attempt
+  deployed: local_compose
+  deployed_no_spend: 1
+  recovery: "54faafcf-d326-4b98-8e4e-b556caf1d16e reached awaiting_review from its original Claude session"
+worker_shutdown: {grace: 5m, verification: offline, deployed: local_compose}
+submission_rc:
+  verdict: OFFLINE_COMPLETE_READY_FOR_CREDITS
+  no_spend: 1
+  long_default: false
+  report: project/SUBMISSION_REPORT.md
+  verified: "390s L1, six-chapter runsc Manim and Remotion replay, guards, references, two 45s cuts, brand replay, shared worker recovery, MinIO, both databases, 28 unit and 28 Playwright"
+  pytest: "473/473 current IDs across runs, initial full exit 1, see project/evidence/submission-tests.json"
+  pending: "Spend authorization, live source proof, OAuth, assets and reviewer sign-off"
 # CP2 final remediation state (2026-12-16) - see project/CREATIVE_TRACEABILITY.md for W01-W13
 cp2_final_remediation:
+  ultrion_p8_offline_1224: "ENGINEERING OPEN | 0027 | STUDIO_NO_SPEND=1 | MinIO + Manim + Remotion passed | full exit 1 (462 pass, 3 skip, 2 setup errors), final 22 pass + Linux 2 pass, 467 unique covered | P4 rendered table reflow outstanding | no pilot | project/evidence/p8_1224_results.json"
+  ultrion_p0_p8_offline_1222: "ENGINEERING OPEN | 0027_campaign_commands | STUDIO_NO_SPEND=1 | 449 passed, 3 skipped, 0 failed. 2 supplemental passes, MinIO open. See project/evidence/p8_results.json | local runsc guest, Manim, Remotion, reference, broker and lease checks passed | See project/ENGINEERING_EVIDENCE.md and project/PRE_LIVE_ENGINEERING_SIGNOFF.md"
   motion_safeguards: "Both motion safeguards implemented and verified locally. Hosted checks pending"
   multi_account_schedules_split_1221: "2026-12-21 | Closed UI, Playwright E2E, and PostgreSQL 18 gaps for Targets 1-4. Added target_account_ids, per_account_daily_cap, and format_class to AutopilotPage.tsx and Rule type. Added global schedule auto-slot toggle + next-slot preview (use_global_schedule) in DeliveryVariantsPanel.tsx. Added 4 Playwright E2E tests in web/tests/control-room.spec.ts (all 26 Playwright tests pass; 25/26 first run + exact locator rerun 1/1). Verified Alembic 0022 upgrade/check/downgrade/upgrade on both SQLite and disposable PostgreSQL 18.3 (port 55362, exit 0) plus 23 PG18 pytest cases (exit 0, 0 skipped). ruff check clean (0), compress.py diff empty, web build clean, Vitest 24 passed."
   offline_audit: "Final offline audit reconciled 407 Python cases across environments. Live acceptance pending."

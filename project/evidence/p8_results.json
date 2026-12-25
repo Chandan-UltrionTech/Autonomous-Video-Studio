@@ -1,0 +1,294 @@
+{
+  "date": "2026-12-22",
+  "decision": "ENGINEERING OPEN",
+  "live_authorized": false,
+  "source_sha256": "70d130f288a24568457ff1cc71b06efd8580d7f430d2760ff3edbb547a2758d7",
+  "test_environment": "Windows Python 3.12, temporary SQLite and PostgreSQL 18, STUDIO_NO_SPEND=1, pinned runsc development, Manim and Remotion images, operator-confirmed free-tier eligibility",
+  "full_suite": {
+    "command": "python project/evidence/p8_full_suite.py",
+    "exit_code": 0,
+    "seconds": 2491.12,
+    "passed": 449,
+    "skipped": 3,
+    "failed": 0,
+    "modules": {
+      "admin_rotation": {
+        "PASSED": 1
+      },
+      "ai_editor": {
+        "PASSED": 1
+      },
+      "campaign_approval": {
+        "PASSED": 2
+      },
+      "campaign_bank": {
+        "PASSED": 2
+      },
+      "campaign_browser": {
+        "PASSED": 1
+      },
+      "campaign_cuts": {
+        "PASSED": 1
+      },
+      "campaign_distribution": {
+        "PASSED": 2
+      },
+      "campaign_offline_journey": {
+        "PASSED": 1
+      },
+      "campaign_outcomes": {
+        "PASSED": 3
+      },
+      "concurrency_and_finance": {
+        "PASSED": 7
+      },
+      "cp2_assets": {
+        "PASSED": 7,
+        "SKIPPED": 1
+      },
+      "cp2_audio_timeline": {
+        "PASSED": 3
+      },
+      "cp2_evaluation": {
+        "PASSED": 24
+      },
+      "cp2_graph": {
+        "PASSED": 12
+      },
+      "cp2_guest_skills": {
+        "PASSED": 5
+      },
+      "cp2_runtimes": {
+        "PASSED": 11
+      },
+      "cp2_tools": {
+        "PASSED": 33
+      },
+      "cp2_workspace_managed": {
+        "PASSED": 8
+      },
+      "cp2_workspace_service": {
+        "PASSED": 6
+      },
+      "creative_critic_sampling": {
+        "PASSED": 7
+      },
+      "creative_plan": {
+        "PASSED": 1
+      },
+      "demo_evidence": {
+        "PASSED": 1
+      },
+      "development": {
+        "PASSED": 9
+      },
+      "e2e_workflow": {
+        "PASSED": 2
+      },
+      "graph_version_registry": {
+        "PASSED": 4
+      },
+      "hybrid_timeline": {
+        "PASSED": 1
+      },
+      "idea_discovery": {
+        "PASSED": 1
+      },
+      "instagram": {
+        "PASSED": 4
+      },
+      "langgraph_multi_agent": {
+        "PASSED": 6
+      },
+      "langgraph_recovery_and_scenarios": {
+        "PASSED": 5
+      },
+      "licensed_coding_assets": {
+        "PASSED": 6
+      },
+      "local_measurements": {
+        "PASSED": 6
+      },
+      "local_rehearsal_browser": {
+        "PASSED": 1
+      },
+      "long_program": {
+        "PASSED": 3
+      },
+      "matched_benchmark": {
+        "PASSED": 2
+      },
+      "media": {
+        "PASSED": 8
+      },
+      "migrations": {
+        "PASSED": 2
+      },
+      "motion_guard": {
+        "PASSED": 10,
+        "SKIPPED": 1
+      },
+      "multi_account_schedules_research": {
+        "PASSED": 3
+      },
+      "multiplatform_delivery": {
+        "PASSED": 1
+      },
+      "no_spend": {
+        "PASSED": 12
+      },
+      "paid_intelligence": {
+        "PASSED": 7
+      },
+      "phase_a_reliability": {
+        "PASSED": 6
+      },
+      "phase_b_coding_lifecycle": {
+        "PASSED": 4
+      },
+      "phase_c_d_benchmarks": {
+        "PASSED": 3
+      },
+      "phase_e_autopilot": {
+        "PASSED": 5
+      },
+      "phase_f_publishing": {
+        "PASSED": 3
+      },
+      "phase_g_langgraph_default": {
+        "PASSED": 2
+      },
+      "phase_h_i_j_ops": {
+        "PASSED": 3
+      },
+      "phase_k_real_browser_e2e": {
+        "PASSED": 1
+      },
+      "preview_and_repair_routing": {
+        "PASSED": 4
+      },
+      "production_profiles": {
+        "PASSED": 6
+      },
+      "production_recovery_matrix": {
+        "PASSED": 3
+      },
+      "program_recovery": {
+        "PASSED": 2
+      },
+      "providers": {
+        "PASSED": 27
+      },
+      "references": {
+        "PASSED": 8
+      },
+      "release_policy": {
+        "PASSED": 2
+      },
+      "release_reservations": {
+        "PASSED": 4
+      },
+      "render_service": {
+        "PASSED": 8
+      },
+      "research_evidence_gate": {
+        "PASSED": 3
+      },
+      "research_policy": {
+        "PASSED": 2
+      },
+      "scene_motion": {
+        "PASSED": 8
+      },
+      "screenwriter_dialogue": {
+        "PASSED": 1
+      },
+      "self_managed_coding": {
+        "PASSED": 5
+      },
+      "skill_source": {
+        "PASSED": 19
+      },
+      "skills_platform": {
+        "PASSED": 24
+      },
+      "socket_owner": {
+        "SKIPPED": 1
+      },
+      "source_export": {
+        "PASSED": 1
+      },
+      "source_repair_plan": {
+        "PASSED": 2
+      },
+      "specialist_context": {
+        "PASSED": 1
+      },
+      "speech": {
+        "PASSED": 5
+      },
+      "studio": {
+        "PASSED": 2
+      },
+      "studio_completion": {
+        "PASSED": 3
+      },
+      "upload_cleanup": {
+        "PASSED": 10
+      },
+      "usage_analytics": {
+        "PASSED": 2
+      },
+      "ux_redesign_api": {
+        "PASSED": 5
+      },
+      "v2_dynamic": {
+        "PASSED": 4
+      },
+      "video_generation": {
+        "PASSED": 3
+      },
+      "voice_audition": {
+        "PASSED": 1
+      },
+      "voice_integration": {
+        "PASSED": 2
+      },
+      "voice_platform": {
+        "PASSED": 8
+      },
+      "workspace_process_recovery": {
+        "PASSED": 2
+      },
+      "workstream4_specialist_skills_workflow": {
+        "PASSED": 3
+      },
+      "youtube": {
+        "PASSED": 10
+      }
+    }
+  },
+  "native_skips_and_supplements": {
+    "tests/test_cp2_assets.py::test_s3_parity_multipart_immutability_and_restart": "OPEN: no isolated MinIO image",
+    "tests/test_motion_guard.py::test_recovery_requires_private_directory": "PASS: runsc Unix lease",
+    "tests/test_socket_owner.py::RendererOwnership::test_crash_and_restart": "PASS: Ubuntu broker lifecycle"
+  },
+  "web": {
+    "build": "PASS",
+    "vitest": 27,
+    "playwright": 28
+  },
+  "postgres_claim_interleavings": 4,
+  "log_sha256": "c90d74e2632a3e6ff4849224a238b539637f9ead89b892172773e84a82266c92",
+  "supplemental": {
+    "remotion_cases": 4,
+    "remotion_seconds": 332.84,
+    "runtime_module_after_manim_fix": 11,
+    "browser_history_rows": 201,
+    "browser_history_seconds": [
+      18.96,
+      20.89
+    ],
+    "overlap_with_suite": true
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-24",
+  "base": "f9b8476d0fb1f228496640ddddc9a95d393a2bf1",
+  "live_authorized": false,
+  "full": {
+    "command": "python project/evidence/p8_full_suite.py",
+    "exit_code": 1,
+    "seconds": 2748.74,
+    "counts": {
+      "PASSED": 462,
+      "ERROR": 2,
+      "SKIPPED": 3
+    },
+    "fingerprint": "9e25bb2cb39369ce16af22f26eead1c05044c8327ac240527ea2d49836fae5c1"
+  },
+  "final_affected": {
+    "command": "python -m pytest -v -ra --tb=short tests/test_cp2_assets.py tests/test_cp2_guest_skills.py tests/test_development.py",
+    "exit_code": 0,
+    "seconds": 64.89,
+    "passed": 22,
+    "fingerprint": "744eb84edf8bf9263614d2b5e9fe3d4d8b68ed71e170806d3c61445e5878b29b"
+  },
+  "resolved": {
+    "tests/test_cp2_guest_skills.py::test_guest_real_execution_isolation_and_restore": {
+      "initial": "ERROR",
+      "passed_in": "final affected selection"
+    },
+    "tests/test_cp2_guest_skills.py::test_malicious_and_slow_skills_are_contained": {
+      "initial": "ERROR",
+      "passed_in": "final affected selection"
+    },
+    "tests/test_development.py::test_real_development_isolation": {
+      "initial": "SKIPPED",
+      "passed_in": "final affected selection"
+    },
+    "tests/test_motion_guard.py::test_recovery_requires_private_directory": {
+      "initial": "SKIPPED",
+      "passed_in": "Linux runsc"
+    },
+    "tests/test_socket_owner.py::RendererOwnership::test_crash_and_restart": {
+      "initial": "SKIPPED",
+      "passed_in": "WSL Ubuntu"
+    }
+  },
+  "distinct_cases_with_pass": 467,
+  "web": {
+    "build_exit": 0,
+    "vitest": 27,
+    "playwright": 28
+  },
+  "transcript_sha256": {
+    "avs-p8-local-g7_e5apu.log": "f0face7607681882d82d36d36e5d08da83d105c44a345a2249f4aef5155fc7e7",
+    "final.log": "39f22721ad43096d7b8c5c309247b1de2606909543b465d0e7f268fa4d42a380",
+    "recheck.log": "75dbe46ec1ca9bca02bcfd7b62cb242fc70a4dbf05c4267fc3453d46043b2e43",
+    "lease.log": "97f5adfb2ec9975df6d998bc11af616286bd89a5feba3be34a12c5039d829f43",
+    "socket.log": "96181d6853810696d6aa3846c0c60fb1ed7c0ec3a3ffa629813fc0b9602ff2a1",
+    "unit.log": "fd090e9e6ea71fc7e70fd43256b29bd778db3a2b906c9ef9630a9d22ce1a8d3b",
+    "web.log": "880497017e291b4dc38fd42548bad38031e58679a31fe9024c14764af5805ee5",
+    "build.log": "cfb51542ec7a9030dfba3a209ea23efe95d97db8c6a4571bdbf6907888a5d0fb",
+    "race.log": "327ac8a7ca15f18327fa49465c3f3d107addb396c175305a58a45c299e09b8fb"
+  }
+}

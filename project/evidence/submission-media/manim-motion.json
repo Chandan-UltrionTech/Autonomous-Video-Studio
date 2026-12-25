@@ -1,0 +1,61 @@
+{
+  "width": 320,
+  "height": 180,
+  "fps": 12,
+  "frames": 4680,
+  "image": "sha256:47849f21239969e11c963a5a0a66b2e9785719595755f90b5a9329b086860b2b",
+  "isolation": "runsc",
+  "identity": "Chapter",
+  "version": "0.19.0",
+  "visual_sha256": "bcfffaec912ef75ece405e2c29a84ac65bd035010e73fb01d607fcd35d25d476",
+  "scenes": [
+    {
+      "scene_id": "ch1",
+      "start_frame": 0,
+      "end_frame": 360,
+      "fingerprint": "4615489525841c17d2deae58d2aa68ff88f94d1bf46f025c1558c1f12f024ee9",
+      "visual_sha256": "83480d2b60607cad81774d0be32109eceda325fb714bbf61096ef510c84a40fc",
+      "reused": true
+    },
+    {
+      "scene_id": "ch2",
+      "start_frame": 360,
+      "end_frame": 1080,
+      "fingerprint": "806041d65e79826accb38b65e88181bcc9e2cfcf0eba925bf9cc58118fbe0209",
+      "visual_sha256": "abda42d1420915693a34abb3e0f6d2ecf14bbe8dfd370471304ab23a3d7babb4",
+      "reused": true
+    },
+    {
+      "scene_id": "ch3",
+      "start_frame": 1080,
+      "end_frame": 2520,
+      "fingerprint": "45a160fae5de86ae95381a61744bbce69092990bc2e438590be84cf703eecb8a",
+      "visual_sha256": "295a312fabc52f39fbb52d54bdbe06321d0f02195cfa4e82528f0359130227af",
+      "reused": true
+    },
+    {
+      "scene_id": "ch4",
+      "start_frame": 2520,
+      "end_frame": 3600,
+      "fingerprint": "f387f194f89944c85c8f6583fbcc646263250cd461a015705bf07bd840368692",
+      "visual_sha256": "6f3c43e4e3d5486f8c6ef5c17f1951b9b3c7e98059296dcc3b18e8b31054f683",
+      "reused": true
+    },
+    {
+      "scene_id": "ch5",
+      "start_frame": 3600,
+      "end_frame": 4320,
+      "fingerprint": "f7d53199ada7027f7ea2d84bf07bdd4a75e1ad9ed617a9b878e06b3fbf6a00ea",
+      "visual_sha256": "9198a500921d125ac290ca9acb5f99afcf8a9387748d86a487d8b105eec4cee7",
+      "reused": true
+    },
+    {
+      "scene_id": "ch6",
+      "start_frame": 4320,
+      "end_frame": 4680,
+      "fingerprint": "dbd3440d128e8865bf870c0bab272d265fce5e2768f4f1bf26e4d47a7e7da3ca",
+      "visual_sha256": "c437c45ab439940cc280fb52d5d852d9167deca7c46d55e2ca9998575f962cb8",
+      "reused": true
+    }
+  ]
+}

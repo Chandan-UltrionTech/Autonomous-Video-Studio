@@ -1,0 +1,170 @@
+{
+  "schema_version": "1.0.0",
+  "program_id": "l1-offline-fixture",
+  "fps": 30,
+  "width": 640,
+  "height": 360,
+  "total_duration_ms": 390000,
+  "total_frames": 11700,
+  "estimated_cost_usd": 0.0,
+  "max_budget_usd": 10.0,
+  "plan_hash": "5bb2a6b73924900aef4a66e26001730f97108d59588daf04f39a080e359b69d3",
+  "chapters": [
+    {
+      "chapter_id": "ch1",
+      "ordinal": 1,
+      "label": "The problem",
+      "source_beats": [
+        "L1.beat.1"
+      ],
+      "start_ms": 0,
+      "end_ms": 30000,
+      "start_frame": 0,
+      "end_frame": 900,
+      "duration_frames": 900,
+      "transition_overlap_ms": 0,
+      "transition_overlap_frames": 0,
+      "voice_id": "default",
+      "narration_hash": "1bd0f6acf54dbc4ca3b4bf07e225f16d7e687cdccff9f93267e3659a0069aa16",
+      "asset_hashes": [],
+      "renderer_version": "ffmpeg-trusted-1.0",
+      "profile_version": "1.0.0",
+      "settings": {
+        "width": 640,
+        "height": 360,
+        "fps": 30
+      },
+      "fingerprint": "070e8d1e0e66ddb386147120ce6c8c4ffb1363a590353a3bca0236fb40113ddc"
+    },
+    {
+      "chapter_id": "ch2",
+      "ordinal": 2,
+      "label": "Make a list",
+      "source_beats": [
+        "L1.beat.2"
+      ],
+      "start_ms": 30000,
+      "end_ms": 90000,
+      "start_frame": 900,
+      "end_frame": 2700,
+      "duration_frames": 1800,
+      "transition_overlap_ms": 0,
+      "transition_overlap_frames": 0,
+      "voice_id": "default",
+      "narration_hash": "6d59684cacf329380cb3cb703e0a9c71672125b2d26658ee2946867d4653f1e7",
+      "asset_hashes": [],
+      "renderer_version": "ffmpeg-trusted-1.0",
+      "profile_version": "1.0.0",
+      "settings": {
+        "width": 640,
+        "height": 360,
+        "fps": 30
+      },
+      "fingerprint": "9060043de6151b7c828511a0f83c8398506b704cf8a88cefda0ea37c551931b9"
+    },
+    {
+      "chapter_id": "ch3",
+      "ordinal": 3,
+      "label": "Score them",
+      "source_beats": [
+        "L1.beat.3"
+      ],
+      "start_ms": 90000,
+      "end_ms": 210000,
+      "start_frame": 2700,
+      "end_frame": 6300,
+      "duration_frames": 3600,
+      "transition_overlap_ms": 0,
+      "transition_overlap_frames": 0,
+      "voice_id": "default",
+      "narration_hash": "500cac2827703177c0de6813848ac3fd102bb93d2a1cd38dd147c9bcacf77470",
+      "asset_hashes": [],
+      "renderer_version": "ffmpeg-trusted-1.0",
+      "profile_version": "1.0.0",
+      "settings": {
+        "width": 640,
+        "height": 360,
+        "fps": 30
+      },
+      "fingerprint": "ff9889399eaa0eaa42c9e422b4f635dba9fa161dc1d033abcb60931bc5efd62c"
+    },
+    {
+      "chapter_id": "ch4",
+      "ordinal": 4,
+      "label": "Choose one",
+      "source_beats": [
+        "L1.beat.4"
+      ],
+      "start_ms": 210000,
+      "end_ms": 300000,
+      "start_frame": 6300,
+      "end_frame": 9000,
+      "duration_frames": 2700,
+      "transition_overlap_ms": 0,
+      "transition_overlap_frames": 0,
+      "voice_id": "default",
+      "narration_hash": "916f4944a8bcc4855542ddc7cdc0934911f12fd73eb867be1c6190e90b4e0138",
+      "asset_hashes": [],
+      "renderer_version": "ffmpeg-trusted-1.0",
+      "profile_version": "1.0.0",
+      "settings": {
+        "width": 640,
+        "height": 360,
+        "fps": 30
+      },
+      "fingerprint": "891502e479973a72c6055be2870c3b2f9c267a2df12f3fd8bade7e2d65b2d2d7"
+    },
+    {
+      "chapter_id": "ch5",
+      "ordinal": 5,
+      "label": "Test it small",
+      "source_beats": [
+        "L1.beat.5"
+      ],
+      "start_ms": 300000,
+      "end_ms": 360000,
+      "start_frame": 9000,
+      "end_frame": 10800,
+      "duration_frames": 1800,
+      "transition_overlap_ms": 0,
+      "transition_overlap_frames": 0,
+      "voice_id": "default",
+      "narration_hash": "9a5f2e42b8f023333eda128a347f28ec6d60b6c95d316ebea59fd8b107253bbe",
+      "asset_hashes": [],
+      "renderer_version": "ffmpeg-trusted-1.0",
+      "profile_version": "1.0.0",
+      "settings": {
+        "width": 640,
+        "height": 360,
+        "fps": 30
+      },
+      "fingerprint": "2b855177622fd4a5e921d5bb3d4d8d3304ee7a9ca5d6d04f32ec2aedecd964fe"
+    },
+    {
+      "chapter_id": "ch6",
+      "ordinal": 6,
+      "label": "Next step",
+      "source_beats": [
+        "L1.beat.6"
+      ],
+      "start_ms": 360000,
+      "end_ms": 390000,
+      "start_frame": 10800,
+      "end_frame": 11700,
+      "duration_frames": 900,
+      "transition_overlap_ms": 0,
+      "transition_overlap_frames": 0,
+      "voice_id": "default",
+      "narration_hash": "0ad20de064846c36aca575e29adda5c808e13c2d8fd4c7c0af2c9ae21680ed7e",
+      "asset_hashes": [],
+      "renderer_version": "ffmpeg-trusted-1.0",
+      "profile_version": "1.0.0",
+      "settings": {
+        "width": 640,
+        "height": 360,
+        "fps": 30
+      },
+      "fingerprint": "331aa5412cfa0c4ac8eda6456316a7ceebd7d9727637044f1581612be810dae0"
+    }
+  ]
+}

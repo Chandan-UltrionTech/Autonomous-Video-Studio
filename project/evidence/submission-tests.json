@@ -1,0 +1,3009 @@
+{
+  "suite_counts": {
+    "avs-p8-local-bh3kk3nz": {
+      "PASSED": 445,
+      "FAILED": 1,
+      "ERROR": 2,
+      "SKIPPED": 19
+    },
+    "avs-runsc": {
+      "PASSED": 22,
+      "FAILED": 1
+    },
+    "avs-guards": {
+      "PASSED": 12
+    },
+    "avs-transcribed": {
+      "PASSED": 3
+    },
+    "avs-supplement": {
+      "PASSED": 46
+    },
+    "avs-current": {
+      "PASSED": 31
+    }
+  },
+  "unique_case_outcomes": {
+    "PASSED": 473
+  },
+  "superseded": {
+    "tests/test_youtube.py::test_campaign_dual_worker_reconnect_without_duplicate": {
+      "runs": {
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_instagram.py::test_approved_reel_uses_scoped_url_and_waits_for_verified_permalink": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    }
+  },
+  "cases": {
+    "tests/test_admin_rotation.py::test_password_rotation_revokes_only_the_matching_administrators_sessions": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_ai_editor.py::test_ai_editor_deterministic_source_code_generative_and_safety": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_approval.py::test_approver_binding_thumbnail_invalidation_and_remote_account_mismatch": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_approval.py::test_campaign_slot_expiry_and_dispatch": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_bank.py::test_seed_inventory_modes_and_exceptions": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_bank.py::test_import_idempotency_revisions_conflicts_prepare_and_tenant_isolation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_browser.py::test_campaign_browser": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "FAILED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_cuts.py::test_two_independent_l1_vertical_cuts_lineage_and_cycle_rejection": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "ERROR",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_cuts.py::test_child_caption_window": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_cuts.py::test_persist_l1_children": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_cuts.py::test_cut_lineage_clips_evidence_and_rebases_vtt": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_distribution.py::test_idempotency_conflict_and_long_instagram_disabled": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_distribution.py::test_five_injected_distribution_failure_and_recovery_conditions": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_distribution.py::test_account_projection_holds_mismatch_without_disclosing_receipt": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_offline_journey.py::test_full_offline_ultrion_journey": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "ERROR",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_outcomes.py::test_working_day_sla_weekend_holiday_and_midnight": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_outcomes.py::test_outcomes_acceptance_dataset_and_tenant_isolation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_outcomes.py::test_history_cursor_preserves_ties_and_rejects_wrong_scope": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_concurrency_and_finance.py::test_platform_profiles_and_quote_permutations": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_concurrency_and_finance.py::test_reservation_no_double_counting_and_reconciliation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_concurrency_and_finance.py::test_postgres_concurrent_reservations_leases_and_nonblocking_workspaces": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_concurrency_and_finance.py::test_quote_admission_binds_effective_plan_and_consumes_hold": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_concurrency_and_finance.py::test_utc_usage_period_carries_open_commitments_and_late_charges": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_concurrency_and_finance.py::test_quote_binds_project_defaults_reference_content_and_account": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_concurrency_and_finance.py::test_native_critic_quote_includes_repair_passes_and_respects_limit": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_assets.py::test_compound_character_lifecycle_and_large_audio": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_assets.py::test_tenant_isolation_and_tamper_detection": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_assets.py::test_manifest_and_content_validation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_assets.py::test_dependency_cycles_quarantine_and_binding": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_assets.py::test_gc_keeps_referenced_and_sweeps_orphans": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_assets.py::test_local_store_immutability_and_tokens": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_assets.py::test_s3_parity_multipart_immutability_and_restart": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-transcribed": "PASSED"
+      },
+      "skip_reason": "MinIO image unavailable to initial process",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_assets.py::test_reviewed_audio_worker_replay_and_mix": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_audio_timeline.py::test_measured_tempo_onsets_and_beat_alignment": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_audio_timeline.py::test_speech_span_and_silence": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_audio_timeline.py::test_timeline_contract_and_stem_invalidation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_gemini_contract_full_video_windows_and_separate_audio": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_review_validation_is_coverage_honest": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_candidate_selection_matrix": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_repair_plan_respects_reserve_and_round_limits": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_measured_technical_layer[analysis0-scene0-hook]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_measured_technical_layer[analysis1-scene1-None]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_measured_technical_layer[analysis2-scene2-sync]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_measured_technical_layer[analysis3-scene3-audio]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_measured_technical_layer[analysis4-scene4-intelligibility]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_measured_technical_layer[analysis5-scene5-editing]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_static_evidence_alone_never_spends_a_repair": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_patch_evidence_preserves_identity_and_rejects_zero_confidence": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_window_evidence_cannot_invent_audio_or_other_times": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_higher_score_cannot_hide_replacement_serious_defect": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_native_critic_budget_and_crash_replay[success]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_native_critic_budget_and_crash_replay[ambiguous]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_native_critic_budget_and_crash_replay[unfunded]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_verified_native_duration_requires_complete_audio_and_video": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_native_review_upload_lifetime[processing]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_native_review_upload_lifetime[identity]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_native_review_upload_lifetime[uri]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_native_review_upload_lifetime[response]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_native_review_upload_lifetime[cleanup]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_evaluation.py::test_repair_confidence_and_targeted_promotion": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_graph_versions_are_distinct_and_legacy_topology_frozen": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_cp2_graph_end_to_end[manim]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED"
+      },
+      "skip_reason": "Motion image pins absent in initial process",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_cp2_graph_end_to_end[remotion]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED"
+      },
+      "skip_reason": "Motion image pins absent in initial process",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_cp2_graph_end_to_end[native]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_cp2_graph_end_to_end[autonomous]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_cp2_graph_end_to_end[compound]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_cp2_graph_end_to_end[webgl]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_cp2_graph_end_to_end[director]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_cp2_graph_end_to_end[worse_repair]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_cp2_graph_end_to_end[faults]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_cp2_graph_end_to_end[kill]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_prototype_restarts_at_durable_state_and_respects_reserve": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_l1_managed_worker[restart]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_graph.py::test_l1_managed_worker[narration]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_guest_skills.py::test_guest_refuses_runc_and_unpinned_images": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_guest_skills.py::test_guest_real_execution_isolation_and_restore": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED"
+      },
+      "skip_reason": "Pinned development guest not configured at collection",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_guest_skills.py::test_skill_lifecycle_progressive_loading_and_tenancy": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_guest_skills.py::test_skill_dependency_mismatch_and_revocation_block_execution": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_guest_skills.py::test_malicious_and_slow_skills_are_contained": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED"
+      },
+      "skip_reason": "Pinned development guest not configured at collection",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_registry_lock_and_license_gate": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_fingerprints_separate_visual_audio_and_transitions": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_runtime_profile_enforces_dependencies_and_source": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_real_manim_render_offline": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED"
+      },
+      "skip_reason": "Pinned motion runtime not configured at collection",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_remotion_rejects_unverified_image": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_real_remotion_offline": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED"
+      },
+      "skip_reason": "Pinned motion runtime not configured at collection",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_motion_profiles_reject_drift_and_injection[manim]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_motion_profiles_reject_drift_and_injection[remotion]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_motion_cancellation_removes_only_owned_container": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_motion_service_rejects_untrusted_runtime_options": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_runtimes.py::test_required_runtime_never_falls_back": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[127.0.0.1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[10.0.0.5]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[169.254.169.254]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[192.168.1.1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[::1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[fd00::1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[::ffff:127.0.0.1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[100.64.0.1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[0.0.0.0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[fe80::1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[224.0.0.1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_non_public_addresses_rejected[2002:7f00:1::]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_public_addresses_allowed": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_redirect_to_metadata_and_rebinding_blocked": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_pinned_backend_rejects_rebinding_at_connect": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_size_mime_and_decompression_bounds": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_archive_traversal_rejected[../escape.txt]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_archive_traversal_rejected[/abs.txt]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_archive_traversal_rejected[a/../../b]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_archive_traversal_rejected[C:/win.txt]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_archive_traversal_rejected[a//b.txt]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_archive_bomb_symlink_and_tar_links": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_skills_selector_parses_and_never_executes": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_npm_lock_and_wheel_verification": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_gateway_authorizes_from_trusted_mapping": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_gateway_fencing_limits_and_redaction": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_mcp_streamable_http_gateway": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_mcp_schemas_cannot_fetch_remote_references[inputSchema]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_mcp_schemas_cannot_fetch_remote_references[outputSchema]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_exchange_deadline_preserves_timeout_during_async_cleanup": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_mcp_outer_session_exception_group[cause0-TOOL_TIMEOUT]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_mcp_outer_session_exception_group[cause1-TOOL_TIMEOUT]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_tools.py::test_mcp_outer_session_exception_group[cause2-MCP_UNAVAILABLE]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_managed.py::test_openai_hosted_workspace_full_contract": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_managed.py::test_openai_limits_fail_before_commitment": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_managed.py::test_openai_lost_create_response_reconciles_by_metadata": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_managed.py::test_claude_managed_workspace_full_contract": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_managed.py::test_workspace_state_machine_and_policy": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_managed.py::test_interrupted_openai_continuation_is_read_only[pending0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_managed.py::test_interrupted_openai_continuation_is_read_only[pending1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_managed.py::test_interrupted_openai_continuation_is_read_only[pending2]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_service.py::test_turn_lifecycle_tool_loop_and_consumption": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_service.py::test_ambiguous_submission_pauses_for_reconciliation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_service.py::test_managed_production_checkpoint_and_replay": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_service.py::test_expired_workspace_restores_checkpoint_once": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_service.py::test_interrupted_upload_and_lease_loss_never_submit": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_cp2_workspace_service.py::test_known_session_survives_missing_first_turn": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_creative_critic_sampling.py::test_critic_samples_opening_middle_and_closing_shots": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_creative_critic_sampling.py::test_hard_cuts_are_an_observation_without_an_automatic_repair": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_creative_critic_sampling.py::test_ordered_critic_decodes_opening_and_cut_and_reports_partial_coverage[False]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_creative_critic_sampling.py::test_ordered_critic_decodes_opening_and_cut_and_reports_partial_coverage[True]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_creative_critic_sampling.py::test_critic_binds_repair_evidence_to_rendered_sample_metadata": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_creative_critic_sampling.py::test_technical_qa_measures_loudness_and_timestamps_a_quiet_beat": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_creative_critic_sampling.py::test_near_static_and_quiet_intervals_are_measured_without_rejecting_holds": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_creative_plan.py::test_requested_plan_approval_gates_coding_and_binds_to_current_draft": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_demo_evidence.py::test_evidence_clearance_s25_events_and_negative_controls": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_demo_evidence.py::test_recording_insert_replaces_only_selected_frames": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_demo_evidence.py::test_mapping_requires_upload_and_current_clearance": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_development.py::test_development_isolation_and_required_pins": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_development.py::test_output_from_guest_is_untrusted[NaN]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_development.py::test_output_from_guest_is_untrusted[[]]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_development.py::test_output_from_guest_is_untrusted[{}]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_development.py::test_output_from_guest_is_untrusted[invalid]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_development.py::test_output_from_guest_is_untrusted[data4]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-runsc": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_development.py::test_real_development_isolation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED"
+      },
+      "skip_reason": "Local isolated development runtime unavailable at collection",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_development.py::test_workspace_snapshot_and_action_boundaries": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_development.py::test_real_offline_preview": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED"
+      },
+      "skip_reason": "Local isolated development runtime unavailable at collection",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_e2e_workflow.py::test_http_classifies_credit_balance_exhausted_as_payment_required": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_e2e_workflow.py::test_full_v2_pipeline_with_repair_and_revision": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_graph_version_registry.py::test_graph_registry_routes_saved_versions_without_falling_back[1.0.0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_graph_version_registry.py::test_graph_registry_routes_saved_versions_without_falling_back[1.2.0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_graph_version_registry.py::test_graph_registry_routes_saved_versions_without_falling_back[2.0.0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_graph_version_registry.py::test_graph_registry_routes_saved_versions_without_falling_back[99.0.0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_hybrid_timeline.py::test_hybrid_timeline_compiles_source_coded_plus_video_clip_transition_narration_and_overlay": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_idea_discovery.py::test_discovery_queues_deduplicates_recovers_and_returns_scoped_evidence": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_instagram.py::test_instagram_business_oauth_confirms_professional_channel": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_instagram.py::test_private_instagram_metadata_fails_before_network": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_instagram.py::test_lost_instagram_publish_receipt_requires_channel_reconciliation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_instagram.py::test_long_master_rejected_at_instagram_dispatch": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_multi_agent.py::test_agent_model_policy_permissions_and_skills": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_multi_agent.py::test_langgraph_production_pipeline_interrupt_resume_and_security[schema]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_multi_agent.py::test_langgraph_production_pipeline_interrupt_resume_and_security[invalid]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_multi_agent.py::test_langgraph_production_pipeline_interrupt_resume_and_security[fiction]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_multi_agent.py::test_langgraph_production_pipeline_interrupt_resume_and_security[failed_repair]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_multi_agent.py::test_scene_parallel_selective_regeneration_editing_graph_and_bounded_critic": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_recovery_and_scenarios.py::test_graph_speech_replays_completed_bytes_and_blocks_ambiguous_or_unfunded_work": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_recovery_and_scenarios.py::test_scene_operation_domain_and_budget_continuation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_recovery_and_scenarios.py::test_scheduled_langgraph_autopilot_renders_and_waits_for_review": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_recovery_and_scenarios.py::test_langgraph_crash_recovery_resumes_without_reexecuting_completed_specialists": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_langgraph_recovery_and_scenarios.py::test_documentary_fact_check_corroboration_and_legacy_vs_langgraph_benchmark": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_licensed_coding_assets.py::test_only_pinned_same_project_reuse_assets_reach_coding": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_licensed_coding_assets.py::test_combined_preview_archive_keeps_scene_asset_provenance": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_licensed_coding_assets.py::test_licensed_catalog_sourcing_exclusions_isolation_and_stage2_export": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_licensed_coding_assets.py::test_claude_streamed_source_transport[audio/wav-RIFF1234WAVE]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_licensed_coding_assets.py::test_claude_streamed_source_transport[video/mp4-0000ftypisom]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_licensed_coding_assets.py::test_claude_streamed_source_transport[image/png-\\x89PNG\\r\\n\\x1a\\n]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_local_measurements.py::test_decode_motion_repeat_and_intentional_loop": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_local_measurements.py::test_decode_black_opening_and_silent_speech": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_local_measurements.py::test_decode_static_hold_and_overloaded_audio": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_local_measurements.py::test_isolated_sfx_onset_and_ambiguous_anchors": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_local_measurements.py::test_padding_cannot_hide_rushed_speech": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_local_measurements.py::test_review_windows_cover_late_defects_and_payoff": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_local_rehearsal_browser.py::test_rehearsal_in_browser": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_long_program.py::test_l1_reference_clock_and_boundaries": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_long_program.py::test_real_l1_390s_fixture_assembly_and_negative_cases": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_long_program.py::test_verified_scene_join": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_matched_benchmark.py::test_offline_blind_protocol": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_matched_benchmark.py::test_real_benchmark_media_validation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_media.py::test_invalid_timeline_and_remote_plan_fail_closed": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_media.py::test_render_template_and_apply_controls[motion_graphics]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_media.py::test_render_template_and_apply_controls[mascot]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_media.py::test_render_template_and_apply_controls[doodle]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_media.py::test_render_template_and_apply_controls[comics]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_media.py::test_actual_audio_and_deterministic_rerender": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_media.py::test_authored_music_and_timed_cues_are_real_audio": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_media.py::test_corrupt_black_and_silent_media_are_rejected": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_migrations.py::test_migration_immutability[sqlite]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_migrations.py::test_migration_immutability[postgresql]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_active_lease_and_cleanup_retry": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_unproven_identity_never_removed[invalid]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_unproven_identity_never_removed[{}]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_unproven_identity_never_removed[[]]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_unproven_identity_never_removed[{\"Names\":\"other\",\"ID\":\"xyz\"}]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_recovery_requires_private_directory": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-transcribed": "PASSED"
+      },
+      "skip_reason": "Linux private-directory permissions",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_exact_filters_and_full_id_only": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_deadline_survives_hard_exit[manim]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "FAILED",
+        "avs-guards": "PASSED"
+      },
+      "skip_reason": "Real motion guard opt-in absent at collection",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_deadline_survives_hard_exit[remotion]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED",
+        "avs-guards": "PASSED"
+      },
+      "skip_reason": "Real motion guard opt-in absent at collection",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_concurrent_restart_and_single_result[manim]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED",
+        "avs-guards": "PASSED"
+      },
+      "skip_reason": "Real motion guard opt-in absent at collection",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_motion_guard.py::test_concurrent_restart_and_single_result[remotion]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-runsc": "PASSED",
+        "avs-guards": "PASSED"
+      },
+      "skip_reason": "Real motion guard opt-in absent at collection",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_multi_account_schedules_research.py::test_youtube_multi_channel_selection_and_authorized_check": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_multi_account_schedules_research.py::test_enhanced_research_format_angles_and_ranking": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_multi_account_schedules_research.py::test_split_global_schedules_dst_and_spacing": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_multiplatform_delivery.py::test_multiplatform_reflow_byte_reuse_approvals_and_partial_publish[youtube]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_multiplatform_delivery.py::test_multiplatform_reflow_byte_reuse_approvals_and_partial_publish[instagram]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_fail_closed[None]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_fail_closed[]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_fail_closed[false]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_fail_closed[off]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_fail_closed[1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_fail_closed[ 0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_fail_closed[0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_no_remote_client_or_turn_on_retries": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_application_http_clients_cannot_skip_gate": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_manual_requests_stay_local_without_a_reservation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_local_rehearsal_api": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_no_spend.py::test_local_admin_switch": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_paid_intelligence.py::test_paid_operation_authorization_scope_and_settlement": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_paid_intelligence.py::test_ambiguous_dispatch_keeps_hold_and_invoice_reconciles_without_resubmission": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_paid_intelligence.py::test_cancel_and_workspace_pause_release_only_undispatched_holds": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_paid_intelligence.py::test_skill_evaluation_binds_exact_version_without_approving_it": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_paid_intelligence.py::test_reference_analysis_requires_consent_and_persists_only_after_apply": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_paid_intelligence.py::test_idea_development_rejects_unsupplied_citation_but_settles_usage": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_paid_intelligence.py::test_deeper_audiovisual_analysis_hash_reuse_rights_and_director_guidance": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_a_reliability.py::test_speech_runs_outside_db_transactions_and_enforces_cumulative_budget": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_a_reliability.py::test_tts_broker_all_gemini_multi_speaker_checks_budget_and_custom_voices": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_a_reliability.py::test_crash_safe_artifact_lifecycle_quarantine_and_gc": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_a_reliability.py::test_postgres_langgraph_e2e_and_failure_injection_matrix": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_a_reliability.py::test_failure_injection_matrix_12_points": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_a_reliability.py::test_worker_checkpoint_diagnostics_db_lock_retry_and_schema_drift": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_b_coding_lifecycle.py::test_versioned_capability_registry_and_providers_endpoint": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_b_coding_lifecycle.py::test_model_and_effort_enforced_fail_closed_before_dispatch": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_b_coding_lifecycle.py::test_legacy_coding_durable_provider_operation_lifecycle_and_recovery": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_b_coding_lifecycle.py::test_source_validation_rejects_traversal_and_missing_entry": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_c_d_benchmarks.py::test_benchmark_catalog_defines_full_length_targets_and_rejects_12fps_reels": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_c_d_benchmarks.py::test_review_endpoint_persists_creative_scorecard_and_preserves_hash": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_c_d_benchmarks.py::test_full_length_mascot_doodle_and_documentary_benchmarks": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_e_autopilot.py::test_dossier_uses_only_existing_research_providers": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_e_autopilot.py::test_ten_factor_ranking_rejects_weak_trend_bait_and_stale_claims": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_e_autopilot.py::test_topic_dedup_suppresses_duplicates_but_allows_followup_developments": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_e_autopilot.py::test_zero_suitable_topics_fails_cleanly": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_e_autopilot.py::test_scheduled_autopilot_uses_canonical_quote_and_stops_at_human_review": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_f_publishing.py::test_partial_failure_ig_succeeds_yt_fails_retries_only_yt": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_f_publishing.py::test_partial_failure_yt_succeeds_ig_fails_retries_only_ig": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_f_publishing.py::test_instagram_scoped_media_endpoint_validates_expiry_and_logs_audit": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_g_langgraph_default.py::test_langgraph_v1_is_default_for_new_jobs_and_preserves_legacy_history": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_g_langgraph_default.py::test_head_to_head_legacy_vs_langgraph_on_postgresql": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_h_i_j_ops.py::test_phase_h_delayed_invoice_reconciliation_and_precision": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_h_i_j_ops.py::test_phase_i_restore_with_inflight_and_uncertain_operations_on_postgresql": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_h_i_j_ops.py::test_phase_j_concurrent_render_load_and_security_isolation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_phase_k_real_browser_e2e.py::test_real_backend_creator_browser_e2e": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_preview_and_repair_routing.py::test_program_checkpoint_replay_revision_and_scope": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_preview_and_repair_routing.py::test_preview_profiles_execution_paths_and_unsupported_routes": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_preview_and_repair_routing.py::test_actionable_preview_failure_routes_to_bounded_repair_and_preserves_unaffected_assets": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_preview_and_repair_routing.py::test_preview_repair_budget_exhaustion_and_restart_retry": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_preview_and_repair_routing.py::test_managed_program_interruption": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_production_profiles.py::test_campaign_window[short-30-60-9:16]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_production_profiles.py::test_campaign_window[cut-30-60-9:16]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_production_profiles.py::test_campaign_window[long-300-420-16:9]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_production_profiles.py::test_create_video_legacy_retains_180_and_profiled_accepts_390": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_production_profiles.py::test_capability_endpoint_and_390s_quote_and_simulation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_production_profiles.py::test_long_enqueue_gated_without_flag": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_production_recovery_matrix.py::test_fact_check_contract_upgrade_can_retry_only_a_known_invalid_result": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_production_recovery_matrix.py::test_fault_injection_ambiguous_dispatch_idempotent_billable_and_midjob_skill_pinning": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_production_recovery_matrix.py::test_critic_loop_stops_before_exceeding_job_budget": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_program_recovery.py::test_interrupt_after_chapter_3_reuses_completed_outputs_and_narration_edit_invalidates_only_changed": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_program_recovery.py::test_expired_lease_recovery_fences_superseded_worker_from_double_master_commit": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_program_recovery.py::test_long_chapter_requests_are_local_and_bounded": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_program_recovery.py::test_managed_long_runtime_lock": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_disconnected_provider_does_not_request_network": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_stage1_rejects_unverified_reasoning_before_request": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_gemini_flash_thinking_uses_token_budget_on_generate_content": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_stage1_uses_the_selected_provider_and_records_resolved_model[openai-api.openai.com-/v1/responses-body_result0-usage0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_stage1_uses_the_selected_provider_and_records_resolved_model[anthropic-api.anthropic.com-/v1/messages-body_result1-usage1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_stage1_uses_the_selected_provider_and_records_resolved_model[gemini-generativelanguage.googleapis.com-/v1beta/models/test-model:generateContent-body_result2-usage2]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_stage1_enforces_original_schema": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_structured_output_error_hides_untrusted_map_keys_and_values": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_openai_creates_an_isolated_session_and_persists_correlation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_openai_session_applies_explicit_model_and_reasoning": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_openai_rejects_unsupported_effort_before_contacting_provider": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_openai_poll_distinguishes_limits_without_leaking_errors[budget_reached-None-REMOTE_SESSION_BUDGET_EXCEEDED]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_openai_poll_distinguishes_limits_without_leaking_errors[idle-session_budget_exceeded-REMOTE_SESSION_BUDGET_EXCEEDED]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_openai_poll_distinguishes_limits_without_leaking_errors[idle-credit_balance_exhausted-PAYMENT_REQUIRED]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_openai_poll_distinguishes_limits_without_leaking_errors[idle-project_spend_limit_exceeded-PROVIDER_SPEND_LIMIT_EXCEEDED]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_openai_poll_distinguishes_limits_without_leaking_errors[idle-organization_usage_limit_exceeded-PROVIDER_USAGE_LIMIT_EXCEEDED]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_openai_poll_distinguishes_limits_without_leaking_errors[idle-test credential-REMOTE_EXECUTION_FAILED]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_ambiguous_openai_creation_never_retries_post_automatically": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_provider_errors_do_not_leak_upstream_response": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_recover_openai_session_uses_exact_reference_and_never_creates": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_openai_collect_checks_turn_scope_path_and_byte_count": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_claude_session_pins_only_stock_sandbox_tools_and_mounts_files[False]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_claude_session_pins_only_stock_sandbox_tools_and_mounts_files[True]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_claude_paused_session_reports_budget_category": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_claude_idle_without_terminal_event_is_not_completion": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_claude_artifacts_require_matching_scope_and_exact_safe_basename": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_providers.py::test_reject_200_with_unreadable_create_response_as_ambiguous": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_references.py::test_immutable_storage_checks_pinned_bytes_before_promotion": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-guards": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_references.py::test_image_upload_normalization_preview_and_tenant_checks[fixture]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-guards": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_references.py::test_image_upload_normalization_preview_and_tenant_checks[docker]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-guards": "PASSED"
+      },
+      "skip_reason": "Approved reference container opt-in absent",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_references.py::test_reference_observations_reach_the_creative_request[False]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-guards": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_references.py::test_reference_observations_reach_the_creative_request[True]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-guards": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_references.py::test_timed_reference_upload_with_real_container[video-mp4]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-guards": "PASSED"
+      },
+      "skip_reason": "Approved reference container opt-in absent",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_references.py::test_timed_reference_upload_with_real_container[audio-wav]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-guards": "PASSED"
+      },
+      "skip_reason": "Approved reference container opt-in absent",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_references.py::test_timed_reference_upload_with_real_container[audio-mp3]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-guards": "PASSED"
+      },
+      "skip_reason": "Approved reference container opt-in absent",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_release_policy.py::test_exact_review_permission_metadata_and_revisions": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_release_policy.py::test_expired_lease_is_reclaimed_with_same_remote_session": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_release_reservations.py::test_ist_conversion_and_midnight_local_day_boundary": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_release_reservations.py::test_capacity_conflict_edit_revokes_approval_cancel_frees_capacity_and_single_claim_winner": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_release_reservations.py::test_edit_cannot_steal_another_day_and_expired_hold_frees_capacity": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_release_reservations.py::test_two_connection_slot_race": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_render_service.py::test_render_input_rejects_path_traversal[../outside.js]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_render_service.py::test_render_input_rejects_path_traversal[/outside.js]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_render_service.py::test_render_input_rejects_path_traversal[src/../outside.js]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_render_service.py::test_render_input_rejects_path_traversal[src\\\\outside.js]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_render_service.py::test_render_input_rejects_symlinks": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_render_service.py::test_render_protocol_requires_version_and_bounded_complete_body": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_render_service.py::test_configured_renderer_fails_closed_when_one_probe_fails": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_render_service.py::test_compose_default_preserves_known_model_pricing": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_research_evidence_gate.py::test_source_ranking_favors_direct_fresh_and_independent_evidence": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_research_evidence_gate.py::test_graph_stops_after_one_followup_when_verified_claim_is_off_topic": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_research_evidence_gate.py::test_market_gate_needs_dated_price_evidence_for_the_requested_company": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_research_policy.py::test_untrusted_addresses_never_become_clickable_source_urls": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_research_policy.py::test_short_story_plan_gives_the_model_explicit_word_limits_per_cut": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_scene_motion.py::test_isolated_cut_invalidation[manim-scene.py]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_scene_motion.py::test_isolated_cut_invalidation[remotion-src/index.tsx]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_scene_motion.py::test_invalid_scene_index[ids0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_scene_motion.py::test_invalid_scene_index[ids1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_scene_motion.py::test_invalid_scene_index[ids2]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_scene_motion.py::test_invalid_scene_index[ids3]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_scene_motion.py::test_invalid_scene_index[None]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_scene_motion.py::test_invalid_scene_index[ids5]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_screenwriter_dialogue.py::test_configured_dialogue_survives_screenwriting_and_coding_handoff": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_self_managed_coding.py::test_self_managed_path_and_executable_guards": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_self_managed_coding.py::test_interrupted_self_managed_dispatch_is_never_submitted_again": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_self_managed_coding.py::test_curated_skill_rejects_script_metadata_and_paths": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_self_managed_coding.py::test_self_managed_coding_e2e_renders_mp4_and_recovers": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_self_managed_coding.py::test_self_managed_coding_enforces_budget_limit": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_unsupported_sources_never_reach_network[https://github.com@localhost/owner/repo]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_unsupported_sources_never_reach_network[http://169.254.169.254/]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_unsupported_sources_never_reach_network[npx skills add owner/repo --skill demo ; whoami]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_unsupported_sources_never_reach_network[npx skills add owner/repo --global]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_unsupported_sources_never_reach_network[https://github.com/owner/repo/tree/main/%2e%2e/demo]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_unsupported_sources_never_reach_network[https://github.com/owner/repo/tree/main/skills%2Fdemo]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_unsupported_sources_never_reach_network[https://github.com/owner/repo/blob/main/skills/demo/README.md]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_unsupported_sources_never_reach_network[https://github.com/owner/repo/tree/main/skills/%5Cdemo]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_repository_picker_pins_selection_and_imports_only_selected_package": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_direct_import_links_and_existing_cli_resolve_to_the_pinned_skill[https://github.com/owner/repo/tree/main/skills/demo-commit_fetches0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_direct_import_links_and_existing_cli_resolve_to_the_pinned_skill[https://github.com/owner/repo/blob/main/skills/demo/SKILL.md?plain=1#L1-commit_fetches1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_direct_import_links_and_existing_cli_resolve_to_the_pinned_skill[https://github.com/owner/repo/tree/release/v2/skills/demo-commit_fetches2]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_direct_import_links_and_existing_cli_resolve_to_the_pinned_skill[https://github.com/owner/repo/tree/release%2Fv2/skills/demo-commit_fetches3]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_direct_import_links_and_existing_cli_resolve_to_the_pinned_skill[https://github.com/owner/repo/tree/1111111111111111111111111111111111111111/skills/demo-commit_fetches4]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_direct_import_links_and_existing_cli_resolve_to_the_pinned_skill[npx skills add owner/repo --skill demo-commit_fetches5]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_mismatched_blob_never_becomes_a_package": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_symlink_inside_selected_skill_is_rejected_before_download": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_github_package_preserves_script_bytes_and_executable_mode": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skill_source.py::test_github_lfs_pointer_requires_the_original_file": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_required_skill_routing_uses_production_intent_and_reference_type[fields0-mimes0-expected0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_required_skill_routing_uses_production_intent_and_reference_type[fields1-mimes1-expected1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_required_skill_routing_uses_production_intent_and_reference_type[fields2-mimes2-expected2]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_required_skill_routing_uses_production_intent_and_reference_type[fields3-mimes3-expected3]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_required_skill_routing_uses_production_intent_and_reference_type[fields4-mimes4-expected4]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_required_skill_routing_uses_production_intent_and_reference_type[fields5-mimes5-expected5]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_required_skill_routing_uses_production_intent_and_reference_type[fields6-mimes6-expected6]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_required_skill_routing_uses_production_intent_and_reference_type[fields7-mimes7-expected7]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_required_skill_routing_uses_production_intent_and_reference_type[fields8-mimes8-expected8]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_preinstalled_skills_are_available_across_workspaces_and_pinned_on_selection": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_folder_import_preserves_resources_and_uses_archive_review": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_wrapped_zip_reaches_the_assigned_agent_without_truncating_references": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_corrupt_support_file_rejects_the_whole_package": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_skills_lifecycle_security_isolation_and_pinning": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_private_skill_permissions_and_pinned_revocation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_closed_motion_interpreter_rejects_invalid_programs[open]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_closed_motion_interpreter_rejects_invalid_programs[t +]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_closed_motion_interpreter_rejects_invalid_programs[NaN]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_closed_motion_interpreter_rejects_invalid_programs[inf]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_closed_motion_interpreter_rejects_invalid_programs[900 exp]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_closed_motion_interpreter_rejects_invalid_programs[9]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_closed_motion_interpreter_rejects_invalid_programs[source6]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_closed_motion_interpreter_rejects_invalid_programs[source7]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_skills_platform.py::test_motion_import_review_coding_delivery_and_revocation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_socket_owner.py::RendererOwnership::test_crash_and_restart": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "SKIPPED",
+        "avs-transcribed": "PASSED"
+      },
+      "skip_reason": "Linux Unix socket and peer credential semantics",
+      "latest_execution": "PASSED"
+    },
+    "tests/test_source_export.py::test_source_archive_includes_untracked_files_and_public_media": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_source_repair_plan.py::test_repair_fences_invalid_scenes_and_preserves_unaffected_sources": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_source_repair_plan.py::test_mixed_repair_limits_paid_speech_to_affected_scenes": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_specialist_context.py::test_manifest_counts_resolved_context_and_only_exposes_provenance": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_speech.py::test_realtime_adapter_collects_pcm_and_disables_tools": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_speech.py::test_realtime_discards_incomplete_or_invalid_pcm[failed-\\x00\\x00-RuntimeError]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_speech.py::test_realtime_discards_incomplete_or_invalid_pcm[incomplete-\\x00\\x00-RuntimeError]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_speech.py::test_realtime_discards_incomplete_or_invalid_pcm[completed-\\x01-ValueError]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_speech.py::test_narration_broker_keeps_scene_wav_contract_and_legacy_voice": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_studio.py::test_authenticated_job_creation_replays_and_is_tenant_scoped": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_studio.py::test_creative_project_defaults_reservations_and_workspace_scope": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_studio_completion.py::test_schemas_are_valid_draft_2020_12": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_studio_completion.py::test_semantic_reference_interpretation_and_cost_settlement_and_creative_qa": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_studio_completion.py::test_ceo_demo_seeder_produces_playable_hybrid_and_edited_videos": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_upload_cleanup.py::test_worker_crash_cleanup[response_lost]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_upload_cleanup.py::test_worker_crash_cleanup[polling]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_upload_cleanup.py::test_changed_credential_and_digest_are_not_deletion_authority": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_upload_cleanup.py::test_managed_inputs_live_until_delivery[openai_agents]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_upload_cleanup.py::test_managed_inputs_live_until_delivery[claude_managed]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_upload_cleanup.py::test_cleanup_worker_claim_expires_and_active_owner_is_respected": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_upload_cleanup.py::test_staging_crash_fences_late_adoption[True]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_upload_cleanup.py::test_staging_crash_fences_late_adoption[False]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_upload_cleanup.py::test_staging_lost_response_discovery[openai_agents-after-page0-bytes]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_upload_cleanup.py::test_staging_lost_response_discovery[claude_managed-page-page1-size_bytes]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_usage_analytics.py::test_project_costs_use_all_rows_and_enforce_scope_filters_and_revision_budget": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_usage_analytics.py::test_managed_charge_checkpoints_reconcile_without_double_counting": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_ux_redesign_api.py::test_project_and_video_rename_preserve_settings_hashes_and_permissions": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_ux_redesign_api.py::test_search_filter_sort_pagination_and_project_summaries": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_ux_redesign_api.py::test_draft_reference_lifecycle_permissions_expiry_and_promotion": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_ux_redesign_api.py::test_progress_projection_home_summary_and_readiness": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_ux_redesign_api.py::test_migration_0015_backfills_untitled_projects_without_clobbering_manual": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_v2_dynamic.py::test_manifest_rejects_composition_only_traversal_and_executables": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_v2_dynamic.py::test_create_video_allows_genre_only_and_speed_controls": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_v2_dynamic.py::test_sandbox_executes_web_canvas_project_blocks_egress_and_rerenders": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_v2_dynamic.py::test_generated_python_requires_isolated_runtime": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_video_generation.py::test_dispatch_intent_survives_crash_before_remote_id_is_saved": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_video_generation.py::test_video_generation_capability_validation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_video_generation.py::test_gemini_omni_veo_runway_end_to_end_and_reconciliation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_audition.py::test_local_audition_uses_the_production_voice_and_caches_fixed_sample": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_integration.py::test_elevenlabs_end_to_end_connection_discovery_audition_narration_render_and_regeneration": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_integration.py::test_custom_voice_consent_isolation_and_revocation_safety": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_platform.py::test_speech_capability_declarations_and_compatibility": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_platform.py::test_elevenlabs_discovery_timestamps_audition_and_errors": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_platform.py::test_gemini_tts_single_and_multi_speaker_and_separate_validation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_platform.py::test_azure_cartesia_deepgram_adapters": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_platform.py::test_self_hosted_kokoro_ssrf_guards_and_synthesis": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_platform.py::test_audio_qa_and_pricing_and_alignment": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_platform.py::test_multi_speaker_broker_and_targeted_scene_preservation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_voice_platform.py::test_connection_and_create_video_contract_validation": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_workspace_process_recovery.py::test_killed_worker_resumes_once[submit-SUBMITTING-operations0]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_workspace_process_recovery.py::test_killed_worker_resumes_once[collect-COLLECTING-operations1]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_workstream4_specialist_skills_workflow.py::test_rollout_controls_genre_routing_and_prompt_heuristics": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_workstream4_specialist_skills_workflow.py::test_role_scoped_skill_resources_review_gate_and_non_execution": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_workstream4_specialist_skills_workflow.py::test_dialogue_audio_timing_and_production_timeline_persistence": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_oauth_consumes_hashed_state_and_requires_same_browser": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_upload_persists_receipt_before_bytes_and_verifies_processing[False-False]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_upload_persists_receipt_before_bytes_and_verifies_processing[True-False]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_upload_persists_receipt_before_bytes_and_verifies_processing[True-True]": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_changed_bytes_prevent_any_provider_request": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_worker_recovers_final_upload_after_lost_response_without_resending": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_restart_with_missing_initialization_receipt_never_creates_second_upload": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_changed_approval_after_receipt_cannot_send_video_bytes": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_publisher_rejects_non_google_receipt": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_youtube_validates_the_exact_bounded_chunk": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_thumbnail_replay_uses_existing_remote_id_only": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_revoked_campaign_account_never_dispatches": {
+      "runs": {
+        "avs-p8-local-bh3kk3nz": "PASSED",
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_instagram.py::test_approved_reel_uses_scoped_url_and_waits_for_verified_permalink[False]": {
+      "runs": {
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_instagram.py::test_approved_reel_uses_scoped_url_and_waits_for_verified_permalink[True]": {
+      "runs": {
+        "avs-supplement": "PASSED",
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_program_recovery.py::test_long_motion_requires_matching_isolated_runtime_and_chapters[manim]": {
+      "runs": {
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_program_recovery.py::test_long_motion_requires_matching_isolated_runtime_and_chapters[remotion]": {
+      "runs": {
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_campaign_cuts.py::test_black_logo_guard": {
+      "runs": {
+        "avs-supplement": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_campaign_dual_worker_reconnect_without_duplicate[expired]": {
+      "runs": {
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    },
+    "tests/test_youtube.py::test_campaign_dual_worker_reconnect_without_duplicate[disconnected]": {
+      "runs": {
+        "avs-current": "PASSED"
+      },
+      "latest_execution": "PASSED"
+    }
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "decoded_frames": 11700,
+  "audio_seconds": 390.021333,
+  "chapters": [
+    {
+      "chapter": "ch1",
+      "frames": [
+        0,
+        899
+      ],
+      "colors": [
+        "1c2737",
+        "1c2737"
+      ],
+      "expected": "#1e293b",
+      "hz": 330,
+      "expected_hz": 330
+    },
+    {
+      "chapter": "ch2",
+      "frames": [
+        900,
+        2699
+      ],
+      "colors": [
+        "0d756d",
+        "0d756d"
+      ],
+      "expected": "#0f766e",
+      "hz": 391,
+      "expected_hz": 392
+    },
+    {
+      "chapter": "ch3",
+      "frames": [
+        2700,
+        6299
+      ],
+      "colors": [
+        "1b4cd4",
+        "1b4cd4"
+      ],
+      "expected": "#1d4ed8",
+      "hz": 440,
+      "expected_hz": 440
+    },
+    {
+      "chapter": "ch4",
+      "frames": [
+        6300,
+        8999
+      ],
+      "colors": [
+        "6926d5",
+        "6926d7"
+      ],
+      "expected": "#6d28d9",
+      "hz": 494,
+      "expected_hz": 494
+    },
+    {
+      "chapter": "ch5",
+      "frames": [
+        9000,
+        10799
+      ],
+      "colors": [
+        "af5007",
+        "af5007"
+      ],
+      "expected": "#b45309",
+      "hz": 523,
+      "expected_hz": 523
+    },
+    {
+      "chapter": "ch6",
+      "frames": [
+        10800,
+        11699
+      ],
+      "colors": [
+        "bd1038",
+        "bd103a"
+      ],
+      "expected": "#be123c",
+      "hz": 587,
+      "expected_hz": 587
+    }
+  ],
+  "sha256": {
+    "assembly-source.zip": "f4e611f9459fa77ebd1f71b6e2f9f61db4f1ec1106ae8ce687feeb64d9f48a7a",
+    "ffprobe.json": "36cc8f5bfbe173ae6fde9b9f012039c3f05be0c1cb663c7bedb6c3af2204664d",
+    "l1-390s-fixture.mp4": "29f74aedf282025fb01b5baadaac00ae3dda6bdcbcc505ace3eaa582336e789d",
+    "l1-assembly-report.json": "b39e9c9dc596ebc66b56c3b9eeccd7115d32db1cd2d867e08fefe67d2b259316",
+    "l1-program-plan.json": "7e00db6288ce59f6202750506e5d6df491ec0b711133212c2d1553b3076058db"
+  }
+}

@@ -1,0 +1,186 @@
+{
+  "program_id": "l1-offline-fixture",
+  "plan_hash": "5bb2a6b73924900aef4a66e26001730f97108d59588daf04f39a080e359b69d3",
+  "output_path": "l1-390s-fixture.mp4",
+  "output_sha256": "aee16f588b2e5b105098ba51600b124466e1fc9433eca264c3b23c0384efb8a9",
+  "bytes": 4378713,
+  "total_frames": 11700,
+  "video_duration_seconds": 390.0,
+  "audio_duration_seconds": 390.0213,
+  "av_delta_seconds": 0.0213,
+  "chapters_assembled": [
+    {
+      "chapter_id": "ch1",
+      "ordinal": 1,
+      "sha256": "d967769d60393a55259ee34ff1139877911aa864cf6374840835d305be1dcb4f",
+      "duration_seconds": 30.0
+    },
+    {
+      "chapter_id": "ch2",
+      "ordinal": 2,
+      "sha256": "beacf8ac804a87513d879e5e09ff776997c4a390bd502b73d494c956a3f48032",
+      "duration_seconds": 60.0
+    },
+    {
+      "chapter_id": "ch3",
+      "ordinal": 3,
+      "sha256": "e560b0beb7622765cb9cebc3c488304fee345d760d57877dbc9c2a246c086756",
+      "duration_seconds": 120.0
+    },
+    {
+      "chapter_id": "ch4",
+      "ordinal": 4,
+      "sha256": "47c8896187d4304472efc586040072ed05839b253c0857b064438f2ef8acdd4c",
+      "duration_seconds": 90.0
+    },
+    {
+      "chapter_id": "ch5",
+      "ordinal": 5,
+      "sha256": "8d39f150bdaf55cddb45577e62141d59fd1b532ed6948f077d6a3fa7c8e29ce8",
+      "duration_seconds": 60.0
+    },
+    {
+      "chapter_id": "ch6",
+      "ordinal": 6,
+      "sha256": "54b7ebee2b6eca8811d5776ee291950b360239c752f8e7bb8a075665e27a29cf",
+      "duration_seconds": 30.0
+    }
+  ],
+  "ffprobe": {
+    "streams": [
+      {
+        "index": 0,
+        "codec_name": "h264",
+        "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+        "profile": "Constrained Baseline",
+        "codec_type": "video",
+        "codec_tag_string": "avc1",
+        "codec_tag": "0x31637661",
+        "mime_codec_string": "avc1.42c01e",
+        "width": 640,
+        "height": 360,
+        "coded_width": 640,
+        "coded_height": 360,
+        "has_b_frames": 0,
+        "sample_aspect_ratio": "1:1",
+        "display_aspect_ratio": "16:9",
+        "pix_fmt": "yuv420p",
+        "level": 30,
+        "color_range": "tv",
+        "color_space": "bt709",
+        "chroma_location": "left",
+        "field_order": "progressive",
+        "is_avc": "true",
+        "nal_length_size": "4",
+        "id": "0x1",
+        "r_frame_rate": "30/1",
+        "avg_frame_rate": "30/1",
+        "time_base": "1/15360",
+        "start_pts": 323,
+        "start_time": "0.021029",
+        "duration_ts": 5990400,
+        "duration": "390.000000",
+        "bit_rate": "18568",
+        "bits_per_raw_sample": "8",
+        "nb_frames": "11700",
+        "extradata_size": 42,
+        "disposition": {
+          "default": 1,
+          "dub": 0,
+          "original": 0,
+          "comment": 0,
+          "lyrics": 0,
+          "karaoke": 0,
+          "forced": 0,
+          "hearing_impaired": 0,
+          "visual_impaired": 0,
+          "clean_effects": 0,
+          "attached_pic": 0,
+          "timed_thumbnails": 0,
+          "non_diegetic": 0,
+          "captions": 0,
+          "descriptions": 0,
+          "metadata": 0,
+          "dependent": 0,
+          "still_image": 0,
+          "multilayer": 0
+        },
+        "tags": {
+          "language": "und",
+          "handler_name": "VideoHandler",
+          "encoder": "Lavc62.28.102 libx264"
+        }
+      },
+      {
+        "index": 1,
+        "codec_name": "aac",
+        "codec_long_name": "AAC (Advanced Audio Coding)",
+        "profile": "LC",
+        "codec_type": "audio",
+        "codec_tag_string": "mp4a",
+        "codec_tag": "0x6134706d",
+        "mime_codec_string": "mp4a.40.2",
+        "sample_fmt": "fltp",
+        "sample_rate": "48000",
+        "channels": 2,
+        "channel_layout": "stereo",
+        "bits_per_sample": 0,
+        "initial_padding": 0,
+        "id": "0x2",
+        "r_frame_rate": "0/0",
+        "avg_frame_rate": "0/0",
+        "time_base": "1/48000",
+        "start_pts": 0,
+        "start_time": "0.000000",
+        "duration_ts": 18721024,
+        "duration": "390.021333",
+        "bit_rate": "64304",
+        "nb_frames": "18290",
+        "extradata_size": 5,
+        "disposition": {
+          "default": 1,
+          "dub": 0,
+          "original": 0,
+          "comment": 0,
+          "lyrics": 0,
+          "karaoke": 0,
+          "forced": 0,
+          "hearing_impaired": 0,
+          "visual_impaired": 0,
+          "clean_effects": 0,
+          "attached_pic": 0,
+          "timed_thumbnails": 0,
+          "non_diegetic": 0,
+          "captions": 0,
+          "descriptions": 0,
+          "metadata": 0,
+          "dependent": 0,
+          "still_image": 0,
+          "multilayer": 0
+        },
+        "tags": {
+          "language": "und",
+          "handler_name": "SoundHandler"
+        }
+      }
+    ],
+    "format": {
+      "nb_streams": 2,
+      "nb_programs": 0,
+      "nb_stream_groups": 0,
+      "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+      "format_long_name": "QuickTime / MOV",
+      "start_time": "0.000000",
+      "duration": "390.021333",
+      "size": "4378713",
+      "bit_rate": "89814",
+      "probe_score": 100,
+      "tags": {
+        "major_brand": "isom",
+        "minor_version": "512",
+        "compatible_brands": "isomiso2avc1mp41",
+        "encoder": "Lavf62.12.102"
+      }
+    }
+  }
+}
