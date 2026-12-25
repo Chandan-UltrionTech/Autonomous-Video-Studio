@@ -122,8 +122,15 @@ function sanitizePersistedDraft(raw: unknown): Partial<CreateVideoFormState> | n
     safe.aspectRatio = r.aspectRatio;
   }
   if (r.resolutionTier === "720p" || r.resolutionTier === "1080p") safe.resolutionTier = r.resolutionTier;
+  if (r.productionProfile && typeof r.productionProfile === "object") {
+    const profile = r.productionProfile as import("../../api").ProductionProfileSpec;
+    if (profile.version !== "1.0.0" || !["short", "cut", "long"].includes(profile.kind)) return null;
+    safe.productionProfile = profile;
+  }
   if (typeof r.targetDurationSeconds === "number" && Number.isFinite(r.targetDurationSeconds)) {
-    safe.targetDurationSeconds = Math.max(3, Math.min(180, Math.round(r.targetDurationSeconds)));
+    // Preserve profiled drafts verbatim so capability validation can flag an invalid duration.
+    safe.targetDurationSeconds = safe.productionProfile ? r.targetDurationSeconds :
+      Math.max(3, Math.min(180, Math.round(r.targetDurationSeconds)));
   }
   if (Array.isArray(r.referenceAssetIds)) {
     safe.referenceAssetIds = r.referenceAssetIds.filter((x): x is string => typeof x === "string").slice(0, 8);
@@ -263,6 +270,7 @@ function formStateFromVideoConfig(
     styleId: video.style_id ?? base.styleId,
     aspectRatio: aspect,
     resolutionTier,
+    productionProfile: video.production_profile,
     targetDurationSeconds: video.target_duration_seconds ?? base.targetDurationSeconds,
     referenceAssetIds: video.reference_asset_ids ?? base.referenceAssetIds,
     referenceVision: Boolean(video.reference_vision ?? video.execution?.reference_vision),
@@ -690,6 +698,13 @@ export function CreateVideoProvider({ children }: { children: ReactNode }) {
     setState((prev) => formStateFromVideoConfig(preset.video, prev));
   }, []);
 
+  const capabilityQuery = useQuery({
+    queryKey: ["production-profiles", identity?.workspace_id],
+    enabled: Boolean(identity && state.productionProfile),
+    queryFn: () => request<import("../../api").ProductionCapabilitiesResponse>("/production-profiles"),
+  });
+  const activeProfile = capabilityQuery.data?.profiles.find(p => p.kind === state.productionProfile?.kind);
+
   const validateStep = useCallback(
     (step: CreateStepIndex): string | null => {
       if (step === 0) {
@@ -708,11 +723,22 @@ export function CreateVideoProvider({ children }: { children: ReactNode }) {
         }
       }
       if (step === 1) {
-        if (!Number.isFinite(state.targetDurationSeconds) || state.targetDurationSeconds < 3 || state.targetDurationSeconds > 180) {
-          return "Target duration must be between 3 and 180 seconds.";
-        }
+        if (state.productionProfile && (!activeProfile || activeProfile.profile_version !== state.productionProfile.version))
+          return "Refresh the campaign profile before continuing.";
+        const min = activeProfile?.duration_min_seconds ?? 3;
+        const max = activeProfile?.duration_max_seconds ?? 180;
+        if (!Number.isInteger(state.targetDurationSeconds) || state.targetDurationSeconds < min || state.targetDurationSeconds > max)
+          return `Choose a whole number of seconds between ${min} and ${max}.`;
+        if (activeProfile && activeProfile.aspect_ratio !== state.aspectRatio)
+          return `Use ${activeProfile.aspect_ratio} for this campaign profile.`;
       }
       if (step === 2) {
+        const managedGraph = state.productionProfile?.kind === "long" ||
+          (state.productionProfile?.kind === "short" && Boolean(state.productionProfile.cleared_asset_hashes?.length));
+        if (managedGraph && state.productionMode === "customize" &&
+            !["auto", "openai_agents", "claude_managed"].includes(state.stage2Provider)) {
+          return "Select Automatic, OpenAI Agents or Claude Managed for this campaign profile.";
+        }
         if (!Number.isFinite(state.maxCost) || state.maxCost <= 0 || state.maxCost > 100) {
           return "Maximum job spend must be between $0.01 and $100.00 USD.";
         }
@@ -726,6 +752,7 @@ export function CreateVideoProvider({ children }: { children: ReactNode }) {
         }
         if (
           state.productionMode === "customize" &&
+          !managedGraph &&
           state.stage2ExecutionMode === "self_hosted" &&
           !["auto", "self_managed_openai"].includes(state.stage2Provider)
         ) {
@@ -734,7 +761,7 @@ export function CreateVideoProvider({ children }: { children: ReactNode }) {
       }
       return null;
     },
-    [state]
+    [state, activeProfile]
   );
 
   const setStep = useCallback(
@@ -947,6 +974,11 @@ export function CreateVideoProvider({ children }: { children: ReactNode }) {
       setStepValidationError(step0Err);
       return;
     }
+    const formatError = validateStep(1);
+    if (formatError || (activeProfile && !activeProfile.execution_available)) {
+      setStepValidationError(formatError || activeProfile?.unavailable_reason || "This profile is draft-only.");
+      return;
+    }
     const step2Err = validateStep(2);
     if (step2Err) {
       setStepValidationError(step2Err);
@@ -960,7 +992,7 @@ export function CreateVideoProvider({ children }: { children: ReactNode }) {
     }
     setStepValidationError(null);
     await submitMutation.mutateAsync({ body: submissionPayload, key: idempotencyKey });
-  }, [submitMutation, validateStep, quoteStale, submissionPayload, idempotencyKey]);
+  }, [submitMutation, activeProfile, validateStep, quoteStale, submissionPayload, idempotencyKey]);
 
   const resetFormDraft = useCallback(() => {
     dirtyFieldsRef.current.clear();

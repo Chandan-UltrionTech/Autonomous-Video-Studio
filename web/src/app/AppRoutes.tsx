@@ -49,6 +49,12 @@ const SettingsPage = lazy(() =>
 const AutopilotPage = lazy(() =>
   import("../features/autopilot/AutopilotPage").then((m) => ({ default: m.AutopilotPage }))
 );
+const OutcomesPage = lazy(() =>
+  import("../features/campaigns/OutcomesPage").then((m) => ({ default: m.OutcomesPage }))
+)
+const CampaignBankPage = lazy(() =>
+  import("../features/campaigns/CampaignBankPage").then((m) => ({ default: m.CampaignBankPage }))
+);
 const SkillsPage = lazy(() =>
   import("../features/skills/SkillsPage").then((m) => ({ default: m.SkillsPage }))
 );
@@ -119,6 +125,7 @@ function LegacyConnectionsRedirect() {
 }
 
 export function AppRoutes() {
+  const campaignId = new URLSearchParams(useLocation().search).get("campaign") || "";
   const { identity, isLoading, isUnauthenticated } = useSession();
 
   if (isLoading) {
@@ -171,6 +178,8 @@ export function AppRoutes() {
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/autopilot" element={<AutopilotPage />} />
+            <Route path="/campaigns/outcomes" element={<OutcomesPage campaignId={campaignId} />} />
+            <Route path="/campaigns" element={<CampaignBankPage />} />
             <Route path="/skills" element={<SkillsPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

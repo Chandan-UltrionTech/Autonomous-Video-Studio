@@ -306,6 +306,12 @@ function RuleBuilderForm({
   const [brief, setBrief] = useState(rule?.video?.brief ?? "");
   const [styleId, setStyleId] = useState<CreateVideo["style_id"]>(rule?.video?.style_id ?? "motion_graphics");
   const [duration, setDuration] = useState(rule?.video?.target_duration_seconds ?? 45);
+  const longPolicy = useQuery({
+    queryKey: ["production-profiles", "long-form", "duration"],
+    queryFn: () => request<import("../../api").ProductionCapabilitiesResponse>("/production-profiles"),
+    enabled: duration > 180,
+    staleTime: 0,
+  }).data?.profiles.find(p => p.kind === "long");
   const [preset, setPreset] = useState<Preset>(rule?.video?.generation?.preset ?? "balanced");
   const [maxCost, setMaxCost] = useState(rule?.video?.generation?.max_cost ?? 3);
   const [reviewPlan, setReviewPlan] = useState(Boolean(rule?.video?.generation?.review_creative_plan));
@@ -417,6 +423,15 @@ function RuleBuilderForm({
     );
     const landscapeOnly =
       targets.length > 0 && targets.every((t) => t.platform === "youtube" && t.surface === "standard");
+    if (duration > 180 && (!longPolicy || duration < longPolicy.duration_min_seconds ||
+        duration > longPolicy.duration_max_seconds || !landscapeOnly || formatClass === "shorts")) {
+      setValidationError("Long programs require a supported duration and only YouTube standard targets.");
+      return;
+    }
+    if (duration > 180 && !longPolicy?.execution_available) {
+      setValidationError(longPolicy?.unavailable_reason || "Long execution is unavailable.");
+      return;
+    }
     const renderBase = PRESET_RENDER_DIMENSIONS[preset];
     const renderWidth = landscapeOnly ? (renderBase.width === 720 ? 1280 : 1920) : renderBase.width;
     const renderHeight = landscapeOnly ? (renderBase.width === 720 ? 720 : 1080) : renderBase.height;
@@ -459,6 +474,7 @@ function RuleBuilderForm({
         language: language.trim() || "en",
         region: cleanRegion,
         target_duration_seconds: duration,
+        ...(duration > 180 ? {production_profile: {version: "1.0.0" as const, kind: "long" as const}} : {}),
         aspect_ratio: formatClass === "long_form" ? "16:9" : formatClass === "shorts" ? "9:16" : landscapeOnly ? "16:9" : "9:16",
         targets,
         stage1: {
@@ -694,16 +710,16 @@ function RuleBuilderForm({
               <Input id={id} maxLength={30} required value={language} onChange={(e) => setLanguage(e.target.value)} />
             )}
           </FormField>
-          <FormField label="Duration (seconds, 3–180)">
+          <FormField label="Duration (seconds, server-validated)">
             {({ id }) => (
               <Input
                 id={id}
                 type="number"
                 min={3}
-                max={180}
+                max={420}
                 required
                 value={duration}
-                onChange={(e) => setDuration(Math.max(3, Math.min(180, Number(e.target.value) || 45)))}
+                onChange={(e) => setDuration(Number(e.target.value))}
               />
             )}
           </FormField>

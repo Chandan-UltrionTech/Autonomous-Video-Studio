@@ -284,6 +284,34 @@ export function PublishingPage({ user: propUser }: PublishingPageProps) {
         }
       />
 
+      {Array.from(new Set(publications.filter(p => p.distribution).flatMap(p => p.job_id ? [p.job_id] : []))).map(jobId => {
+        const rows = publications.filter(p => p.job_id === jobId && p.distribution);
+        const completed = rows.filter(p => p.distribution?.overall_status === "published").length;
+        return <section key={jobId} className="space-y-3">
+          <h2 className="font-semibold">{videoById.get(jobId)?.title || "Video " + jobId.slice(0,8)} · {completed} of {rows.length} releases verified</h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {rows.map(pub => {
+              const card = pub.distribution!;
+              const action = card.next_safe_action;
+              return <Surface key={pub.id} padded="md" className="space-y-2 break-words text-sm">
+                <h3 className="font-semibold">{pub.platform} · {pub.account_name || pub.account_id}</h3>
+                <p>{card.overall_status.replaceAll("_", " ")}</p>
+                <p>Upload {card.upload_status} · Processing {card.processing_status}</p>
+                <p>Thumbnail {card.thumbnail_status.replaceAll("_", " ")} · Metadata {card.metadata_status}</p>
+                <p>Requested {card.requested_visibility || "unknown"} · Observed {card.observed_visibility || "unconfirmed"}</p>
+                <p className="text-xs">Receipt {card.redacted_receipt.publication_id} · Remote ID {card.redacted_receipt.remote_post_id || "unconfirmed"}</p>
+                {card.blocking_reason && <p>{card.blocking_reason}</p>}
+                {action === "reconnect" ? <Link className="underline" to="/connections/social">Reconnect channel</Link> :
+                  action && ["retry_thumbnail", "verify_existing", "resume_receipt", "retry_preflight"].includes(action) ?
+                  <Button disabled={!canPublish || reconcileMutation.isPending} onClick={() => reconcileMutation.mutate(pub)}>
+                    {action === "retry_thumbnail" ? "Retry thumbnail on existing video" : action === "verify_existing" ? "Verify existing post" : action === "retry_preflight" ? "Retry Instagram after reconnect" : "Resume from receipt"}
+                  </Button> : action && <p>Next step · {action.replaceAll("_", " ")}</p>}
+              </Surface>;
+            })}
+          </div>
+        </section>;
+      })}
+
       {/* OAuth callback notices */}
       {oauthBannerLabel && oauthError ? (
         <Surface

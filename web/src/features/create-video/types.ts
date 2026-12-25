@@ -124,6 +124,7 @@ export interface CreateVideoFormState {
   styleId: string;
   aspectRatio: UiAspectRatio;
   resolutionTier: ResolutionTier;
+  productionProfile?: CreateVideo["production_profile"];
   targetDurationSeconds: number;
   referenceAssetIds: string[];
   referenceVision: boolean;
@@ -473,7 +474,10 @@ export function buildCreateVideoPayload(
     : "US";
 
   const isRecommended = state.productionMode === "recommended";
-  const effectiveEngine: "langgraph_v1" | "legacy" = isRecommended ? "langgraph_v1" : state.workflowEngine;
+  const longProgram = state.productionProfile?.kind === "long";
+  const recordingShort = state.productionProfile?.kind === "short" && Boolean(state.productionProfile.cleared_asset_hashes?.length);
+  const managedGraph = longProgram || recordingShort;
+  const effectiveEngine: "langgraph_v1" | "legacy" = isRecommended || managedGraph ? "langgraph_v1" : state.workflowEngine;
 
   const stage1Provider = isRecommended ? "auto" : state.stage1Provider || "auto";
   const stage1Model = isRecommended || stage1Provider === "auto" ? undefined : state.stage1Model.trim() || undefined;
@@ -497,7 +501,7 @@ export function buildCreateVideoPayload(
     Boolean(stage2Model) &&
     Boolean(state.stage2ReasoningEffort);
   const stage2Effort = stage2SupportsEffort ? (state.stage2ReasoningEffort as CodingEffort) : undefined;
-  const stage2ExecutionMode = isRecommended
+  const stage2ExecutionMode = isRecommended || managedGraph
     ? "hybrid"
     : state.stage2ExecutionMode === "self_hosted" && !["auto", "self_managed_openai"].includes(stage2Provider)
       ? "hybrid"
@@ -543,22 +547,23 @@ export function buildCreateVideoPayload(
     effectiveEngine === "langgraph_v1"
       ? {
           workflow_engine: "langgraph_v1",
-          multi_agent_stage1: isRecommended ? true : state.multiAgentStage1,
+          multi_agent_stage1: isRecommended || managedGraph ? true : state.multiAgentStage1,
           reference_vision: state.referenceVision,
           reference_video_frames: isRecommended ? false : state.referenceVideoFrames,
-          scene_parallel: isRecommended ? false : state.sceneParallel,
+          scene_parallel: isRecommended || managedGraph ? false : state.sceneParallel,
           ...(state.scriptReview && !isRecommended ? { script_review: true } : {}),
           creative_critic: isRecommended ? false : state.creativeCritic,
           agent_editor: isRecommended ? false : state.agentEditor,
           max_repair_cycles: isRecommended ? 1 : state.maxRepairCycles,
-          ...(state.creativeProduction2
+          ...(state.creativeProduction2 || managedGraph
             ? {
                 graph_version: "3.0.0" as const,
                 quality_preset: state.qualityPreset,
                 mode: state.creativeMode,
                 concepts: state.qualityPreset === "fast" ? 1 : state.conceptCount,
                 max_turns: state.maxTurns,
-                ...(state.requiredRuntime !== "auto" ? { required_runtime: state.requiredRuntime } : {}),
+                ...(longProgram ? { required_runtime: state.requiredRuntime === "manim" || state.requiredRuntime === "remotion"
+                  ? state.requiredRuntime : "web_canvas" as const } : state.requiredRuntime !== "auto" ? { required_runtime: state.requiredRuntime } : {}),
                 ...(state.nativeReview ? { av_evaluator: {
                   provider: "gemini" as const, model: "gemini-3.5-flash-lite", authorized: true,
                 } } : {}),
@@ -604,7 +609,8 @@ export function buildCreateVideoPayload(
       : {}),
     ...(state.voiceConfig ? { voice_config: state.voiceConfig } : {}),
     ...(hasCast ? { speaker_cast: state.speakerCast } : {}),
-    target_duration_seconds: Math.max(3, Math.min(180, Math.round(state.targetDurationSeconds || 45))),
+    ...(state.productionProfile ? {production_profile: state.productionProfile} : {}),
+    target_duration_seconds: Math.round(state.targetDurationSeconds || 45),
     aspect_ratio: apiAspectRatio,
     ...(normalizedTargets.length > 0 ? { targets: normalizedTargets } : {}),
     ...(opts?.quoteId && opts?.quoteHash ? { quote_id: opts.quoteId, quote_hash: opts.quoteHash } : {}),
@@ -738,7 +744,7 @@ export function resolveEffectivePreview(
   const s1Meta = researchList.find((p) => p.provider_id === s1Prov);
   const s2Meta = prodList.find((p) => p.provider_id === s2Prov);
 
-  const engine = state.productionMode === "recommended" ? "langgraph_v1" : state.workflowEngine;
+  const engine = state.productionMode === "recommended" || state.productionProfile?.kind === "long" ? "langgraph_v1" : state.workflowEngine;
   return {
     stage1Provider: s1Prov,
     stage1Label: s1Meta?.label ?? s1Prov,

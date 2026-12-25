@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CheckCircle2, Circle, AlertTriangle, Loader2, XCircle } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { formatDateTime } from "../../lib/time";
@@ -7,6 +8,7 @@ export interface MilestoneItem {
   label: string;
   description: string;
   state: "done" | "current" | "pending" | "blocked" | "failed";
+  detail?: ReactNode;
 }
 
 export function MilestoneTimeline({ items }: { items: MilestoneItem[] }) {
@@ -51,6 +53,7 @@ export function MilestoneTimeline({ items }: { items: MilestoneItem[] }) {
                 </span>
               </div>
               <p className="text-[13px] text-[var(--color-text-muted)]">{item.description}</p>
+              {item.detail ? <div className="mt-2">{item.detail}</div> : null}
             </div>
           </li>
         );

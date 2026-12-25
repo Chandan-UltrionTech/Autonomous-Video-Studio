@@ -104,18 +104,50 @@ function DeliveryVariantCard({
     },
   });
 
+  const campaignMaster = Boolean(variant.campaign_id && variant.platform === "youtube" && variant.surface === "standard");
+  const [coverId, setCoverId] = useState("");
+  const options = useQuery({
+    queryKey: ["cover-options", variant.id],
+    enabled: canProduce && campaignMaster,
+    queryFn: () => request<{id:string; label:string; sha256:string; url:string}[]>(`/deliveries/${variant.id}/cover-options`),
+  });
+  const candidate = options.data?.find(o=>o.id===coverId);
+  const changeCover = useMutation({
+    mutationFn: () => request(`/deliveries/${variant.id}/cover`, {
+      method:"PATCH", body:{asset_id:candidate?.id,asset_sha256:candidate?.sha256,previous_sha256:variant.cover_sha256 ?? null},
+    }),
+    onSuccess: async () => {setCoverId(""); await invalidate();},
+  });
+  const [slotTime, setSlotTime] = useState("");
+  const slot = variant.reservation;
+  const reserve = useMutation({
+    mutationFn: (action: "reserve" | "edit" | "cancel") => slot && action==="edit"
+      ? request(`/release-reservations/${slot.id}`, {method:"PATCH", body:{
+          expected_revision:slot.revision, scheduled_at:slotTime+":00+05:30",
+        }})
+      : slot
+      ? request(`/release-reservations/${slot.id}?expected_revision=${slot.revision}`, { method: "DELETE" })
+      : request(`/deliveries/${variant.id}/reserve`, {
+          method: "POST", idempotencyKey: crypto.randomUUID(),
+          body: { campaign_id: variant.campaign_id, account_id: variant.account_id,
+                  scheduled_at: slotTime + ":00+05:30", display_timezone: "Asia/Kolkata" },
+        }),
+    onSuccess: () => {setSlotTime(""); return invalidate();},
+  });
+
   const approveVariant = useMutation({
     mutationFn: () => {
       const payload = {
         asset_hash: variant.media_sha256,
-        metadata_sha256: variant.metadata_sha256,
+        ...(campaignMaster ? {cover_sha256:variant.cover_sha256} : {}),
+        ...(slot ? {metadata: {scheduled_at: slot.scheduled_at_utc}} : {metadata_sha256: variant.metadata_sha256}),
         account_id: variant.account_id ?? undefined,
         confirm_publish_policy: true,
         comments: `Approved ${variant.platform} ${variant.surface}`,
       };
       return request(`/deliveries/${encodeURIComponent(variant.id)}/approve`, {
         method: "POST",
-        idempotencyKey: stableKey({ op: "approve-var", id: variant.id, ...payload }),
+        idempotencyKey: stableKey({ op: "approve-var", id: variant.id, reservation: slot?.id, revision: slot?.revision, ...payload }),
         body: payload,
       });
     },
@@ -129,11 +161,12 @@ function DeliveryVariantCard({
     mutationFn: () => {
       const payload = {
         account_id: variant.account_id ?? undefined,
-        use_global_schedule: useGlobalSchedule || undefined,
+        scheduled_at: variant.campaign_id ? variant.metadata.scheduled_at : undefined,
+        use_global_schedule: !variant.campaign_id && useGlobalSchedule || undefined,
       };
       return request(`/deliveries/${encodeURIComponent(variant.id)}/publish`, {
         method: "POST",
-        idempotencyKey: stableKey({ op: "publish-var", id: variant.id, sha: variant.media_sha256, ...payload }),
+        idempotencyKey: stableKey({ op: "publish-var", id: variant.id, sha: variant.media_sha256, reservation: slot?.id, revision: slot?.revision, ...payload }),
         body: payload,
       });
     },
@@ -155,6 +188,7 @@ function DeliveryVariantCard({
   const coverSrc = safeMedia((variant.urls?.cover ?? variant.cover_url) ?? undefined);
   const capSrc = safeMedia((variant.urls?.captions ?? variant.captions_url) ?? undefined);
   const latestPub = variant.publications?.[0];
+  const card = latestPub?.distribution;
   const remoteLink = latestPub?.remote_url ? safeExternal(latestPub.remote_url) : undefined;
 
   return (
@@ -326,6 +360,41 @@ function DeliveryVariantCard({
         </div>
       )}
 
+      {campaignMaster && <section className="space-y-2">
+        <h4 className="font-semibold">YouTube thumbnail</h4>
+        {coverSrc && <img className="max-w-full rounded" width="240" src={coverSrc+"?v="+variant.cover_sha256} alt="Current thumbnail for review" />}
+        <p className="break-all text-xs">{variant.cover_sha256 || "Select a thumbnail before approval."}</p>
+        {canProduce && ["ready_for_approval","approved","export_only"].includes(variant.status) && <>
+          <label>Authorised project image
+            <select value={coverId} onChange={e=>setCoverId(e.target.value)} className="w-full">
+              <option value="">Select a PNG or JPEG up to 2 MB</option>
+              {options.data?.map(o=><option key={o.id} value={o.id}>{o.label} · {o.sha256.slice(0,10)}</option>)}
+            </select>
+          </label>
+          {candidate && <img width="240" src={safeMedia(candidate.url)} alt="Proposed thumbnail" />}
+          <button className="underline" disabled={!candidate || changeCover.isPending} onClick={()=>changeCover.mutate()}>
+            Use thumbnail and request fresh approval
+          </button>
+          {(options.error || changeCover.error) && <p role="alert">{(options.error || changeCover.error)?.message}</p>}
+        </>}
+      </section>}
+      {variant.campaign_id && variant.account_id && (
+        <div className="space-y-2">
+          {slot && <p>Account {slot.expected_remote_account_id} · {new Date(slot.scheduled_at_utc).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</p>}
+          {canPublish && <label>{slot ? "New release time" : "Release time"} (IST) <input type="datetime-local" value={slotTime}
+                onChange={e => setSlotTime(e.target.value)} /></label>}
+          {slot && canPublish && <div>
+            <button type="button" className="underline" disabled={reserve.isPending || !slotTime}
+              onClick={()=>reserve.mutate("edit")}>Reschedule and revoke approval</button>
+            <p>Changing or cancelling an unsent release requires fresh approval.</p>
+          </div>}
+          {canPublish && <button type="button" className="underline"
+            disabled={reserve.isPending || (!slot && !slotTime)} onClick={() => reserve.mutate(slot ? "cancel" : "reserve")}>
+            {slot ? "Cancel reservation" : "Reserve release time"}
+          </button>}
+          {reserve.isError && <p role="alert">{reserve.error.message}</p>}
+        </div>
+      )}
       {saveMeta.error || approveVariant.error || publishVariant.error || retryPublish.error ? (
         <ErrorState
           error={saveMeta.error || approveVariant.error || publishVariant.error || retryPublish.error}
@@ -378,7 +447,7 @@ function DeliveryVariantCard({
             <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-[var(--color-text)]">
               <input
                 type="checkbox"
-                checked={useGlobalSchedule}
+                disabled={Boolean(variant.campaign_id)} checked={useGlobalSchedule}
                 onChange={(e) => setUseGlobalSchedule(e.target.checked)}
                 className="h-4 w-4 accent-[var(--color-primary)]"
               />
@@ -408,7 +477,8 @@ function DeliveryVariantCard({
             </div>
           </div>
         ) : null}
-        {canPublish && ["failed", "needs_reconciliation"].includes(variant.status) ? (
+        {canPublish && ["failed", "needs_reconciliation"].includes(variant.status) &&
+          (!card || ["retry_thumbnail", "verify_existing", "resume_receipt", "retry_preflight"].includes(card.next_safe_action ?? "")) ? (
           <Button
             size="sm"
             variant="outline"
@@ -422,6 +492,11 @@ function DeliveryVariantCard({
         ) : null}
       </div>
 
+      {card && <div className="text-sm">
+        <p>{card.overall_status.replaceAll("_", " ")} / Thumbnail {card.thumbnail_status.replaceAll("_", " ")}</p>
+        <p>Requested {card.requested_visibility || "unknown"} / Observed {card.observed_visibility || "unconfirmed"}</p>
+        {card.next_safe_action && <p>Next step / {card.next_safe_action.replaceAll("_", " ")}</p>}
+      </div>}
       {latestPub?.status === "needs_reconciliation" ? (
         <div className="rounded-[8px] border border-[var(--color-border-warning)] bg-[var(--color-warning-soft)] px-3 py-2 text-[12px] text-[var(--color-warning-ink)]">
           Check the connected destination channel before attempting another upload.

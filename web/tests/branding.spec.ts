@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator } from "./browser-checks";
 import { PRODUCT_NAME } from "../src/branding";
 
 async function expectLogo(container: Locator, size: number) {

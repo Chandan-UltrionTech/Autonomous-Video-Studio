@@ -259,8 +259,8 @@ function ProductionFields({
         <Field label="Genre"><input name="genre" maxLength={80} defaultValue={initial?.genre ?? 'educational'} /></Field>
         <Field label="Language"><input name="language" required maxLength={30} value={language}
           onChange={event => { setLanguage(event.target.value); setAudition(false) }} /></Field>
-        <Field label="Duration in seconds" hint="Up to 180s for YouTube Shorts/Standard, TikTok, or LinkedIn; IG Reels up to 180s via API."><input name="duration" type="number" min={3} max={180} step={1} required value={durationSeconds}
-          onChange={event => setDurationSeconds(Number(event.target.value) || 30)} /></Field>
+        <Field label="Duration in seconds" hint="General studio jobs support 3–180s. Campaign profiles enforce their server-returned window (30–60s short/cut, 300–420s long); Instagram Reels platform limits come from the server profile."><input name="duration" type="number" min={3} max={420} step={1} required value={durationSeconds}
+          onChange={event => setDurationSeconds(Number(event.target.value) || 0)} /></Field>
         <Field label="Animation style" hint={currentTemplate?.license ?? currentTemplate?.reason}>
           <select name="style_id" value={style} onChange={event => setStyle(event.target.value)}>
             {Object.entries(styleLabels).map(([value, label]) => {

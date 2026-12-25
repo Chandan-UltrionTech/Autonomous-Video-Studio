@@ -35,10 +35,10 @@ try {
 
   // 1. Login via redesigned Sign-in flow
   await page.goto(`${webUrl}/`, { waitUntil: 'networkidle' })
-  await page.getByLabel('Workspace ID').fill(workspace)
+  await page.getByLabel('Workspace').fill(workspace)
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Sign in to studio' }).click()
+  await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByRole('heading', { name: 'Your studio' }).waitFor({ timeout: 15000 })
 
   // 2. Navigate notifications via sidebar

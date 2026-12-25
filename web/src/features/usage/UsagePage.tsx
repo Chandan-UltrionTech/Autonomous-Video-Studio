@@ -105,6 +105,7 @@ const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   gemini: "Google Gemini",
   elevenlabs: "ElevenLabs",
   google_tts: "Google Cloud TTS",
+  edge_tts: "Edge Neural TTS",
   local_system: "Local Renderer",
 };
 
@@ -291,6 +292,12 @@ export function UsagePage() {
   // Scenario simulator state (preserving all parameters cleanly)
   const [simVideosPerDay, setSimVideosPerDay] = useState(2);
   const [simDuration, setSimDuration] = useState(45);
+  const longPolicy = useQuery({
+    queryKey: ["production-profiles", "long-form", "simDuration"],
+    queryFn: () => request<import("../../api").ProductionCapabilitiesResponse>("/production-profiles"),
+    enabled: simDuration > 180,
+    staleTime: 0,
+  }).data?.profiles.find(p => p.kind === "long");
   const [simPlatforms, setSimPlatforms] = useState<TargetKey[]>(["instagram_reels", "youtube_shorts"]);
   const [simStage1Model, setSimStage1Model] = useState("gpt-5.4-mini");
   const [simStage2Model, setSimStage2Model] = useState("gpt-6-sol");
@@ -329,6 +336,10 @@ export function UsagePage() {
             ? { platform: "youtube", surface: "shorts", export_only: true }
             : { platform: "youtube", surface: "standard", export_only: true }
       );
+      if (simDuration > 180 && (!longPolicy || simDuration < longPolicy.duration_min_seconds ||
+          simDuration > longPolicy.duration_max_seconds || targetDefs.some(t => t.surface !== "standard"))) {
+        throw new Error("For long estimates use a supported duration and only YouTube standard.");
+      }
       const stage1Provider = simStage1Model.startsWith("claude")
         ? "anthropic"
         : simStage1Model.startsWith("gemini")
@@ -344,6 +355,7 @@ export function UsagePage() {
         body: {
           videos_per_day: simVideosPerDay,
           duration_seconds: simDuration,
+          ...(simDuration > 180 ? {production_profile: {version:"1.0.0",kind:"long"}, aspect_ratio:"16:9"} : {}),
           targets: targetDefs,
           stage1_provider: stage1Provider,
           stage1_model: simStage1Model,
@@ -1339,10 +1351,10 @@ export function UsagePage() {
                   <Input
                     id={id}
                     type="number"
-                    min={10}
-                    max={180}
+                    min={3}
+                    max={420}
                     value={simDuration}
-                    onChange={(e) => setSimDuration(Math.max(10, Number(e.target.value) || 30))}
+                    onChange={(e) => setSimDuration(Number(e.target.value))}
                   />
                 )}
               </FormField>

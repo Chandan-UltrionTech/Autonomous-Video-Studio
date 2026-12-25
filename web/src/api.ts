@@ -209,6 +209,45 @@ export type ProductionRunSummary = {
     error?: { code?: string; message?: string } | null; updated_at: string
   }[]
 }
+export type ProductionProfileKind = 'short' | 'long' | 'cut'
+export type ProductionProfileSpec = {
+  version: '1.0.0'
+  kind: ProductionProfileKind
+  editorial_revision?: string | null
+  cleared_asset_hashes?: string[]
+}
+export type ProductionProfileCapability = {
+  kind: ProductionProfileKind
+  label: string
+  profile_version: string
+  duration_min_seconds: number
+  duration_max_seconds: number
+  aspect_ratio: '9:16' | '16:9'
+  default_surfaces: { platform: string; surface: string }[]
+  allowed_surfaces: { platform: string; surface: string }[]
+  execution_path: string
+  execution_available: boolean
+  unavailable_reason: string | null
+  draft_preparation_allowed: boolean
+  requires_parent_spans: boolean
+  max_scene_execution_seconds: number
+  notes: string
+}
+export type ProductionCapabilitiesResponse = {
+  workspace_id: string
+  profile_version: string
+  max_scene_execution_seconds: number
+  legacy: {
+    kind: 'legacy'
+    label: string
+    duration_min_seconds: number
+    duration_max_seconds: number
+    aspect_ratios: ('9:16' | '16:9' | '1:1')[]
+    execution_path: string
+    notes: string
+  }
+  profiles: ProductionProfileCapability[]
+}
 export type CreateVideo = {
   schema_version?: '1.0.0'
   project_id?: string
@@ -228,6 +267,7 @@ export type CreateVideo = {
   speaker_cast?: Record<string, SpeakerCastEntry> | null
   target_duration_seconds: number
   aspect_ratio: '9:16' | '16:9' | '1:1'
+  production_profile?: ProductionProfileSpec | null
   targets?: ProductionTargetInput[]
   quote_id?: string
   quote_hash?: string
@@ -464,6 +504,8 @@ export type ProductionQuote = {
   authorization_status: string; expires_at: string; created_at: string
 }
 export type DeliveryVariant = {
+  campaign_id?: string | null
+  reservation?: {id: string; revision: number; scheduled_at_utc: string; expected_remote_account_id: string; expires_at: string} | null
   id: string; delivery_set_id: string; job_id: string; platform: string; surface: string
   account_id?: string | null; profile_snapshot_hash: string; adaptation_strategy: string; render_fingerprint: string
   media_sha256: string; metadata_sha256: string; width: number; height: number; fps: number; codec: string
@@ -472,9 +514,12 @@ export type DeliveryVariant = {
   metadata: { title?: string; caption?: string; privacy?: string; scheduled_at?: string | null; hashtags?: string[] }
   safe_zone_rules?: { top_pct?: number; bottom_pct?: number; left_pct?: number; right_pct?: number; guidance?: string }
   approvals?: { id: string; decision: string; reviewer_id: string; created_at: string }[]
-  publications?: { id: string; status: string; remote_url?: string | null; error?: unknown }[]
+  publications?: { id: string; status: string; remote_url?: string | null; error?: unknown;
+    distribution?: { overall_status: string; requested_visibility: string | null; observed_visibility: string | null;
+      thumbnail_status: string; next_safe_action: string | null }
+  }[]
   urls?: { media?: string; download?: string; cover?: string | null; captions?: string | null }
-  preview_url?: string; download_url?: string; cover_url?: string | null; captions_url?: string | null
+  preview_url?: string; download_url?: string; cover_url?: string | null; cover_sha256?: string | null; captions_url?: string | null
 }
 export type JobDeliveriesResponse = {
   job_id: string; active_version_id?: string | null

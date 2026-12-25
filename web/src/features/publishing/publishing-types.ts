@@ -2,6 +2,18 @@ import { safeExternal, type Account, type Publication } from "../../lib/api-clie
 import { presentPublishingStatus, type DomainStatusPresentation } from "../../lib/status-presentation";
 
 export interface EnrichedPublication extends Publication {
+  distribution?: {
+    overall_status: string;
+    upload_status: string;
+    processing_status: string;
+    thumbnail_status: string;
+    metadata_status: string;
+    requested_visibility: string | null;
+    observed_visibility: string | null;
+    blocking_reason: string | null;
+    next_safe_action: string | null;
+    redacted_receipt: {publication_id: string; remote_post_id: string | null};
+  };
   version_id?: string;
   review_id?: string;
   account_name?: string;

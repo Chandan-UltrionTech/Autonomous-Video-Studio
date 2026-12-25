@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./browser-checks";
 
 const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -6,6 +6,7 @@ const TINY_PNG = Buffer.from(
 );
 
 async function mockAuth(page: Page, roles: string[] = ["admin", "producer", "reviewer", "publisher"], noSpend = false) {
+  await page.route("**/api/v1/publish-accounts", route => route.fulfill({ json: { data: [] } }));
   await page.route("**/api/v1/me", (route) =>
     route.fulfill({
       status: 200,
@@ -94,16 +95,16 @@ test("an unauthenticated operator can reach and submit the sign-in form by keybo
   );
 
   await page.goto("/");
-  await page.getByLabel("Workspace ID").fill("studio-alpha");
+  await page.getByRole("textbox", {name: "Workspace", exact: true}).fill("studio-alpha");
   await page.getByLabel("Email").fill("operator@studio.test");
   await page.getByLabel("Password", { exact: true }).fill("wrong-password");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  await page.getByRole("button", { name: "Sign in to studio" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
   await expect(page.getByRole("alert")).toContainText("Invalid email or password.");
   // Workspace and email values survive failed login
-  await expect(page.getByLabel("Workspace ID")).toHaveValue("studio-alpha");
+  await expect(page.getByRole("textbox", {name: "Workspace", exact: true})).toHaveValue("studio-alpha");
   await expect(page.getByLabel("Email")).toHaveValue("operator@studio.test");
 });
 
@@ -260,6 +261,7 @@ test("discovery reconnects to the same operation after a lost status request", a
   await page.goto("/create");
   await page.getByRole("radio", { name: /Find an idea for me/ }).click();
   await page.getByRole("button", { name: "Find verified topics" }).click();
+  await expect.poll(() => polls).toBe(1);
   await page.getByRole("button", { name: "Check discovery results" }).click();
   await expect(page.getByText("No source-backed ideas matched this search.")).toBeVisible();
   expect(posts).toBe(1);
@@ -541,7 +543,12 @@ test("mobile reviewer sends exact version SHA-256 digest through confirmation di
   await expect(page.getByText(/remaining budget could not cover frame-based creative review/)).toBeVisible();
   await page.getByRole("button", { name: "Approve this version" }).click();
   await expect(page.getByRole("alertdialog").getByText(verSha)).toBeVisible();
+  // Keep the route fixture alive through the post-review query invalidation.
+  const refresh = page.waitForResponse(response =>
+    Boolean(postedReview) && new URL(response.url()).pathname === "/api/v1/videos/job-rev-1"
+    && response.request().method() === "GET");
   await page.getByRole("button", { name: "Confirm approval" }).click();
+  expect((await refresh).status()).toBe(200);
 
   await expect(page.getByText(/Version approved and locked by SHA-256 checksum/i)).toBeVisible();
   const revPayload = postedReview as Record<string, unknown> | undefined;
@@ -587,7 +594,7 @@ test("signing out returns cleanly to sign-in screen", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your studio" })).toBeVisible();
   await page.getByRole("button", { name: "Workspace and account menu" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Sign in to studio" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 });
 
 test("director chooses a concept and inspects retained review and asset rights", async ({ page }) => {
@@ -595,6 +602,9 @@ test("director chooses a concept and inspects retained review and asset rights",
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     let data: unknown = [];
+    if (route.request().resourceType() === "eventsource") {
+      return route.fulfill({ status: 200, contentType: "text/event-stream", body: ": fixture heartbeat\n\n" });
+    }
     if (path.endsWith("/videos/cp2")) {
       data = { id: "cp2", project_id: "proj-1", display_title: "Fireflies", topic: "Fireflies",
         status: chosen ? "generating" : "awaiting_plan_review", entry_mode: "manual", versions: [], reviews: [], usage: [],
@@ -622,7 +632,7 @@ test("director chooses a concept and inspects retained review and asset rights",
   await expect(page.getByText("Audio unavailable")).toBeVisible();
   await expect(page.getByText("Manim 0.19.0")).toBeVisible();
   await page.getByText("Proposed repairs (1)").click();
-  await expect(page.getByText("0:08–0:13 · motion")).toBeVisible();
+  await expect(page.getByText("0:08 to 0:13 (motion)")).toBeVisible();
   await expect(page.getByText("Time the reveal to the spoken phrase.")).toBeVisible();
   await expect(page.getByText("Estimated cost $0.42 · Critic confidence 90%")).toBeVisible();
   await page.getByText("Compound asset library").click();

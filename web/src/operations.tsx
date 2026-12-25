@@ -139,7 +139,7 @@ export function ConnectionsPage() {
   const renderProviderCard = (provider: Provider) => {
     const connection = connections.data?.find(item => item.provider_id === provider.provider_id)
     const publisher = provider.stage === 'publish'
-    const isLocalSystem = provider.provider_id === 'local_system'
+    const isLocalSystem = provider.provider_id === 'local_system' || provider.provider_id === 'edge_tts'
     const documentation = safeExternal(provider.documentation_url)
     const verification = provider.verification
     const testResult = action.variables?.id === connection?.id && action.variables?.operation === 'test' ? action.data : undefined

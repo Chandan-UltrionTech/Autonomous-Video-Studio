@@ -160,9 +160,243 @@ function milestoneStateFor(
   return "pending";
 }
 
-function buildMilestones(video: VideoDetailPayload): MilestoneItem[] {
+function formatPhaseHint(hint?: string | null): string {
+  switch (hint) {
+    case "setup":
+      return "Setup";
+    case "authoring_scenes":
+      return "Authoring scenes";
+    case "visual_review":
+      return "Visual inspection";
+    case "audio_synthesis":
+      return "Audio synthesis";
+    case "packaging":
+      return "Packaging project";
+    default:
+      return "Working";
+  }
+}
+
+function formatAgentLabel(nodeName: string, agentId: string): string {
+  const map: Record<string, string> = {
+    creative_director: "Creative director",
+    research: "Research",
+    fact_check: "Fact check",
+    reference_continuity: "Continuity check",
+    screenwriting: "Screenwriter",
+    storyboard_planning: "Storyboard",
+    creative_consistency: "Consistency check",
+    audio_direction: "Voiceover & audio",
+    video_coding: "Video coding agent",
+    creative_critic: "Quality critic",
+  };
+  return map[nodeName] || (agentId || nodeName).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+}
+
+function StageRunsList({ runs }: { runs: NonNullable<JobProgressView["stage_runs"]> }) {
+  if (runs.length === 0) return null;
+  return (
+    <ul className="space-y-1.5 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2.5 text-[12px]">
+      {runs.map((r) => {
+        const badgeIntent =
+          r.status === "completed"
+            ? "success"
+            : r.status === "running"
+              ? "info"
+              : r.status === "failed"
+                ? "danger"
+                : "neutral";
+        const dur = r.latency_ms != null ? formatElapsed(Math.max(1, Math.round(r.latency_ms / 1000))) : null;
+        return (
+          <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <Badge intent={badgeIntent}>{r.status}</Badge>
+              <span className="font-medium text-[var(--color-text)]">
+                {formatAgentLabel(r.node_name, r.agent_id)}
+              </span>
+              {r.model ? (
+                <span className="font-mono text-[11px] text-[var(--color-text-muted)]">
+                  {r.model}
+                </span>
+              ) : null}
+              {r.error_code ? (
+                <span className="font-mono text-[11px] text-[var(--color-danger)]">
+                  {r.error_code}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2 text-[11px] tabular-nums text-[var(--color-text-muted)]">
+              {dur ? <span>{dur}</span> : null}
+              {r.actual_cost_usd != null ? <span>{formatUsd(r.actual_cost_usd)}</span> : null}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function buildMilestones(
+  video: VideoDetailPayload,
+  progress?: JobProgressView | null
+): MilestoneItem[] {
   const s = video.status;
   const planDone = STAGE_ORDER.indexOf(s) > STAGE_ORDER.indexOf("awaiting_plan_review");
+  const cp = progress?.coding_progress;
+  const rp = progress?.render_progress;
+  const allRuns = progress?.stage_runs ?? [];
+  const np = progress?.narration_progress;
+
+  const researchRuns = allRuns.filter((r) =>
+    ["researcher", "fact_checker"].includes(r.agent_id)
+  );
+  const scriptRuns = allRuns.filter((r) =>
+    ["director", "reference_continuity", "screenwriter", "storyboard"].includes(r.agent_id)
+  );
+  const audioRuns = allRuns.filter((r) => r.agent_id === "audio_director");
+  const qaRuns = allRuns.filter((r) => r.agent_id === "critic");
+
+  const codingDetail =
+    cp || audioRuns.length > 0 || (np && np.total > 0 && (s === "generating" || s === "rendering" || s === "qa" || s === "awaiting_review")) ? (
+      <div className="space-y-2">
+        {audioRuns.length > 0 ? <StageRunsList runs={audioRuns} /> : null}
+        {np && np.total > 0 && (s === "generating" || s === "rendering" || s === "qa" || s === "awaiting_review") ? (
+          <div className="text-[11px] text-[var(--color-text-muted)]">
+            Narration tracks prepared: <strong className="font-medium text-[var(--color-text)]">{np.completed} of {np.total}</strong>
+          </div>
+        ) : null}
+        {cp && (s === "generating" || s === "rendering" || s === "qa" || s === "awaiting_review" || s === "failed" || s === "blocked_external") ? (
+          <div className="space-y-2.5 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3 text-[12px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <Badge intent={cp.provider_status === "running" ? "info" : cp.provider_status === "idle" ? "success" : "neutral"}>
+                  {formatPhaseHint(cp.phase_hint)}
+                </Badge>
+                <span className="font-medium text-[var(--color-text)] truncate">
+                  {cp.current_action || "Running coding session"}
+                </span>
+              </div>
+              {cp.remote_session_id_suffix ? (
+                <span className="font-mono text-[11px] text-[var(--color-text-muted)]">
+                  Session …{cp.remote_session_id_suffix} ({cp.provider_status || "unknown"})
+                </span>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div>
+                <div className="text-[11px] text-[var(--color-text-muted)]">Active time</div>
+                <div className="font-medium tabular-nums text-[var(--color-text)]">
+                  {cp.active_seconds != null ? formatElapsed(Math.round(cp.active_seconds)) : "—"}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[var(--color-text-muted)]">Estimated spend</div>
+                <div className="font-medium tabular-nums text-[var(--color-text)]">
+                  {cp.estimated_cost_usd != null ? formatUsd(cp.estimated_cost_usd) : "—"}
+                  {cp.budget_usd != null ? (
+                    <span className="font-normal text-[var(--color-text-muted)]"> / {formatUsd(cp.budget_usd)}</span>
+                  ) : null}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[var(--color-text-muted)]">Output tokens</div>
+                <div className="font-medium tabular-nums text-[var(--color-text)]">
+                  {cp.output_tokens != null ? cp.output_tokens.toLocaleString() : "—"}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[var(--color-text-muted)]">Tool calls</div>
+                <div className="font-medium tabular-nums text-[var(--color-text)]">
+                  {cp.tool_calls_count != null ? cp.tool_calls_count : "—"}
+                </div>
+              </div>
+            </div>
+
+            {cp.last_event_at ? (
+              <div className="text-[11px] text-[var(--color-text-muted)]">
+                Last remote update: {formatRelativeTime(cp.last_event_at)} ({formatDateTime(cp.last_event_at)})
+              </div>
+            ) : cp.updated_at ? (
+              <div className="text-[11px] text-[var(--color-text-muted)]">
+                Last polled: {formatRelativeTime(cp.updated_at)}
+              </div>
+            ) : null}
+
+            {cp.files_touched && cp.files_touched.length > 0 ? (
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
+                  Files created / updated ({cp.files_touched.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {cp.files_touched.slice(-12).map((file) => (
+                    <span
+                      key={file}
+                      className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--color-text)]"
+                    >
+                      {file}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {cp.recent_actions && cp.recent_actions.length > 0 && s === "generating" ? (
+              <div className="space-y-1 border-t border-[var(--color-border)] pt-2">
+                <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
+                  Recent coding steps
+                </div>
+                <ul className="space-y-1">
+                  {cp.recent_actions.slice(0, 6).map((act, idx) => (
+                    <li key={`${act.label}-${idx}`} className="flex items-baseline justify-between gap-2 text-[11px]">
+                      <span className="text-[var(--color-text)]">{act.label}</span>
+                      {act.occurred_at ? (
+                        <span className="shrink-0 text-[var(--color-text-muted)]">{formatRelativeTime(act.occurred_at)}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    ) : undefined;
+
+  const renderDetail =
+    rp && (s === "rendering" || s === "qa" || s === "awaiting_review" || s === "failed") ? (
+      <div className="space-y-2 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3 text-[12px]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium text-[var(--color-text)]">
+            {rp.phase === "starting_renderer"
+              ? "Starting isolated Chromium renderer…"
+              : rp.phase === "encoding"
+                ? "Encoding final MP4 and thumbnail…"
+                : `Rendering frame ${rp.done.toLocaleString()} of ${rp.total.toLocaleString()} (${rp.percent}%)`}
+          </span>
+          <span className="tabular-nums text-[11px] text-[var(--color-text-muted)]">
+            {rp.fps != null && rp.fps > 0 ? `${rp.fps.toFixed(1)} fps` : "Measuring speed…"}
+            {rp.eta_seconds != null && rp.eta_seconds > 0 && s === "rendering"
+              ? ` · ~${formatElapsed(rp.eta_seconds)} left`
+              : ""}
+          </span>
+        </div>
+        <div
+          role="progressbar"
+          aria-valuenow={rp.done}
+          aria-valuemin={0}
+          aria-valuemax={rp.total}
+          aria-label={`Rendered ${rp.done} of ${rp.total} frames`}
+          className="h-2 w-full overflow-hidden rounded-[4px] bg-[var(--color-track-bg)]"
+        >
+          <div
+            className="h-full bg-[var(--color-primary)] transition-all duration-300"
+            style={{ width: `${Math.min(100, Math.max(0, rp.percent))}%` }}
+          />
+        </div>
+      </div>
+    ) : undefined;
+
   return [
     {
       key: "research",
@@ -174,6 +408,7 @@ function buildMilestones(video: VideoDetailPayload): MilestoneItem[] {
           : s === "canceled"
             ? "done"
             : "done",
+      detail: researchRuns.length > 0 ? <StageRunsList runs={researchRuns} /> : undefined,
     },
     {
       key: "script",
@@ -188,24 +423,28 @@ function buildMilestones(video: VideoDetailPayload): MilestoneItem[] {
           : planDone
             ? "done"
             : milestoneStateFor(1, s),
+      detail: scriptRuns.length > 0 ? <StageRunsList runs={scriptRuns} /> : undefined,
     },
     {
       key: "source",
       label: "Video visuals authoring",
       description: "Write scene animation code, transitions, and voiceover tracks.",
       state: milestoneStateFor(2, s),
+      detail: codingDetail,
     },
     {
       key: "render",
       label: "Render MP4 output",
       description: "Compile scenes and mix synchronized narration into video frames.",
       state: milestoneStateFor(3, s),
+      detail: renderDetail,
     },
     {
       key: "qa",
       label: "Quality & playback check",
       description: "Verify video playback, audio levels, framing, and safety rules.",
       state: milestoneStateFor(4, s),
+      detail: qaRuns.length > 0 ? <StageRunsList runs={qaRuns} /> : undefined,
     },
     {
       key: "review",
@@ -273,7 +512,7 @@ export function VideoProductionPage() {
     queryFn: () => getJobProgress(id),
     enabled: Boolean(id),
     initialData: video?.progress,
-    refetchInterval: isActive ? (streamConnected ? 10_000 : 5_000) : false,
+    refetchInterval: isActive ? (streamConnected ? 5_000 : 4_000) : false,
   });
 
   const eventsQuery = useQuery({
@@ -565,7 +804,7 @@ export function VideoProductionPage() {
   const selectedStyle =
     (video.config as { style_id?: string } | undefined)?.style_id;
   const latestThumb = safeMedia(video.thumbnail_url ?? undefined);
-  const milestones = buildMilestones(video);
+  const milestones = buildMilestones(video, progress);
 
   return (
     <div className="space-y-6">

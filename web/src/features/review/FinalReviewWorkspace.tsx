@@ -1,3 +1,4 @@
+import { CutEditor } from "./CutEditor";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -209,6 +210,26 @@ export function FinalReviewWorkspace({
     setDecisionSuccess(null);
   }, [selectedVersion.id]);
 
+  const saveCut = useMutation({
+    mutationFn: (draft: Parameters<React.ComponentProps<typeof CutEditor>["onSaveDraft"]>[0]) => {
+      const id = crypto.randomUUID();
+      return request<{id: string; parent_version_id: string}>(`/versions/${selectedVersion.id}/cuts`, {
+        method: "POST", idempotencyKey: id,
+        body: {
+          child_version_id: id, parent_sha256: selectedVersion.sha256,
+          source_ranges: [{ start_ms: draft.start_ms, end_ms: draft.end_ms }],
+          crop_spec: { mode: draft.crop_mode, target_aspect: "9:16" },
+          caption_decisions: { mode: draft.caption_mode, cues: draft.subtitle ? [{ start_ms: 0, end_ms: 3000, text: draft.subtitle }] : [] }, cta_text: draft.cta_text,
+        },
+      });
+    },
+  });
+  const renderCut = useMutation({
+    mutationFn: (draft: {id: string; parent_version_id: string}) =>
+      request<{job_id: string; version_id: string}>(`/versions/${draft.parent_version_id}/cuts/${draft.id}/render`, {
+        method: "POST", idempotencyKey: draft.id,
+      }),
+  });
   const probe = selectedVersion.qa?.ffprobe as
     | {
         streams?: { codec_type?: string; width?: number; height?: number; r_frame_rate?: string }[];
@@ -573,6 +594,33 @@ export function FinalReviewWorkspace({
             ) : null}
           </Surface>
 
+          {Array.isArray(selectedVersion.provenance?.evidence_pairs) && selectedVersion.provenance.evidence_pairs.map(pair =>
+            <Surface key={pair.span_id} padded="md" className="space-y-2">
+              <h3 className="font-semibold">Recording comparison · {pair.events.join(" · ")}</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {["source", "final"].map(side => {
+                  const seconds = (pair[side+"_in_ms"] + pair[side+"_out_ms"]) / 2000;
+                  const label = (side === "source" ? "Original recording" : "Final video") + " at " + seconds.toFixed(3) + " s";
+                  return <figure key={side}>
+                    <img className="w-full" loading="lazy" alt={label} src={`/api/v1/versions/${encodeURIComponent(selectedVersion.id)}/comparison/${encodeURIComponent(pair.span_id)}/${side}`} />
+                    <figcaption>{label}</figcaption>
+                  </figure>;
+                })}
+              </div>
+            </Surface>)}
+          {probeDuration >= 300 && selectedVersion.id === video.active_version_id && (
+            <fieldset disabled={saveCut.isPending || renderCut.isPending}>
+              <CutEditor videoSrc={videoSrc} duration={Number(probe?.format?.duration)} key={selectedVersion.id} parentVersionId={selectedVersion.id}
+                parentSha256={selectedVersion.sha256} onSaveDraft={(draft) => { renderCut.reset(); saveCut.mutate(draft); }} />
+              {saveCut.data?.parent_version_id === selectedVersion.id && <>
+                <p role="status">Cut draft saved. Rendering requires separate review.</p>
+                {renderCut.data ? <a className="underline" href={`/videos/${renderCut.data.job_id}`}>Inspect child version</a> :
+                  <Button onClick={() => saveCut.data && renderCut.mutate(saveCut.data)}>Render saved cut</Button>}
+                {renderCut.isError && <p role="alert">{renderCut.error.message}</p>}
+              </>}
+              {saveCut.isError && <p role="alert">{saveCut.error.message}</p>}
+            </fieldset>
+          )}
           {/* Script & caption check with direct video seek */}
           {spec && spec.scenes?.length ? (
             <Surface padded="md" className="space-y-3 border-[var(--color-border)]">

@@ -57,6 +57,7 @@ const ROUTE_TITLES: Array<{ prefix: string; title: string; parent?: { label: str
   { prefix: "/review", title: "Needs review" },
   { prefix: "/publishing", title: "Publishing" },
   { prefix: "/autopilot", title: "Autopilot" },
+  { prefix: "/campaigns", title: "Campaign bank" },
   { prefix: "/skills", title: "Skills" },
   { prefix: "/connections/social", title: "Social Accounts", parent: { label: "Connections", to: "/connections/ai" } },
   { prefix: "/connections/ai", title: "AI Models" },
@@ -90,6 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     { to: "/", label: "Home", icon: Home, end: true },
     { to: "/videos", label: "My videos", icon: Video },
     { to: "/projects", label: "Projects", icon: FolderKanban },
+    { to: "/campaigns", label: "Campaign bank", icon: Tag },
     { to: "/review", label: "Needs review", icon: Eye, capability: "review" },
     { to: "/publishing", label: "Publishing", icon: Send, capability: "publish" },
   ];

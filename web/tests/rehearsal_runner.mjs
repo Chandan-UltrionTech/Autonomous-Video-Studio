@@ -14,10 +14,10 @@ try {
     return route.abort();
   });
   await page.goto(origin);
-  await page.getByLabel("Workspace ID").fill(slug);
+  await page.getByLabel("Workspace").fill(slug);
   await page.getByLabel("Email").fill("local@example.test");
   await page.getByLabel("Password", {exact:true}).fill("Local Voice Test 123");
-  await page.getByRole("button", {name:"Sign in to studio"}).click();
+  await page.getByRole("button", {name:"Sign in"}).click();
   await page.getByRole("link", {name:"Open local drafting"}).waitFor();
   await expect(page.getByText("Connect providers", {exact:true})).toHaveCount(0);
   await page.getByRole("link", {name:"Create video"}).first().click();

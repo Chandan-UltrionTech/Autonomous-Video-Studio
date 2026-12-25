@@ -337,6 +337,58 @@ export interface JobProgressView {
     total: number;
     label: string;
   } | null;
+  stage_runs?: Array<{
+    id: string;
+    agent_id: string;
+    node_name: string;
+    status: string;
+    provider?: string | null;
+    model?: string | null;
+    latency_ms?: number | null;
+    actual_cost_usd?: number | null;
+    estimated_cost_usd?: number | null;
+    error_code?: string | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+  }>;
+  narration_progress?: {
+    completed: number;
+    total: number;
+  } | null;
+  coding_progress?: {
+    provider_status?: string | null;
+    phase_hint?: string | null;
+    current_action?: string | null;
+    active_seconds?: number | null;
+    output_tokens?: number | null;
+    cache_read_tokens?: number | null;
+    estimated_cost_usd?: number | null;
+    cost_status?: string | null;
+    budget_usd?: number | null;
+    tool_calls_count?: number | null;
+    recent_events_count?: number | null;
+    files_touched?: string[];
+    recent_actions?: Array<{
+      label: string;
+      phase?: string | null;
+      occurred_at?: string | null;
+    }>;
+    last_event_type?: string | null;
+    last_event_at?: string | null;
+    remote_session_id_suffix?: string | null;
+    deadline_at?: string | null;
+    updated_at?: string | null;
+  } | null;
+  render_progress?: {
+    done: number;
+    total: number;
+    percent: number;
+    phase: string;
+    fps?: number | null;
+    eta_seconds?: number | null;
+    started_at?: string | null;
+    updated_at?: string | null;
+  } | null;
   elapsed_seconds: number | null;
   estimate: {
     min_seconds: number;

@@ -394,6 +394,12 @@ export const PROVIDER_METADATA: Record<string, ProviderMetaInfo> = {
       { key: "model", label: "Preferred model", kind: "text", placeholder: "kokoro" },
     ],
   },
+  edge_tts: {
+    role: "Free Microsoft Edge neural voices (Indian English, US, UK, Hindi) requiring no API key.",
+    setupSteps: ["Edge Neural TTS runs inside the Studio worker with zero API fee. Select an en-IN, en-US, en-GB, or hi-IN neural voice in Step 2."],
+    fields: [],
+    noCredentialsNeeded: true,
+  },
   local_system: {
     role: "Built-in offline fallback speech engine requiring no external keys.",
     setupSteps: ["Local system speech runs automatically inside the Studio worker with zero API cost."],

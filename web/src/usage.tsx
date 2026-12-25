@@ -120,7 +120,7 @@ export function UsagePage() {
         <div className="panel-body stack">
           <div className="form-grid">
             <Field label="Videos per day"><input type="number" min={1} max={100} value={simVideosPerDay} onChange={e => setSimVideosPerDay(Number(e.target.value) || 1)} /></Field>
-            <Field label="Duration (seconds)"><input type="number" min={10} max={180} value={simDuration} onChange={e => setSimDuration(Number(e.target.value) || 30)} /></Field>
+            <Field label="Duration (seconds)"><input type="number" min={3} max={420} value={simDuration} onChange={e => setSimDuration(Number(e.target.value))} /></Field>
             <Field label="Research model">
               <select value={simStage1Model} onChange={e => setSimStage1Model(e.target.value)}>
                 <option value="gpt-5.4-mini">OpenAI gpt-5.4-mini</option>

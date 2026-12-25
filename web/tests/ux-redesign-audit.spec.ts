@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./browser-checks";
 
 const SCREENSHOT_DIR = process.env.AVS_SCREENSHOT_DIR || path.resolve(process.cwd(), "..", "test-results", "ux-screenshots");
 fs.mkdirSync(path.join(SCREENSHOT_DIR, "desktop"), { recursive: true });
@@ -699,6 +699,9 @@ test("UX redesign comprehensive journey, performance N+1, long-wait honesty, Axe
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, "mobile", "05-production-mobile.png"), fullPage: true });
       await page.goto("/connections", { waitUntil: "networkidle" });
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, "mobile", "06-connections-mobile.png"), fullPage: true });
+      await page.goto("/usage", {waitUntil: "networkidle"});
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(392);
+      await page.screenshot({path: path.join(SCREENSHOT_DIR, "mobile", "09-usage-mobile.png"), fullPage: true});
     }
   }
 });

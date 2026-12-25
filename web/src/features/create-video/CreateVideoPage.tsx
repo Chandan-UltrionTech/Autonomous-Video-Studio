@@ -97,6 +97,8 @@ function CreateVideoWizard() {
     submitVideo,
   } = useCreateVideo();
 
+  const recordingShort = state.productionProfile?.kind === "short" && Boolean(state.productionProfile.cleared_asset_hashes?.length);
+  const managedGraph = recordingShort || state.productionProfile?.kind === "long";
   const [styleGalleryOpen, setStyleGalleryOpen] = useState(false);
   const [discoveredTopics, setDiscoveredTopics] = useState<DiscoveryCandidate[]>([]);
   const [discoveryId, setDiscoveryId] = useState<string | null>(null);
@@ -536,7 +538,7 @@ function CreateVideoWizard() {
 
                   <FormField
                     label="Target duration (seconds)"
-                    helper="Supports 3–180s across vertical shorts, standard explainers, and feed clips."
+                    helper="General studio supports 3–180s. Campaign profiles enforce server-returned bounds (30–60s short/cut, 300–420s long)."
                   >
                     {({ id, describedBy }) => (
                       <Input
@@ -544,10 +546,10 @@ function CreateVideoWizard() {
                         aria-describedby={describedBy}
                         type="number"
                         min={3}
-                        max={180}
+                        max={state.productionProfile?.kind === "long" ? 420 : state.productionProfile ? 60 : 180}
                         value={state.targetDurationSeconds}
                         onChange={(e) =>
-                          updateState({ targetDurationSeconds: Math.max(3, Math.min(180, Number(e.target.value) || 30)) })
+                          updateState({ targetDurationSeconds: Number(e.target.value) })
                         }
                       />
                     )}
@@ -812,7 +814,10 @@ function CreateVideoWizard() {
                             onChange={(e) => updateState({ stage2Provider: e.target.value, stage2Model: "" })}
                           >
                             <option value="auto">Automatic choice (workspace default)</option>
-                            {PRODUCTION_PROVIDER_CHOICES.map((p) => (
+                            {managedGraph && !["auto", "openai_agents", "claude_managed"].includes(state.stage2Provider) && (
+                              <option disabled value={state.stage2Provider}>Choose a supported provider</option>
+                            )}
+                            {PRODUCTION_PROVIDER_CHOICES.filter(p => !managedGraph || ["openai_agents","claude_managed"].includes(p.id)).map((p) => (
                               <option key={p.id} value={p.id}>
                                 {p.label}
                               </option>
@@ -861,7 +866,7 @@ function CreateVideoWizard() {
                         {({ id }) => (
                           <SelectNative
                             id={id}
-                            value={state.stage2ExecutionMode}
+                            disabled={managedGraph} value={managedGraph ? "hybrid" : state.stage2ExecutionMode}
                             onChange={(e) =>
                               updateState({
                                 stage2ExecutionMode: e.target.value as "hybrid" | "cloud" | "auto" | "self_hosted",
@@ -921,7 +926,7 @@ function CreateVideoWizard() {
                         {({ id }) => (
                           <SelectNative
                             id={id}
-                            value={state.workflowEngine}
+                            disabled={managedGraph} value={managedGraph ? "langgraph_v1" : state.workflowEngine}
                             onChange={(e) =>
                               updateState({ workflowEngine: e.target.value as "langgraph_v1" | "legacy" })
                             }
@@ -949,7 +954,7 @@ function CreateVideoWizard() {
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label className="inline-flex cursor-pointer items-center gap-2 text-[13px]">
-                        <Switch checked={state.multiAgentStage1} onCheckedChange={(v) => updateState({ multiAgentStage1: v })} />
+                        <Switch disabled={managedGraph} checked={managedGraph ? true : state.multiAgentStage1} onCheckedChange={(v) => updateState({ multiAgentStage1: v })} />
                         <span>Multi-agent research</span>
                       </label>
                       <label className="inline-flex cursor-pointer items-center gap-2 text-[13px]">
@@ -957,7 +962,7 @@ function CreateVideoWizard() {
                         <span>Independent script review (one critic call per draft)</span>
                       </label>
                       <label className="inline-flex cursor-pointer items-center gap-2 text-[13px]">
-                        <Switch checked={state.sceneParallel} onCheckedChange={(v) => updateState({ sceneParallel: v })} />
+                        <Switch disabled={managedGraph} checked={!managedGraph && state.sceneParallel} onCheckedChange={(v) => updateState({ sceneParallel: v })} />
                         <span>Parallel scene authoring</span>
                       </label>
                       <label className="inline-flex cursor-pointer items-center gap-2 text-[13px]">
@@ -973,7 +978,7 @@ function CreateVideoWizard() {
                     <fieldset className="space-y-3 border-t border-[var(--color-border)] pt-3" aria-describedby="cp2-help">
                       <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] font-semibold">
                         <Switch
-                          checked={state.creativeProduction2}
+                          disabled={managedGraph} checked={managedGraph ? true : state.creativeProduction2}
                           onCheckedChange={(v) => updateState({ creativeProduction2: v })}
                           aria-label="Creative Production 2.0"
                         />
@@ -982,7 +987,7 @@ function CreateVideoWizard() {
                       <p id="cp2-help" className="text-[12px] text-[var(--color-text-muted)]">
                         Each extra concept and critic pass is a separate model call included in the quote. Director mode pauses for your concept choice.
                       </p>
-                      {state.creativeProduction2 ? (
+                      {state.creativeProduction2 || managedGraph ? (
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                           <label className="text-[13px]">
                             <span className="mb-1 block">Mode</span>
@@ -1030,18 +1035,20 @@ function CreateVideoWizard() {
                           <label className="space-y-1 text-[13px] sm:col-span-4">
                             <span className="block font-semibold">Production renderer</span>
                             <select className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1.5"
-                              value={state.requiredRuntime}
+                              value={state.productionProfile?.kind === "long" && !["manim","remotion"].includes(state.requiredRuntime)
+                                ? "web_canvas" : state.requiredRuntime}
                               onChange={(e) => updateState({ requiredRuntime: e.target.value as typeof state.requiredRuntime })}>
-                              <option value="auto">Automatic (agent chooses)</option>
+                              <option disabled={state.productionProfile?.kind === "long"} value="auto">Automatic (agent chooses)</option>
                               <option value="manim">Manim (math animation)</option>
                               <option value="remotion">Remotion (motion graphics)</option>
-                              <option value="webgl_three_gsap">Three.js and GSAP (3D)</option>
+                              <option disabled={state.productionProfile?.kind === "long"} value="webgl_three_gsap">Three.js and GSAP (3D)</option>
                               <option value="web_canvas">Web Canvas (2D)</option>
-                              <option value="python_frame">Python frame renderer</option>
+                              <option disabled={state.productionProfile?.kind === "long"} value="python_frame">Python frame renderer</option>
                             </select>
                             <span className="block text-[12px] text-[var(--color-text-muted)]">
-                              A required renderer stops the job if unavailable. Manim, Remotion and 3D require a managed hybrid provider.
-                              Manim and Remotion require parallel scenes off.
+                              {state.productionProfile?.kind === "long"
+                                ? "Web Canvas is the chapter default. Manim and Remotion require verified isolated images."
+                                : "A required renderer stops the job if unavailable. Manim, Remotion and 3D require a managed hybrid provider. Manim and Remotion require parallel scenes off."}
                             </span>
                           </label>
                           <div className="space-y-1 sm:col-span-4">
