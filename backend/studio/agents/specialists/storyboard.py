@@ -69,8 +69,23 @@ def _shot_partitions(raw_shots, start: int, end: int):
     # Historical saved single-shot output can omit the new timing field.
     if len(raw_shots) == 1 and durations == [None]:
         durations = [span]
-    if any(type(duration) is not int or duration <= 0 for duration in durations) or sum(durations) != span:
+    if any(type(duration) is not int or duration <= 0 for duration in durations) or not durations or span < len(durations):
         raise Error("SPEC_INVALID", "Shot durations must be positive and cover the exact scene interval.", 422)
+    total = sum(durations)
+    if total != span:
+        # Deterministically reconcile minor LLM frame-arithmetic drift (e.g. off-by-1 rounding)
+        # so valid multi-shot plans preserve relative pacing and sum exactly to the scene span.
+        scaled = [max(1, int(round(d * span / total))) for d in durations]
+        diff = span - sum(scaled)
+        if diff > 0:
+            order = sorted(range(len(scaled)), key=lambda i: scaled[i], reverse=True)
+            for idx in range(diff):
+                scaled[order[idx % len(order)]] += 1
+        elif diff < 0:
+            for _ in range(-diff):
+                candidate = max((i for i, v in enumerate(scaled) if v > 1), key=lambda i: scaled[i])
+                scaled[candidate] -= 1
+        durations = scaled
     for raw, duration in zip(raw_shots, durations, strict=True):
         yield raw, start, duration
         start += duration
@@ -160,7 +175,7 @@ def translate_to_video_spec_and_brief(
         },
     }
     facts_dict = {"topic": ledger.topic, "sources": ledger.sources}
-    fiction = job.applied.get("evidence_policy") == "fiction"
+    fiction = job.applied.get("evidence_policy") in {"fiction", "supplied_script"}
     allow_silent_scenes = job.applied.get("creative_direction_version") == CREATIVE_DIRECTION_VERSION
     validated_spec = validate(raw_spec, facts_dict, fixed, evidence_required=not fiction,
                               allow_silent_scenes=allow_silent_scenes, narration_expected=render.get("narration", True))

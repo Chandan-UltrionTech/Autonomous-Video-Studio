@@ -6,6 +6,7 @@ from typing import Any
 
 from ..contracts import AgentModelOverride, AgentModelPolicy
 from .capabilities import validate_agent_model_capability
+from .registry import SPECIALIST_CONTRACTS
 
 CREATIVE_ROLES = (
     "director",
@@ -48,7 +49,10 @@ def resolve_agent_model_policy(
         )
         max_cost = override.max_cost_usd if override and override.max_cost_usd is not None else default_max_cost_usd
         max_retries = override.max_retries if override else 2
-        timeout_seconds = override.timeout_seconds if override else 180
+        if override and "timeout_seconds" in override.model_fields_set:
+            timeout_seconds = override.timeout_seconds
+        else:
+            timeout_seconds = SPECIALIST_CONTRACTS["video_coder"].timeout_seconds if role in CODING_ROLES else 180
         fallback_models = list(override.fallback_models) if override else []
 
         caps = validate_agent_model_capability(

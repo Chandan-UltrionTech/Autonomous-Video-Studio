@@ -100,7 +100,7 @@ SPECIALIST_CONTRACTS: dict[AgentRoleId, AgentContract] = {
             "source-code-rendering",
         ],
         max_budget_usd=5.00,
-        timeout_seconds=900,
+        timeout_seconds=1800,
         max_retries=2,
     ),
     "audio_director": AgentContract(

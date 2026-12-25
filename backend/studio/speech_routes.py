@@ -161,7 +161,7 @@ def register_speech(app, conf, Actor):
                 target_providers = [
                     c["provider_id"]
                     for c in caps
-                    if c["provider_id"] == "local_system" or c.get("status") == "ready" or c.get("credential_source")
+                    if c["provider_id"] in {"local_system", "edge_tts"} or c.get("status") == "ready" or c.get("credential_source")
                 ]
 
             voices: list[dict[str, Any]] = []

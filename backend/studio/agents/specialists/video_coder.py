@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from math import ceil, floor
 from pathlib import Path
 from time import monotonic, sleep
@@ -15,6 +16,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import select
 
+from ... import shutdown
 from ...coding_continuation import BUDGET_EXCEEDED
 from ...coding_usage import checkpoint_session_usage
 from ...connections import resolve
@@ -31,10 +33,11 @@ from ...reference_delivery import reference_delivery_plan
 from ...skills_registry import coding_resource_summary, coding_skill_manifest
 from ...skills_service import coding_skill_resources, require_pinned_skill_access
 from ...storage import artifact_path, file_hash, store_file
+from ...workflow import job_event
 from ..contracts import ContinuityBible, CreativeBible, ShotPlan, ShotSpec
 from ..events import emit_graph_event
 from ..runtime import AgentRuntime
-from ..services.artifact_store import save_creative_artifact
+from ..services.artifact_store import checkpoint_program_plan, save_creative_artifact
 from ..services.licensed_assets import licensed_coding_assets
 from ..services.preview_render import can_route_preview_repair, render_studio_preview
 from ..services.scene_scheduler import (
@@ -91,14 +94,38 @@ def _revision_sources(conf, job: Job, repair_error: str | None) -> dict[str, str
     return {}
 
 
-def _wait_for_coding_driver(driver, creds: dict, remote_id: str, timeout_seconds: int, *, budget_grace_until: str = "") -> dict[str, Any]:
-    deadline = monotonic() + max(30, timeout_seconds)
+def _wait_for_coding_driver(
+    driver, creds: dict, remote_id: str, timeout_seconds: float, *, budget_grace_until: str = "",
+    project_deadline: bool = False, on_activity: Callable[..., None] | None = None,
+) -> dict[str, Any]:
+    deadline = monotonic() + max(0 if project_deadline else 30, timeout_seconds)
+    previous_activity = None
+    previous_telemetry = None
+    last_emit = 0.0
     while True:
+        if shutdown.draining:
+            raise shutdown.WorkerDraining()
         status = driver.poll_execution(creds, remote_id)
+        activity = status.get("events")
+        telemetry = status.get("telemetry")
+        now_m = monotonic()
+        if on_activity and (
+            (activity and activity != previous_activity)
+            or (telemetry and telemetry != previous_telemetry and (now_m - last_emit >= 12.0 or (previous_telemetry or {}).get("current_action") != telemetry.get("current_action") or (previous_telemetry or {}).get("phase_hint") != telemetry.get("phase_hint")))
+        ):
+            try:
+                on_activity(activity or [], telemetry)
+            except TypeError:
+                on_activity(activity or [])
+            previous_activity = activity
+            previous_telemetry = telemetry
+            last_emit = now_m
         waiting_for_budget = status.get("error_code") == "REMOTE_SESSION_BUDGET_EXCEEDED" and budget_grace_until > now()
         if status["status"] != "running" and not waiting_for_budget:
             return status
-        if monotonic() >= deadline:
+        if monotonic() >= deadline and not (project_deadline and waiting_for_budget):
+            if project_deadline:
+                raise Error("TIMEOUT", "The coding session did not report completion before its time limit. Retry to check the saved session.", 504)
             raise Error("TIMEOUT", "The coding session exceeded its step timeout.", 504, True)
         sleep(0.5 if driver.provider_id == "self_managed_openai" else 2.0)
 
@@ -323,8 +350,16 @@ def run_video_coder(
             prior_hash=job.stage2_connection_hash,
         )
         managed_cp2 = execution.get("graph_version") == "3.0.0" and provider in {"openai_agents", "claude_managed"}
+        long_program = (job.config.get("production_profile") or {}).get("kind") == "long"
+        motion_program = False
+        if long_program:
+            if not managed_cp2:
+                raise Error("RUNTIME_NOT_READY", "Long programs require a managed Graph 3 provider.", 503)
+            engine = require_chapter_runtime((job.applied.get("cp2") or {}).get("committed_runtime") or {},
+                                             dynamic_renderer_status()["web_canvas_ready"])
+            motion_program = engine in ("manim", "remotion")
         if managed_cp2:
-            scene_parallel = False
+            scene_parallel = long_program and not motion_program
             licensed_assets = licensed_coding_assets(conf, session, job, workspace_files=True)
         elif not job.remote_id and not job.dispatch_attempted and provider in {"openai_agents", "claude_managed", "self_managed_openai"} and not scene_parallel:
             licensed_assets = licensed_coding_assets(conf, session, job)
@@ -342,6 +377,9 @@ def run_video_coder(
         effort = job.applied.get("langgraph_managed_effort", effort)
     else:
         submission_model, effort = driver.resolve_config(creds, requested_model, effort)
+
+    job_timeout = int((job.config or {}).get("generation", {}).get("timeout_seconds", 1800))
+    timeout = min(job_timeout, selection.get("timeout_seconds", job_timeout))
 
     # Record coding intent before external submission
     with db(conf, write=True) as session:
@@ -388,18 +426,26 @@ def run_video_coder(
                 "managed_attempt_committed_cents": budget_cents,
                 "managed_submission_model": submission_model,
                 "managed_started_at": now(),
+                "langgraph_coding_deadline_at": (
+                    (utcnow() + timedelta(seconds=timeout)).isoformat() if provider == "claude_managed" and not managed_cp2 else None
+                ),
                 "managed_usage_id": None,
+                "provider_activity": [],
             }
         job = row
 
     # Scene-parallel mode when explicitly enabled and web_canvas is ready
-    if scene_parallel and not dynamic_renderer_status()["web_canvas_ready"] and task.target_scene_ids:
+    scene_ready = scene_parallel and dynamic_renderer_status()["web_canvas_ready"]
+    if scene_parallel and not scene_ready and (
+        task.target_scene_ids or (job.config.get("production_profile") or {}).get("kind") == "long"
+    ):
         raise Error("RUNTIME_NOT_READY", "Scene regeneration requires the isolated web renderer.", 503)
-    if scene_parallel and dynamic_renderer_status()["web_canvas_ready"]:
+    if scene_ready:
         return _run_scene_parallel_coding_and_render(
             conf,
             runtime=runtime,
             job=job,
+            workspace_inputs={"licensed_assets": licensed_assets, "skill_resources": skill_resources} if managed_cp2 else None,
             driver=driver,
             creds=creds,
             provider=provider,
@@ -414,6 +460,13 @@ def run_video_coder(
             target_scene_ids=task.target_scene_ids or None,
             repair_error=repair_error,
         )
+
+    if motion_program:
+        refs = {obs["asset_id"]: obs.get("sha256", "") for obs in job.applied.get("reference_observations", [])}
+        program = chapter_plan(job, job.spec, job.applied["render"], refs)
+        checkpoint_program_plan(conf, runtime, program.to_dict())
+        work_dir.mkdir(parents=True, exist_ok=True)
+        (work_dir / "program-plan.json").write_bytes(canonical(program.to_dict()))
 
     # Standard full-project CodingAgentDriver path (preserves existing managed + self-managed contract)
     started = time.monotonic()
@@ -439,7 +492,7 @@ def run_video_coder(
         "provider_model_id": submission_model or _default_coding_model(provider),
         "requested_settings": job.config,
         # Critic transcripts and billing receipts stay local. Repair guidance travels separately.
-        "applied_settings": {k: v for k, v in job.applied.items() if not k.startswith("native_review_")},
+        "applied_settings": {k: v for k, v in job.applied.items() if k != "campaign_logo" and not k.startswith("native_review_")},
         "target_format": job.applied.get("render"),
         "music_enabled": (job.applied.get("render") or {}).get("music", "auto") != "off",
         "caption_enabled": (job.applied.get("render") or {}).get("caption", True),
@@ -552,10 +605,64 @@ def run_video_coder(
             with db(conf, write=True) as session:
                 row = runtime.require_active_job(session)
                 row.applied = row.applied | {"managed_pending_limit_cents": None, "managed_resume_grace_until": grace_until}
-        job_timeout = int((job.config or {}).get("generation", {}).get("timeout_seconds", 600))
         if not managed_cp2:
-            status = _wait_for_coding_driver(driver, creds, remote_id, min(job_timeout, selection.get("timeout_seconds", job_timeout)),
-                                         budget_grace_until=grace_until)
+            def record_activity(activity: list[str], telemetry: dict[str, Any] | None = None) -> None:
+                with db(conf, write=True) as session:
+                    row = runtime.require_active_job(session)
+                    if row.attempt_ref != attempt_ref:
+                        raise Error("LEASE_LOST", "Coding attempt changed before progress persistence.")
+                    updates: dict[str, Any] = {}
+                    prev_tel = row.applied.get("provider_telemetry") or {}
+                    prev_act = row.applied.get("provider_activity") or []
+                    if activity and activity != prev_act:
+                        updates["provider_activity"] = activity
+                    if isinstance(telemetry, dict):
+                        merged_tel = telemetry | {
+                            "remote_session_id_suffix": remote_id[-8:] if remote_id else None,
+                            "updated_at": now(),
+                        }
+                        if merged_tel != prev_tel:
+                            updates["provider_telemetry"] = merged_tel
+                        action = telemetry.get("current_action")
+                        phase = telemetry.get("phase_hint")
+                        if action and (action != prev_tel.get("current_action") or phase != prev_tel.get("phase_hint")):
+                            phase_label = (phase or "authoring").replace("_", " ").capitalize()
+                            job_event(
+                                session,
+                                row,
+                                action[:240],
+                                display_title=f"Coding agent: {phase_label}",
+                                summary=action[:240],
+                                stage="video_coding",
+                                production_run_id=runtime.production_run_id,
+                                agent_run_id=agent_run_id,
+                            )
+                    elif activity and activity != prev_act:
+                        job_event(
+                            session,
+                            row,
+                            activity[0][:240],
+                            display_title="Coding agent update",
+                            summary=activity[0][:240],
+                            stage="video_coding",
+                            production_run_id=runtime.production_run_id,
+                            agent_run_id=agent_run_id,
+                        )
+                    if updates:
+                        row.applied = row.applied | updates
+
+            deadline = job.applied.get("langgraph_coding_deadline_at")
+            remaining = (datetime.fromisoformat(deadline) - utcnow()).total_seconds() if deadline else timeout
+            if deadline and remaining < 60:
+                refreshed = (utcnow() + timedelta(seconds=timeout)).isoformat()
+                with db(conf, write=True) as session:
+                    row = runtime.require_active_job(session)
+                    row.applied = row.applied | {"langgraph_coding_deadline_at": refreshed}
+                remaining = timeout
+            status = _wait_for_coding_driver(
+                driver, creds, remote_id, remaining, budget_grace_until=grace_until,
+                project_deadline=bool(deadline), on_activity=record_activity,
+            )
         usage_info = status.get("usage") or {}
         completed = status["status"] == "completed"
         with db(conf, write=True) as session:
@@ -616,6 +723,8 @@ def run_video_coder(
 
             locked = (job.applied.get("cp2") or {}).get("committed_runtime") or {}
             required_reads = validate_runtime_package(locked, validated_manifest, project_entries)
+            if motion_program:
+                validate_motion_chapters(job.spec, project_entries)
         licensed_list = licensed_assets.get("assets") or []
         if licensed_list:
             by_sha = {item["sha256"]: item for item in licensed_list}
@@ -694,9 +803,61 @@ def run_video_coder(
                          agent_run_id=agent_run_id, stage="video_coding", display_title="Rendering preview",
                          summary=f"Checking {motion_lock['runtime']} animation and audio before the final render.")
 
+    render_started_monotonic = time.monotonic()
+    render_started_iso = now()
+    last_render_state = {"done": -1, "pct_bucket": -1, "sent": 0.0}
+    total_expected_frames = max(1, round(float((job.spec or {}).get("duration_target_seconds", 45)) * int(options.get("fps") or 30)))
+
+    def report_render_progress(done: int, total: int) -> None:
+        nonlocal last_render_state
+        now_m = time.monotonic()
+        total_safe = max(1, int(total or total_expected_frames))
+        done_safe = max(0, min(int(done), total_safe))
+        pct = int(done_safe * 100 / total_safe)
+        bucket = 25 * (pct // 25)
+        should_write = (
+            done_safe == 0
+            or done_safe >= total_safe
+            or (now_m - last_render_state["sent"] >= 2.0 and done_safe != last_render_state["done"])
+        )
+        if not should_write:
+            return
+        elapsed = max(0.001, now_m - render_started_monotonic)
+        fps_measured = round(done_safe / elapsed, 2) if done_safe > 0 and elapsed >= 1.0 else None
+        eta_seconds = (
+            int(round((total_safe - done_safe) / fps_measured))
+            if fps_measured and fps_measured > 0 and done_safe < total_safe
+            else 0 if done_safe >= total_safe else None
+        )
+        with db(conf, write=True) as session:
+            row = runtime.require_active_job(session)
+            row.applied = row.applied | {
+                "render_progress": {
+                    "done": done_safe,
+                    "total": total_safe,
+                    "percent": pct,
+                    "phase": "encoding" if done_safe >= total_safe else "rendering_frames",
+                    "fps": fps_measured,
+                    "eta_seconds": eta_seconds,
+                    "started_at": render_started_iso,
+                    "updated_at": now(),
+                }
+            }
+            if bucket in (25, 50, 75) and bucket > last_render_state["pct_bucket"]:
+                job_event(
+                    session,
+                    row,
+                    f"Rendered {done_safe} of {total_safe} frames ({pct}%).",
+                    display_title=f"Rendering frames ({pct}%)",
+                    summary=f"Rendered {done_safe} of {total_safe} frames" + (f" at {fps_measured:.1f} fps." if fps_measured else "."),
+                    stage="rendering",
+                    production_run_id=runtime.production_run_id,
+                    agent_run_id=agent_run_id,
+                )
+        last_render_state = {"done": done_safe, "pct_bucket": max(last_render_state["pct_bucket"], bucket), "sent": now_m}
+
     def motion_progress(done, total):
-        with db(conf) as session:
-            runtime.require_active_job(session)
+        report_render_progress(done, total)
 
     stems_dir = work_dir / "broker_stems" / "assets" / "audio"
     with db(conf) as session:
@@ -733,19 +894,56 @@ def run_video_coder(
         emit_graph_event(conf, job_id=job.id, production_run_id=runtime.production_run_id,
                          agent_run_id=agent_run_id, stage="video_coding", display_title="Rendering full resolution",
                          summary=f"Preview passed. Rendering {options['width']} × {options['height']} at {options['fps']} fps.")
+    recording_options = {}
+    if job.applied.get("recording_plan"):
+        from ...demo_evidence import cleared_recordings
+
+        with db(conf) as session:
+            records = cleared_recordings(session, conf, job.workspace_id, job.id)
+        if not records:
+            raise Error("EVIDENCE_REQUIRED", "Recording lineage is unavailable.", 409)
+        recording_options["cleared_recordings"] = records
+    with db(conf, write=True) as session:
+        row = runtime.require_active_job(session)
+        if row.status == "generating":
+            from ...workflow import transition
+
+            transition(session, row, "rendering", f"Source project verified ({len(validated_manifest['generated_source_files'])} files); starting isolated {validated_manifest['runtime']['engine']} render.")
+        row.applied = row.applied | {
+            "render_progress": {
+                "done": 0,
+                "total": total_expected_frames,
+                "percent": 0,
+                "phase": "starting_renderer",
+                "fps": None,
+                "eta_seconds": None,
+                "started_at": render_started_iso,
+                "updated_at": now(),
+            }
+        }
     render_res = render_authored_project(
         job.spec,
         canonical(validated_manifest),
         payloads["project.zip"],
         render_out,
+        **recording_options,
+        campaign_logo=job.applied.get("campaign_logo"),
         options=options,
         motion_lock=motion_lock,
         motion_cache=conf.data_dir / "motion-cache" / job.workspace_id / job.id,
-        on_progress=motion_progress if motion_lock else None,
+        on_progress=motion_progress,
         asset_inventory=inventory,
         stems_dir=stems_dir if stems_dir.is_dir() else None,
         cloud_mp4_bytes=payloads.get("video.mp4"),
     )
+    if motion_program:
+        if not render_res["qa"].get("passed"):
+            raise Error("QA_FAILED", "Long motion master failed QA.", 422)
+        with db(conf, write=True) as session:
+            if runtime.require_active_job(session, fence=True).attempt_ref != attempt_ref:
+                raise Error("LEASE_LOST", "Program attempt changed before promotion.", 409)
+        for name in ("program-plan.json", "agent_project.zip", "production-manifest.json"):
+            (render_out / name).write_bytes((work_dir / name).read_bytes())
     if not required_reads.issubset(render_res["qa"].get("browser_read_sha256", [])):
         raise Error("RUNTIME_LOCKED", "Browser did not read every committed WebGL library.", 409)
     if managed_cp2:
@@ -771,11 +969,78 @@ def run_video_coder(
     }
 
 
+def require_chapter_runtime(lock, ready):
+    from ...production_profiles import CHAPTER_RUNTIMES, long_execution_enabled
+
+    engine = lock.get("runtime")
+    if not long_execution_enabled() or engine not in CHAPTER_RUNTIMES:
+        raise Error("RUNTIME_NOT_READY", "Enable an isolated chapter runtime.", 503)
+    if engine in ("manim", "remotion"):
+        from ...runtime_adapters import preflight_required_runtime
+
+        if not (lock.get("probe") or {}).get("image"):
+            raise Error("RUNTIME_NOT_READY", "Missing pinned chapter image.", 503)
+        probe = preflight_required_runtime({"required_runtime": engine})
+        if probe.evidence.get("image") != lock["probe"]["image"]:
+            raise Error("RUNTIME_LOCKED", "The chapter image changed after planning.", 409)
+    elif not ready:
+        raise Error("RUNTIME_NOT_READY", "Web Canvas is unavailable.", 503)
+    return engine
+
+
+def chapter_plan(job, spec, render_opts, ref_hashes):
+    from ...program_plan import build_program_plan
+
+    try:
+        program = build_program_plan(
+            program_id=job.id, fps=render_opts["fps"], width=render_opts["width"], height=render_opts["height"],
+            expected_total_ms=job.config["target_duration_seconds"] * 1000,
+            raw_chapters=[{
+                "chapter_id": scene["id"],
+                "start_ms": round(scene["start_seconds"] * 1000),
+                "end_ms": round(scene["end_seconds"] * 1000),
+                "source_beats": [scene["id"]],
+                "narration_text": str(scene.get("narration", "")),
+                "asset_hashes": sorted(ref_hashes.values()),
+                "settings": render_opts,
+            } for scene in spec["scenes"]],
+        )
+    except (KeyError, ValueError, TypeError) as exc:
+        raise Error("PROGRAM_INVALID", "Resolve the long program timeline before authoring.", 422) from exc
+    for scene in spec["scenes"]:
+        chapter_spec(spec, scene)
+    return program
+
+
+def validate_motion_chapters(spec, entries):
+    from ...media.scene_motion import scene_ids
+
+    if "avs-scenes.json" not in entries or scene_ids(entries["avs-scenes.json"]) != [
+        scene["id"] for scene in spec["scenes"]
+    ]:
+        raise Error("SOURCE_UNVERIFIED", "Long motion projects require one ordered source per chapter.", 422)
+    for scene in spec["scenes"]:
+        chapter_spec(spec, scene)
+
+
+def chapter_spec(spec: dict, scene: dict) -> dict:
+    """Rebase one authored chapter without extending or truncating the master."""
+    duration = float(scene["end_seconds"]) - float(scene["start_seconds"])
+    if not 0.5 <= duration <= 180:
+        raise Error("PROGRAM_INVALID", "Chapter duration must be between 0.5 and 180 seconds.", 422)
+    return {
+        **spec,
+        "duration_target_seconds": duration,
+        "scenes": [{**scene, "start_seconds": 0.0, "end_seconds": duration}],
+    }
+
+
 def _run_scene_parallel_coding_and_render(
     conf,
     *,
     runtime: AgentRuntime,
     job: Job,
+    workspace_inputs: dict | None = None,
     driver,
     creds: dict,
     provider: str,
@@ -797,6 +1062,13 @@ def _run_scene_parallel_coding_and_render(
     shot_dict = shot_plan.model_dump(mode="json")
     shots_by_scene = group_scene_shots(shot_dict["shots"])
     screenplay_payload = {"scenes": spec.get("scenes", [])}
+    program = None
+    plan_id = None
+    if (job.config.get("production_profile") or {}).get("kind") == "long":
+        program = chapter_plan(job, spec, render_opts, ref_hashes)
+        plan_id = checkpoint_program_plan(conf, runtime, program.to_dict())
+        work_dir.mkdir(parents=True, exist_ok=True)
+        (work_dir / "program-plan.json").write_bytes(canonical(program.to_dict()))
     budget_per_scene = job.applied["managed_budget_cents"] // len(screenplay_payload["scenes"])
     if budget_per_scene < 1:
         raise Error("QUOTA_EXCEEDED", "The remaining budget cannot fund all requested scene sessions.", 402)
@@ -851,7 +1123,10 @@ def _run_scene_parallel_coding_and_render(
                 conf, production_run_id=runtime.production_run_id, scene_id=sid, stage="coding",
                 status="running", increment_attempt=True,
             )
-            scene_attempt_ref = str(uuid5(NAMESPACE_URL, f"avs:scene:{attempt_ref}:{sid}"))
+            namespace = f"avs:scene:{attempt_ref}:{sid}"
+            if workspace_inputs is not None:
+                namespace += ":" + fingerprint
+            scene_attempt_ref = str(uuid5(NAMESPACE_URL, namespace))
             scene_brief = _scene_prompt_brief(
                 job=job, scene=scene, shot=shot, creative_bible=creative_bible, continuity=continuity,
             )
@@ -870,11 +1145,7 @@ def _run_scene_parallel_coding_and_render(
                     raise Error("ARTIFACT_INVALID", "The previous scene source failed its hash check.")
                 _, entries = validate_project_bundle(source.payload["manifest"], archive.read_bytes())
                 previous_sources = prior_text_sources(entries)
-            single_scene_spec = {
-                **spec,
-                "duration_target_seconds": max(0.5, float(scene["end_seconds"]) - float(scene["start_seconds"])),
-                "scenes": [{**scene, "start_seconds": 0.0, "end_seconds": max(0.5, float(scene["end_seconds"]) - float(scene["start_seconds"]))}],
-            }
+            single_scene_spec = chapter_spec(spec, scene)
             scene_settings = {
                 "schema_version": "2.0.0",
                 "job_id": job.id,
@@ -890,22 +1161,32 @@ def _run_scene_parallel_coding_and_render(
                 model=submission_model, reasoning_effort=effort,
             )
             try:
-                remote_id, usage = _scene_operation(
-                    conf, runtime, job, driver=driver, creds=creds, provider=provider, model=submission_model,
-                    attempt_ref=scene_attempt_ref,
-                    inputs={
-                        "spec": single_scene_spec, "research": job.research, "brief": scene_brief,
-                        "settings": scene_settings, "asset_inventory": {"assets": []},
-                        "skills_manifest": coding_skill_manifest(job.applied.get("skills_manifest") or {}),
-                        "prior_sources": previous_sources,
-                        "reference_observations": [
-                            obs for obs in job.applied.get("reference_observations", [])
-                            if obs["asset_id"] in contract["reference_bindings"]
-                        ],
-                        "budget_cents": budget_per_scene, "reasoning_effort": effort,
-                    },
-                )
-                payloads = driver.collect_outputs(creds, remote_id)
+                inputs = {
+                    "spec": single_scene_spec, "research": job.research, "brief": scene_brief,
+                    "settings": scene_settings, "asset_inventory": {"assets": []},
+                    "skills_manifest": coding_skill_manifest(job.applied.get("skills_manifest") or {}),
+                    "prior_sources": previous_sources,
+                    "reference_observations": [
+                        obs for obs in job.applied.get("reference_observations", [])
+                        if obs["asset_id"] in contract["reference_bindings"]
+                    ],
+                    "budget_cents": budget_per_scene, "reasoning_effort": effort,
+                }
+                if workspace_inputs is not None:
+                    from ...workspace.production import produce
+
+                    inputs.update(workspace_inputs, container_size="small")
+                    remote_id, status, payloads = produce(
+                        conf, runtime, job, attempt_ref, provider, creds, inputs, submission_model,
+                        chapter_attempt=scene_attempt_ref,
+                    )
+                    usage = status["usage"]
+                else:
+                    remote_id, usage = _scene_operation(
+                        conf, runtime, job, driver=driver, creds=creds, provider=provider, model=submission_model,
+                        attempt_ref=scene_attempt_ref, inputs=inputs,
+                    )
+                    payloads = driver.collect_outputs(creds, remote_id)
                 raw_manifest = json.loads(payloads["production-manifest.json"])
                 if raw_manifest.get("remote_session_id") in {None, "", "SESSION_ID_PENDING", "unknown"}:
                     raw_manifest["remote_session_id"] = remote_id
@@ -916,6 +1197,10 @@ def _run_scene_parallel_coding_and_render(
                     expected_brief_sha256=scene_settings["director_brief_sha256"],
                     expected_provider_id=provider,
                 )
+                if workspace_inputs is not None:
+                    from ...runtime_adapters import validate_runtime_package
+
+                    validate_runtime_package(job.applied["cp2"]["committed_runtime"], scene_manifest, entries)
                 if scene_manifest["runtime"]["engine"] != "web_canvas" or "src/scenes/scene.js" not in entries:
                     raise Error("SOURCE_UNVERIFIED", "The scene must export its renderer from src/scenes/scene.js.", 422)
                 storage_key = f"{job.workspace_id}/{uid()}"
@@ -926,6 +1211,7 @@ def _run_scene_parallel_coding_and_render(
                     conf, workspace_id=job.workspace_id, project_id=job.project_id, job_id=job.id,
                     production_run_id=runtime.production_run_id, agent_run_id=agent_run_id, scene_id=sid,
                     artifact_type="scene_source_task", storage_key=storage_key,
+                    upstream_dependencies=[(plan_id, "program_plan")] if plan_id else None,
                     payload={"scene_id": sid, "remote_id": remote_id, "fingerprint": fingerprint,
                              "source_sha256": sha, "manifest": scene_manifest},
                     producer_agent="video_coder",
@@ -966,7 +1252,7 @@ def _run_scene_parallel_coding_and_render(
         job_id=job.id,
         production_run_id=runtime.production_run_id,
         scene_jobs=scene_render_jobs,
-        max_workers=2,
+        max_workers=1 if program else 2,
         failed_scenes_out=scene_qa_failures,
     )
     with db(conf, write=True) as session:
@@ -980,6 +1266,9 @@ def _run_scene_parallel_coding_and_render(
             for op in operations if op.request_snapshot.get("coding_attempt") == attempt_ref
         )
         committed = row.applied["managed_attempt_committed_cents"]
+        if workspace_inputs is not None:
+            # Workspace turns are accounted separately. Never free their reservation as an empty legacy ledger.
+            settled_cents = committed
         row.applied = row.applied | {
             "managed_reserved_cents": row.applied["managed_reserved_cents"] - committed + settled_cents,
             "managed_attempt_committed_cents": settled_cents,
@@ -1074,7 +1363,25 @@ def _run_scene_parallel_coding_and_render(
     with db(conf) as session:
         latest_job = session.get(Job, job.id) or job
     exec_mode = (latest_job.config or {}).get("stage2", {}).get("execution_mode") or "hybrid"
-    if latest_job.applied.get("storyboard_wire_version") == "2.0" or options.get("preview_profile"):
+    preserved = None
+    if program:
+        from ...media.program_assembly import join_scene_visuals
+
+        with db(conf) as session:
+            runtime.require_active_job(session)
+        if len(rendered_scenes) != len(program.chapters):
+            raise Error("PROGRAM_INCOMPLETE", "One or more required scenes are missing.", 422)
+        media = {}
+        for result in rendered_scenes:
+            if not result["storage_key"].startswith(f"{job.workspace_id}/"):
+                raise Error("SOURCE_UNVERIFIED", "Scene belongs to another workspace.", 403)
+            media[result["scene_id"]] = {
+                "path": artifact_path(conf, result["storage_key"]), "sha256": result["sha256"],
+            }
+        preserved = join_scene_visuals(program, media, work_dir / f"visuals-{uid()}")
+        with db(conf) as session:
+            runtime.require_active_job(session)
+    if program or latest_job.applied.get("storyboard_wire_version") == "2.0" or options.get("preview_profile"):
         preview_res = render_studio_preview(
             conf,
             runtime,
@@ -1087,6 +1394,7 @@ def _run_scene_parallel_coding_and_render(
             source_artifacts=[render_job["source_artifact_id"] for render_job in scene_render_jobs],
             execution_mode=exec_mode,
             scene_parallel=True,
+            **({"scene_visuals": preserved} if preserved else {}),
             permit_repair_on_failure=True,
         )
         if not preview_res["passed"]:
@@ -1101,15 +1409,29 @@ def _run_scene_parallel_coding_and_render(
                 "preview_failed": True,
                 "rendered_scenes": rendered_scenes,
             }
+    staging = work_dir / f".pending-{uid()}" if program else render_out
     render_res = render_authored_project(
         spec,
         canonical(combined_manifest),
         combined_zip,
-        render_out,
+        staging,
+        **({"preserved_visuals": preserved} if preserved else {}),
+        campaign_logo=job.applied.get("campaign_logo"),
         options=options,
         asset_inventory=inventory,
         stems_dir=stems_dir if stems_dir.is_dir() else None,
     )
+    if program:
+        if not render_res["qa"].get("passed"):
+            raise Error("QA_FAILED", "Long program failed final media validation.", 422)
+        (staging / "agent_project.zip").write_bytes(combined_zip)
+        (staging / "production-manifest.json").write_bytes(canonical(combined_manifest))
+        (staging / "program-plan.json").write_bytes(canonical(program.to_dict()))
+        with db(conf, write=True) as session:
+            active = runtime.require_active_job(session, fence=True)
+            if active.attempt_ref != attempt_ref:
+                raise Error("LEASE_LOST", "Program attempt changed before master promotion.", 409)
+            staging.rename(render_out)
     emit_graph_event(
         conf,
         job_id=job.id,

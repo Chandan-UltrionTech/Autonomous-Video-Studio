@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from .. import shutdown
 from ..connections import resolve
 from ..contracts import Error, digest
 from ..db import (
@@ -205,6 +206,11 @@ class AgentRuntime:
             {k: s[k] for k in ("id", "version", "state", "sha256", "package_id", "required") if s.get(k) is not None}
             for s in skill_info["delivered"]
         ]
+        # Anthropic adaptive thinking shares max_tokens with the final structured JSON.
+        # Reserve enough headroom so medium/high effort turns do not truncate at stop_reason=max_tokens.
+        if provider == "anthropic" and role_cfg.get("reasoning_effort"):
+            floor = 16384 if role == "storyboard" else 12288 if role == "screenwriter" else 6144
+            max_output_tokens = min(max(max_output_tokens, floor), 32768)
         settings: dict[str, Any] = {"max_output_tokens": max_output_tokens}
         if role_cfg.get("reasoning_effort") is not None:
             settings["reasoning_effort"] = role_cfg["reasoning_effort"]
@@ -256,9 +262,12 @@ class AgentRuntime:
                 saved = operation.result_metadata
                 return saved["agent_run_id"], saved["spec"], saved["model_metadata"]
             if operation and operation.state in {"dispatching", "unknown"}:
-                raise Error("REMOTE_SUBMISSION_UNKNOWN", "A specialist request has an unknown provider outcome. Reconcile it before retrying.")
+                raise Error("REMOTE_SUBMISSION_UNKNOWN", f"{role} has no confirmed response from {provider}. Check provider records before retrying.")
             if operation and operation.state == "failed":
                 raise Error("SPEC_INVALID", "The provider's saved response did not satisfy the specialist contract.", 422)
+
+        if shutdown.draining:
+            raise shutdown.WorkerDraining()
 
         est_input_tokens = context.manifest["estimated_input_tokens"]
         est_usd = (
@@ -402,6 +411,14 @@ class AgentRuntime:
             return agent_run_id, res["spec"], metadata
         except (ProviderError, Error) as exc:
             latency_ms = int((time.monotonic() - started) * 1000)
+            failed_usage = exc.usage if isinstance(exc, ProviderError) and isinstance(exc.usage, dict) else None
+            failed_req_id = exc.request_id if isinstance(exc, ProviderError) else None
+            failed_usd = None
+            if failed_usage:
+                in_tok = failed_usage.get("input_tokens")
+                out_tok = failed_usage.get("output_tokens")
+                if prices and isinstance(in_tok, int) and isinstance(out_tok, int):
+                    failed_usd = round((in_tok * prices[0] + out_tok * prices[1]) / 1_000_000.0, 6)
             if operation_id is not None:
                 with db(self.conf, write=True) as session:
                     row = session.get(ProviderOperation, operation_id)
@@ -413,12 +430,57 @@ class AgentRuntime:
                         row.state = "failed"
                     else:
                         row.state = "unknown"
+                    if failed_req_id:
+                        row.remote_operation_id = failed_req_id
+                    if failed_usage:
+                        row.cost_basis = "estimated" if failed_usd is not None else "unavailable"
+                        session.add(
+                            Usage(
+                                workspace_id=self.workspace_id,
+                                project_id=self.project_id,
+                                job_id=self.job_id,
+                                operation_id=operation_id,
+                                provider=provider,
+                                model=model,
+                                stage=f"agent_{role}",
+                                metrics=failed_usage | {
+                                    "request_id": failed_req_id,
+                                    "agent_run_id": agent_run_id,
+                                    "production_run_id": self.production_run_id,
+                                    "outcome": "failed",
+                                },
+                                amount=failed_usd,
+                                basis="estimated" if failed_usd is not None else "unavailable",
+                            )
+                        )
+                        from ..finance import record_or_reconcile_billable_event, usd_to_micro
+
+                        record_or_reconcile_billable_event(
+                            session,
+                            workspace_id=self.workspace_id,
+                            project_id=self.project_id,
+                            job_id=self.job_id,
+                            operation_id=operation_id,
+                            target_id=None,
+                            provider=provider,
+                            model=model,
+                            stage=f"agent_{role}",
+                            event_key=f"op:{operation_id}",
+                            provider_request_id=failed_req_id,
+                            usage_metrics=failed_usage,
+                            cost_micro_usd=usd_to_micro(failed_usd) if failed_usd is not None else None,
+                            cost_basis="observed_estimate" if failed_usd is not None else "unavailable",
+                            allocation_scope="shared",
+                            state="failed",
+                        )
                     row.error, row.updated_at = {"code": exc.code}, now()
             self.finish_agent_run(
                 agent_run_id,
                 status="failed",
                 tool_calls=[tool_name],
+                usage=failed_usage,
                 estimated_cost_usd=est_usd,
+                actual_cost_usd=failed_usd,
                 latency_ms=latency_ms,
                 provider=provider,
                 model=model,

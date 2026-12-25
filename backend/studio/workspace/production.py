@@ -85,7 +85,7 @@ def _read(conf, job, sid, result):
     return files
 
 
-def produce(conf, runtime, job, attempt, provider, creds, inputs, model):
+def produce(conf, runtime, job, attempt, provider, creds, inputs, model, *, chapter_attempt=None):
     execution = job.config.get("execution") or {}
     policy = WorkspacePolicy(**{k: v for k, v in execution.items() if k in WorkspacePolicy.model_fields})
     with db(conf, write=True) as session:
@@ -116,7 +116,7 @@ def produce(conf, runtime, job, attempt, provider, creds, inputs, model):
 
     for recovery in range(2):
         sid = service.open_session(conf, workspace_id=job.workspace_id, job_id=job.id,
-                                   attempt_ref=digest([attempt, recovery]), provider_id=provider, policy=policy,
+                                   attempt_ref=digest([chapter_attempt or attempt, recovery]), provider_id=provider, policy=policy,
                                    capability=capability, production_run_id=runtime.production_run_id)
         with db(conf) as session:
             ws = session.get(WorkspaceSession, sid)

@@ -192,8 +192,6 @@ def _claude(http, model, prompt, schema, max_tokens, effort, tier, instructions)
             "output_config": output_config,
         },
     )
-    if response.get("stop_reason") != "end_turn":
-        raise ProviderError("Claude did not complete the structured response.", "SPEC_INVALID")
     usage = _tokens(
         response.get("usage") or {},
         {
@@ -203,6 +201,14 @@ def _claude(http, model, prompt, schema, max_tokens, effort, tier, instructions)
             "cache_write_input_tokens": "cache_creation_input_tokens",
         },
     )
+    stop_reason = response.get("stop_reason")
+    if stop_reason != "end_turn":
+        raise ProviderError(
+            f"Claude did not complete the structured response (stop_reason={stop_reason or 'missing'}).",
+            "SPEC_INVALID",
+            usage=usage,
+            request_id=request_id,
+        )
     return response.get("content", []), "text", response.get("model"), usage, request_id
 
 

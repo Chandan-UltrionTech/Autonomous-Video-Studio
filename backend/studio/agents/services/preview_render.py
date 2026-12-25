@@ -115,6 +115,7 @@ def render_studio_preview(
     execution_mode: str | None = None,
     cloud_mp4_bytes: bytes | None = None,
     scene_parallel: bool = False,
+    scene_visuals: tuple[Path, Path] | None = None,
     permit_repair_on_failure: bool = False,
 ) -> dict[str, Any]:
     mode = str(execution_mode or (job.config or {}).get("stage2", {}).get("execution_mode") or "hybrid")
@@ -122,6 +123,15 @@ def render_studio_preview(
         raise Error("PREVIEW_ROUTE_UNSUPPORTED", f"Preview execution mode '{mode}' is unsupported.", 422)
 
     profile = str(options.get("preset") or (job.config or {}).get("generation", {}).get("preset") or "balanced")
+    recording_options = {}
+    if job.applied.get("recording_plan"):
+        from ...demo_evidence import cleared_recordings
+
+        with db(conf) as session:
+            records = cleared_recordings(session, conf, job.workspace_id, job.id)
+        if not records or mode == "cloud":
+            raise Error("EVIDENCE_REQUIRED", "Recording previews require a verified hybrid render.", 409)
+        recording_options["cleared_recordings"] = records
     settings = preview_settings(options, profile=profile)
     effective_path = (
         "scene_parallel"
@@ -130,12 +140,15 @@ def render_studio_preview(
     )
     identity = digest({
         "source": manifest["source_artifact_sha256"],
+        "campaign_logo_sha256": (job.applied.get("campaign_logo") or {}).get("sha256"),
         "runtime": manifest["runtime"],
         "runtime_lock": (job.applied.get("cp2") or {}).get("committed_runtime"),
         "spec": manifest["video_spec_sha256"],
         "attempt": manifest["attempt_id"],
         "inventory": inventory,
         "settings": settings,
+        **({"recording_plan": job.applied["recording_plan"]} if recording_options else {}),
+        **({"verified_visuals": file_hash(scene_visuals[0])} if scene_visuals else {}),
         "execution_path": effective_path,
     })
     with db(conf) as session:
@@ -164,6 +177,10 @@ def render_studio_preview(
             if mode == "cloud" and cloud_mp4_bytes:
                 cloud_path = tmp / "cloud.mp4"
                 cloud_path.write_bytes(cloud_mp4_bytes)
+                if job.applied.get("campaign_logo"):
+                    from ...portrait import overlay_brand
+
+                    overlay_brand(cloud_path, job.applied["campaign_logo"])
                 qa_report = validate_video(
                     cloud_path,
                     options | {"codec": options.get("codec", "h264")},
@@ -182,12 +199,20 @@ def render_studio_preview(
                     with db(conf) as session:
                         runtime.require_active_job(session)
 
+                reuse = {}
+                if scene_visuals:
+                    scaled = tmp / "program-preview.mp4"
+                    _transcode_cloud_preview(scene_visuals[0], scaled, settings)
+                    reuse["preserved_visuals"] = (scaled, scene_visuals[1])
                 result = render_authored_project(
                     job.spec,
                     canonical(manifest),
                     archive,
                     tmp,
                     options=settings,
+                    **reuse,
+                    **recording_options,
+                    campaign_logo=job.applied.get("campaign_logo"),
                     motion_lock=(job.applied.get("cp2") or {}).get("committed_runtime"),
                     motion_cache=conf.data_dir / "motion-cache" / job.workspace_id / job.id,
                     on_progress=check_preview_lease if manifest["runtime"]["engine"] in {"manim", "remotion"} else None,

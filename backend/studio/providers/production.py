@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -551,6 +552,208 @@ def _usage(record: dict, provider_id: str) -> dict:
     return output
 
 
+_SENSITIVE_TEXT_RE = re.compile(
+    r"(sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+|ANTHROPIC_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY|x-api-key|password\s*[:=]|secret\s*[:=])",
+    re.IGNORECASE,
+)
+
+
+def _safe_rel_path(raw: str | None) -> str | None:
+    if not isinstance(raw, str) or not raw.strip() or "\\" in raw:
+        return None
+    text = raw.strip()
+    if ".." in PurePosixPath(text).parts:
+        return None
+    for prefix in ("/mnt/session/uploads/job-input/", "/mnt/session/outputs/", "/workspace/outputs/", "/workspace/"):
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+    if text.startswith("/work/"):
+        parts = text.split("/", 3)
+        if len(parts) == 4:
+            text = parts[3]
+        elif len(parts) == 3:
+            text = parts[2]
+    text = text.lstrip("/")
+    if not text or len(text) > 120 or _SENSITIVE_TEXT_RE.search(text):
+        return None
+    low = text.lower()
+    if any(tok in low for tok in (".env", "secret", "credential", "id_rsa", "token")):
+        return None
+    return text
+
+
+def _classify_bash_action(command: str | None) -> tuple[str, str]:
+    cmd = (command or "").lower()
+    if "project.zip" in cmd or "production-manifest" in cmd or "zip " in cmd or "zipfile" in cmd:
+        return "packaging", "Packaging project.zip and production manifest"
+    if "audio_gen.py" in cmd or "music.wav" in cmd or "sfx.wav" in cmd:
+        return "audio_synthesis", "Synthesizing audio stems (audio_gen.py)"
+    if "sheet" in cmd or "shots.py" in cmd or "pil" in cmd or "image.new" in cmd:
+        return "visual_review", "Rendering visual contact sheet for inspection"
+    if "node --check" in cmd or "py_compile" in cmd or "deterministic" in cmd:
+        return "visual_review", "Checking syntax and deterministic rendering"
+    if "ffmpeg" in cmd or "ffprobe" in cmd:
+        return "packaging", "Validating media streams with ffmpeg"
+    if any(tok in cmd for tok in ("ls ", "find ", "cat ", "head ", "tail ", "wc ")):
+        return "setup", "Inspecting workspace files"
+    return "authoring_scenes", "Running sandbox build command"
+
+
+def _extract_agent_message_text(event: dict) -> str | None:
+    raw = event.get("content")
+    text = ""
+    if isinstance(raw, str):
+        text = raw
+    elif isinstance(raw, list):
+        parts = []
+        for item in raw:
+            if isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+            elif isinstance(item, str):
+                parts.append(item)
+        text = " ".join(parts)
+    elif isinstance(event.get("message"), str):
+        text = event["message"]
+    text = " ".join(text.split())
+    if not text or _SENSITIVE_TEXT_RE.search(text):
+        return None
+    return text[:140] + ("…" if len(text) > 140 else "")
+
+
+def _summarize_claude_telemetry(record: dict, history: list[dict], usage_out: dict) -> tuple[list[str], dict]:
+    """Build secret-safe, human-readable progress activity and structured telemetry from Claude events."""
+    files_touched: list[str] = []
+    seen_files: set[str] = set()
+    recent_actions: list[dict] = []
+    seen_action_labels: set[str] = set()
+    tool_calls_count = 0
+    current_action: str | None = None
+    phase_hint: str | None = None
+    last_event_type: str | None = None
+    last_event_at: str | None = None
+
+    for event in history:
+        etype = event.get("type")
+        if last_event_type is None and isinstance(etype, str):
+            last_event_type = etype
+            raw_ts = event.get("created_at") or event.get("timestamp")
+            if isinstance(raw_ts, str):
+                last_event_at = raw_ts
+        action_label: str | None = None
+        action_phase: str | None = None
+        if etype == "agent.tool_use":
+            tool_calls_count += 1
+            tname = str(event.get("name") or "").lower()
+            tinput = event.get("input") if isinstance(event.get("input"), dict) else {}
+            if tname == "write":
+                rel = _safe_rel_path(tinput.get("file_path") or tinput.get("path"))
+                if rel:
+                    if rel not in seen_files and len(files_touched) < 20:
+                        seen_files.add(rel)
+                        files_touched.append(rel)
+                    low = rel.lower()
+                    if "audio_gen" in low:
+                        action_phase = "audio_synthesis"
+                    elif "manifest" in low or "build-log" in low or "readme" in low:
+                        action_phase = "packaging"
+                    else:
+                        action_phase = "authoring_scenes"
+                    action_label = f"Writing {rel}"
+                else:
+                    action_phase, action_label = "authoring_scenes", "Writing project source file"
+            elif tname == "read":
+                rel = _safe_rel_path(tinput.get("file_path") or tinput.get("path"))
+                if rel:
+                    low = rel.lower()
+                    if low.endswith((".png", ".jpg", ".jpeg", ".webp")) or "sheet" in low or "shot" in low:
+                        action_phase = "visual_review"
+                        action_label = f"Inspecting {rel}"
+                    else:
+                        action_phase = "setup"
+                        action_label = f"Reading {rel}"
+                else:
+                    action_phase, action_label = "setup", "Reading project file"
+            elif tname == "bash":
+                action_phase, action_label = _classify_bash_action(
+                    tinput.get("command") if isinstance(tinput.get("command"), str) else ""
+                )
+            else:
+                action_phase = "authoring_scenes"
+                action_label = f"Running tool {tname}" if tname else "Running sandbox tool"
+        elif etype == "agent.message":
+            msg = _extract_agent_message_text(event)
+            if msg:
+                action_label = msg
+                action_phase = phase_hint or "authoring_scenes"
+        elif etype == "agent.thinking" and current_action is None:
+            current_action = "Planning next coding step"
+        elif etype == "session.status_rescheduled":
+            action_label = "Recovering session after temporary issue"
+            action_phase = "setup"
+        elif etype == "session.error":
+            action_label = "Session reported an error event"
+
+        if action_label:
+            if current_action is None:
+                current_action = action_label
+            if phase_hint is None and action_phase:
+                phase_hint = action_phase
+            if action_label not in seen_action_labels and len(recent_actions) < 8:
+                seen_action_labels.add(action_label)
+                raw_ts = event.get("created_at") or event.get("timestamp")
+                recent_actions.append(
+                    {
+                        "label": action_label,
+                        "phase": action_phase or phase_hint or "authoring_scenes",
+                        "occurred_at": raw_ts if isinstance(raw_ts, str) else None,
+                    }
+                )
+
+    if phase_hint is None:
+        if any(f.endswith((".js", ".html", ".css")) for f in files_touched):
+            phase_hint = "authoring_scenes"
+        else:
+            phase_hint = "setup"
+    if current_action is None:
+        current_action = "Setting up coding sandbox" if phase_hint == "setup" else "Authoring video code"
+
+    raw_usage = record.get("usage") if isinstance(record.get("usage"), dict) else {}
+    active_seconds = raw_usage.get("active_seconds")
+    if not isinstance(active_seconds, (int, float)):
+        active_seconds = None
+    output_tokens = raw_usage.get("output_tokens") if isinstance(raw_usage.get("output_tokens"), int) else None
+    cache_read = (
+        raw_usage.get("cache_read_input_tokens")
+        if isinstance(raw_usage.get("cache_read_input_tokens"), int)
+        else None
+    )
+
+    activity_strings = [item["label"] for item in recent_actions]
+    if not activity_strings:
+        activity_strings = [
+            _CLAUDE_ACTIVITY[event["type"]] for event in history if event.get("type") in _CLAUDE_ACTIVITY
+        ]
+        activity_strings = list(dict.fromkeys(activity_strings))[:8]
+
+    telemetry = {
+        "provider_status": record.get("status") if isinstance(record.get("status"), str) else "running",
+        "phase_hint": phase_hint,
+        "current_action": current_action,
+        "active_seconds": round(float(active_seconds), 1) if active_seconds is not None else None,
+        "output_tokens": output_tokens,
+        "cache_read_tokens": cache_read,
+        "estimated_cost_usd": usage_out.get("provider_cost_usd"),
+        "cost_status": usage_out.get("cost_status"),
+        "tool_calls_count": tool_calls_count,
+        "recent_events_count": len(history),
+        "files_touched": list(reversed(files_touched))[-20:],
+        "recent_actions": recent_actions,
+        "last_event_type": last_event_type,
+        "last_event_at": last_event_at,
+    }
+    return activity_strings, telemetry
+
+
 def poll(provider_id: str, credentials: dict, remote_id: str) -> dict:
     _require_managed(provider_id)
     remote_id = path_segment(remote_id, "session ID")
@@ -558,6 +761,7 @@ def poll(provider_id: str, credentials: dict, remote_id: str) -> dict:
         if provider_id == "openai_agents":
             path = f"agents/sessions/{remote_id}"
             record, _ = request(http, "GET", path)
+            usage_out = _usage(record, provider_id)
             state = record.get("status")
             if state in {"failed", "budget_reached", "requires_action"}:
                 failures = {
@@ -569,10 +773,27 @@ def poll(provider_id: str, credentials: dict, remote_id: str) -> dict:
                 return {
                     "status": "failed",
                     "events": [message],
+                    "telemetry": {
+                        "provider_status": str(state),
+                        "phase_hint": "packaging" if state == "budget_reached" else "authoring_scenes",
+                        "current_action": message,
+                        "active_seconds": None,
+                        "output_tokens": None,
+                        "cache_read_tokens": None,
+                        "estimated_cost_usd": usage_out.get("provider_cost_usd"),
+                        "cost_status": usage_out.get("cost_status"),
+                        "tool_calls_count": None,
+                        "recent_events_count": None,
+                        "files_touched": [],
+                        "recent_actions": [{"label": message, "phase": "setup", "occurred_at": record.get("updated_at")}],
+                        "last_event_type": f"session.{state}",
+                        "last_event_at": record.get("updated_at") if isinstance(record.get("updated_at"), str) else None,
+                    },
                     "error_code": code,
-                    "usage": _usage(record, provider_id),
+                    "usage": usage_out,
                 }
             turn = _latest_openai_turn(http, path)
+            turn_status = str(turn.get("status") or "provisioning")
             status, event = _OPENAI_TURN_EVENTS.get(
                 turn.get("status"),
                 (
@@ -586,10 +807,34 @@ def poll(provider_id: str, credentials: dict, remote_id: str) -> dict:
                 error_code, event = _OPENAI_TURN_FAILURES.get(
                     str(err.get("code") if isinstance(err, dict) else ""), ("REMOTE_EXECUTION_FAILED", event),
                 )
+            phase_hint = (
+                "setup"
+                if turn_status in {"queued", "provisioning", "waiting"}
+                else "packaging"
+                if status == "completed"
+                else "authoring_scenes"
+            )
+            last_ts = turn.get("updated_at") or turn.get("created_at") or record.get("updated_at")
             return {
                 "status": status,
                 "events": [event],
-                "usage": _usage(record, provider_id),
+                "telemetry": {
+                    "provider_status": str(state or ("idle" if status == "completed" else "running")),
+                    "phase_hint": phase_hint,
+                    "current_action": event,
+                    "active_seconds": None,
+                    "output_tokens": None,
+                    "cache_read_tokens": None,
+                    "estimated_cost_usd": usage_out.get("provider_cost_usd"),
+                    "cost_status": usage_out.get("cost_status"),
+                    "tool_calls_count": None,
+                    "recent_events_count": None,
+                    "files_touched": [],
+                    "recent_actions": [{"label": event, "phase": phase_hint, "occurred_at": last_ts if isinstance(last_ts, str) else None}],
+                    "last_event_type": f"turn.{turn_status}",
+                    "last_event_at": last_ts if isinstance(last_ts, str) else None,
+                },
+                "usage": usage_out,
                 "turn_id": turn.get("id"),
                 "error_code": error_code,
             }
@@ -598,9 +843,8 @@ def poll(provider_id: str, credentials: dict, remote_id: str) -> dict:
         snapshot, _ = request(http, "GET", f"{path}/events", params={"limit": 50, "order": "desc"})
         history = snapshot.get("data", [])
         state = record.get("status")
-        activity = list(
-            dict.fromkeys(_CLAUDE_ACTIVITY[event["type"]] for event in history if event.get("type") in _CLAUDE_ACTIVITY)
-        )[:8]
+        usage_out = _usage(record, provider_id)
+        activity, telemetry = _summarize_claude_telemetry(record, history, usage_out)
         status = "running"
         error_code = None
         if state == "terminated":
@@ -621,26 +865,31 @@ def poll(provider_id: str, credentials: dict, remote_id: str) -> dict:
                     if interruption.get("type") == "user.interrupt" and interruption.get("processed_at")
                     else "completed"
                 )
-                activity.insert(
-                    0,
+                msg = (
                     "Claude confirmed the interrupt."
                     if status == "canceled"
-                    else "Claude recorded an end-turn outcome.",
+                    else "Claude finished authoring and packaging the project."
                 )
+                activity.insert(0, msg)
+                telemetry["current_action"] = msg
+                if status == "completed":
+                    telemetry["phase_hint"] = "packaging"
             elif reason == "budget_reached":
                 status = "failed"
                 error_code = "REMOTE_SESSION_BUDGET_EXCEEDED"
-                activity.insert(0, "The Claude session paused at its spending limit. Its project files remain in the session.")
+                msg = "The Claude session paused at its spending limit. Its project files remain in the session."
+                activity.insert(0, msg)
+                telemetry["current_action"] = msg
             elif reason is not None:
                 status = "failed"
-                activity.insert(
-                    0,
-                    "Claude stopped without a completed turn. Check provider entitlement, budget and required actions.",
-                )
+                msg = "Claude stopped without a completed turn. Check provider entitlement, budget and required actions."
+                activity.insert(0, msg)
+                telemetry["current_action"] = msg
         return {
             "status": status,
             "events": activity,
-            "usage": _usage(record, provider_id),
+            "telemetry": telemetry,
+            "usage": usage_out,
             "error_code": error_code,
         }
 

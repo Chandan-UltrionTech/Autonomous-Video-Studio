@@ -188,11 +188,17 @@ write_tone(d / 'sfx.wav', a.duration, 880.0, 2600.0)
     manifest = _manifest_for(files, archive)
     manifest["job_id"] = spec["job_id"]
 
+    from studio.portrait import canonical_logo
+
+    from tests.campaign_fixture import contrast_probe
+
+    logo = canonical_logo("Ultrion Tech", contrast_probe())
     res = render_authored_project(
         spec,
         manifest,
         archive,
         tmp_path / "out1",
+        campaign_logo=logo,
         options={"width": 360, "height": 640, "fps": 12, "narration": False, "music": "original"},
     )
     assert res["qa"]["passed"], res["qa"]
@@ -203,6 +209,10 @@ write_tone(d / 'sfx.wav', a.duration, 880.0, 2600.0)
     # Re-render from saved project.zip without Stage 1/2
     rebuilt = rerender_authored_project(res["files"]["project"], tmp_path / "out2")
     assert rebuilt["qa"]["passed"], rebuilt["qa"]
+    assert rebuilt["qa"]["campaign_logo_sha256"] == res["qa"]["campaign_logo_sha256"] == logo["sha256"]
+
+
+
 def test_generated_python_requires_isolated_runtime(tmp_path, monkeypatch):
     monkeypatch.delenv("STUDIO_PYTHON_SANDBOX_IMAGE", raising=False)
     (tmp_path / "main.py").write_text("raise SystemExit(0)", encoding="utf-8")

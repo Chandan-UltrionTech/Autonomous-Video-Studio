@@ -9,6 +9,7 @@ from typing import Any
 from .http import ProviderError
 from .speech import OpenAIRealtimeAdapter
 from .speech_base import SpeechAdapter
+from .speech_edge import EdgeTTSAdapter
 from .speech_elevenlabs import ElevenLabsAdapter
 from .speech_extra import AzureSpeechAdapter, CartesiaAdapter, DeepgramAdapter, is_speech_provider_enabled
 from .speech_gemini import GeminiTTSAdapter
@@ -22,6 +23,7 @@ _ADAPTERS: dict[str, SpeechAdapter] = {
     "cartesia": CartesiaAdapter(),
     "deepgram": DeepgramAdapter(),
     "self_hosted_kokoro": SelfHostedKokoroAdapter(),
+    "edge_tts": EdgeTTSAdapter(),
     "local_system": LocalSystemSpeechAdapter(),
 }
 
@@ -60,7 +62,7 @@ def get_speech_adapter(provider_id: str) -> SpeechAdapter:
 def speech_env_credentials(conf, session, workspace_id: str, provider_id: str) -> dict[str, Any]:
     from ..db import Workspace
 
-    if provider_id in {"local_system", "self_hosted_kokoro"}:
+    if provider_id in {"local_system", "self_hosted_kokoro", "edge_tts"}:
         return {}
     organization = session.get(Workspace, workspace_id)
     if not conf.environment_workspace or not organization or organization.slug != conf.environment_workspace:
@@ -115,7 +117,7 @@ def resolve_speech_credentials(
     from ..workflow import scoped
 
     get_speech_adapter(provider_id)
-    if provider_id == "local_system":
+    if provider_id in {"local_system", "edge_tts"}:
         return provider_id, None, {}, "local"
 
     if connection_id and connection_id != "environment":
@@ -174,7 +176,7 @@ def speech_capability_list(session, conf, workspace_id: str) -> list[dict[str, A
             })
             continue
 
-        if provider_id == "local_system":
+        if provider_id in {"local_system", "edge_tts"}:
             meta = speech_readiness(provider_id, {}, probe=True)
             result.append(base | meta | {"connection_id": None, "credential_source": "local"})
             continue

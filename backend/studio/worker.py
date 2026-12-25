@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import os
+import signal
 import sqlite3
 import threading
 from datetime import datetime, timedelta
@@ -15,7 +16,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from studio import spending
 
-from . import providers
+from . import providers, shutdown
 from .autopilot import ranked_topics, schedule
 from .capacity import (
     GLOBAL_MAX_CONCURRENT_JOBS,
@@ -293,6 +294,8 @@ class Worker:
                     "cancellation_requested": self.cancel,
                 }[known_status]
                 handler(job)
+        except shutdown.WorkerDraining:
+            LOGGER.info("Leaving job %s at its last durable checkpoint for restart.", job_id)
         except (Error, providers.ProviderError) as problem:
             self.fail(job_id, self._effective_known_status(job_id, known_status), problem)
         except (ValueError, OSError, RuntimeError) as problem:
@@ -1610,7 +1613,8 @@ def main():
     watch_source = not arguments.once and os.getenv("STUDIO_DISABLE_STALE_RELOAD_EXIT") != "1"
     if arguments.publisher:
         from . import instagram, youtube
-    while True:
+    signal.signal(signal.SIGTERM, shutdown.request_shutdown)
+    while not shutdown.draining:
         if not arguments.once and monotonic() >= stale_check_at:
             stale_check_at = monotonic() + 5
             if worker.schema_drifted():
@@ -1634,6 +1638,8 @@ def main():
                 if monotonic() >= interval:
                     schedule(conf)
                     interval = monotonic() + 20
+                if shutdown.draining:
+                    return
                 worked = (
                     (prefer_discovery and (process_paid_intelligence(conf) or process_skill_source(conf) or process_discovery(conf)))
                     or process_pending_delivery(conf) or worker.process_one()

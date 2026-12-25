@@ -165,6 +165,19 @@ def test_fault_injection_ambiguous_dispatch_idempotent_billable_and_midjob_skill
     policy = {"director": {"provider": "openai", "model": "gpt-4o-mini"}}
     schema = {"type": "object", "properties": {"visual_language": {"type": "string"}, "color_palette": {"type": "array"}}}
 
+    from studio import shutdown
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutdown, "draining", False)
+        shutdown.request_shutdown(15, None)
+        with pytest.raises(shutdown.WorkerDraining):
+            rt.invoke_structured_specialist(
+                role="director", node_name="creative_director", policy=policy,
+                prompt="Create direction for ocean telemetry.", output_schema=schema,
+                tool_name="write_creative_bible",
+            )
+        assert not calls
+
     # First run completes cleanly and writes 1 ProviderOperation + 1 BillableEvent + AgentRun with pinned skill SHA-256
     ar_id, spec1, _ = rt.invoke_structured_specialist(
         role="director",

@@ -201,6 +201,7 @@ def preflight_required_runtime(execution):
         raise Error("UNSUPPORTED_CAPABILITY", f"Required runtime {required} unavailable: {detail}", 409)
     if required in {"manim", "remotion"} and not isolated_runtime():
         raise Error("UNSUPPORTED_CAPABILITY", "The required motion renderer lacks runsc isolation.", 409)
+    return probe
 
 
 def commit_runtime(plan: dict, probes: dict[str, ProbeResult]) -> dict:
@@ -328,7 +329,10 @@ def render_manim(project_dir: Path, scene_class: str, out_dir: Path, *, width=64
         script = (f"set -e; mkdir -p /tmp/p && tar -xf - -C /tmp/p && cd /tmp/p && "
                   f"manim render -q l --format mp4 -r {int(width)},{int(height)} --fps {int(fps)} "
                   f"--media_dir /tmp/media --disable_caching scene.py {scene_class} >/tmp/log 2>&1 || "
-                  f"(cat /tmp/log >&2; exit 3); f=$(find /tmp/media -name '*.mp4' | head -n1); cat \"$f\"")
+                  f"(cat /tmp/log >&2; exit 3); "
+                  # Manim also emits one partial MP4 per animation. Require a single final scene.
+                  f"set -- /tmp/media/videos/scene/*/{scene_class}.mp4; "
+                  'test "$#" -eq 1 && test -s "$1" && test ! -L "$1" && cat "$1"')
         with tar.open("rb") as stdin:
             out = subprocess.run([docker, "run", "--rm", "-i", "--pull=never", "--network=none", "--read-only",
                                   "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65534:65534",

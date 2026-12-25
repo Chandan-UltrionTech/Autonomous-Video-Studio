@@ -46,3 +46,28 @@ def local_test_network(monkeypatch, request):
     # Never pass an opt-out to child processes or change the operator environment.
     if request.path.stem in LEGACY_FIXTURES or request.node.get_closest_marker("fixture_providers"):
         monkeypatch.setattr(spending, "no_spend", lambda: False)
+
+
+@pytest.fixture(scope="session")
+def campaign_master(tmp_path_factory):
+    from campaign_fixture import build_fixture
+
+    return build_fixture(tmp_path_factory.mktemp("campaign-master"))
+
+
+@pytest.fixture(scope="session")
+def campaign_cuts(campaign_master, tmp_path_factory):
+    from studio.cuts import extract_vertical_cut_mp4
+
+    parent_mp4 = campaign_master[0]
+    out_dir = tmp_path_factory.mktemp("campaign-cuts")
+    # Extract two independent 9:16 portrait cuts from L1's 90-210s and 210-300s windows
+    cut1 = extract_vertical_cut_mp4(
+        parent_mp4, out_dir / "l1-cut1-scoring-45s.mp4", start_ms=90_000, end_ms=135_000,
+        mode="reflow_table", cues=[(0, 4000, "Score repeated work")], cta="Save the scoring table."
+    )
+    cut2 = extract_vertical_cut_mp4(
+        parent_mp4, out_dir / "l1-cut2-invoice-45s.mp4", start_ms=210_000, end_ms=255_000,
+        mode="reflow_table", cues=[(0, 4000, "Check invoice details")], cta="Review one invoice."
+    )
+    return parent_mp4, cut1, cut2, out_dir

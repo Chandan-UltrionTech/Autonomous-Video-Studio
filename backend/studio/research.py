@@ -23,7 +23,7 @@ TRUSTED_ENDPOINTS = {
     "wikipedia": "https://en.wikipedia.org/w/api.php",
     "nasa": "https://www.nasa.gov/news-release/feed/",
 }
-HEADERS = {"User-Agent": "AutonomousVideoStudio/1.0 (public evidence retrieval)"}
+HEADERS = {"User-Agent": "AutonomousVideoStudio/1.0 (https://www.ultriontech.com; contact@ultriontech.com)"}
 SENSITIVE = re.compile(
     r"\b(?:clinical|outbreak|diagnos\w*|vaccin\w*|election\w*|mortgage|trading|lawsuit|war|killed|arrest\w*|alleg\w*|treatment\w*)\b",
     re.I,

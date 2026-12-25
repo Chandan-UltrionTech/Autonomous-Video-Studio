@@ -19,7 +19,7 @@ from ..registry import SPECIALIST_CONTRACTS
 _KNOWN_UNPRICED_CLOUD = {
     provider
     for (provider, _), entry in SPEECH_PRICING.items()
-    if entry.get("basis") == "unavailable" and provider not in {"local_system", "self_hosted_kokoro"}
+    if entry.get("basis") == "unavailable" and provider not in {"local_system", "self_hosted_kokoro", "edge_tts"}
 }
 _KNOWN_REJECTION_CODES = {
     "AUTH_REQUIRED",
@@ -99,7 +99,7 @@ def durable_speech_dispatch(
         from studio.spending import require_remote
 
         require_remote()
-    if provider in {"local_system", "self_hosted_kokoro"}:
+    if provider in {"local_system", "self_hosted_kokoro", "edge_tts"}:
         return synthesize()
 
     input_fp = digest({"provider": provider, "model": model, "inputs": inputs})

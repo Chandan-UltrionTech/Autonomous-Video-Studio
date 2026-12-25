@@ -655,11 +655,31 @@ def poll_self_managed(_credentials: dict, remote_id: str) -> dict[str, Any]:
     if not state_file.is_file():
         raise ProviderError("Self-managed coding run record was not found.", "REMOTE_SESSION_LOST")
     state = json.loads(state_file.read_text("utf-8"))
+    usage = state.get("usage") or {}
+    events = state.get("events") or []
+    action = events[0] if events else f"Self-managed run status: {state['status']}"
+    telemetry = {
+        "provider_status": "idle" if state["status"] == "completed" else state["status"],
+        "phase_hint": "packaging" if state["status"] == "completed" else "authoring_scenes",
+        "current_action": action,
+        "active_seconds": round(float(usage["elapsed_seconds"]), 1) if isinstance(usage.get("elapsed_seconds"), (int, float)) else None,
+        "output_tokens": usage.get("output_tokens") if isinstance(usage.get("output_tokens"), int) else None,
+        "cache_read_tokens": usage.get("cached_input_tokens") if isinstance(usage.get("cached_input_tokens"), int) else None,
+        "estimated_cost_usd": usage.get("provider_cost_usd"),
+        "cost_status": usage.get("cost_status"),
+        "tool_calls_count": usage.get("tool_calls") if isinstance(usage.get("tool_calls"), int) else None,
+        "recent_events_count": len(events),
+        "files_touched": [],
+        "recent_actions": [{"label": str(ev)[:140], "phase": "packaging" if state["status"] == "completed" else "authoring_scenes", "occurred_at": None} for ev in events[:8]],
+        "last_event_type": f"self_managed.{state['status']}",
+        "last_event_at": None,
+    }
     return {
         "remote_id": remote_id,
         "status": state["status"],
-        "events": state.get("events", []),
-        "usage": state.get("usage", {}),
+        "events": events,
+        "telemetry": telemetry,
+        "usage": usage,
         **({"error_code": state["error_code"]} if state.get("error_code") else {}),
     }
 

@@ -234,7 +234,9 @@ def minio(local_test_network):
         pytest.skip("Set AVS_TEST_MINIO_IMAGE to a local MinIO image to run S3 parity tests.")
     port = _free_port()
     name = f"avs-minio-{port}"
+    # Keep object data across runsc restarts and remove the anonymous volume on teardown.
     subprocess.run([docker, "run", "--pull=never", "-d", "--rm", "--name", name, "-p", f"127.0.0.1:{port}:9000",
+                    "--volume", "/data",
                     "-e", "MINIO_ROOT_USER=avstestuser", "-e", "MINIO_ROOT_PASSWORD=avstestsecret123",
                     image, "server", "/data"], check=True, capture_output=True)
     try:
@@ -249,7 +251,7 @@ def minio(local_test_network):
             pytest.fail("MinIO did not start")
         yield store, docker, name
     finally:
-        subprocess.run([docker, "rm", "-f", name], capture_output=True)
+        subprocess.run([docker, "rm", "-f", "-v", name], check=True, capture_output=True)
 
 
 def test_s3_parity_multipart_immutability_and_restart(minio):

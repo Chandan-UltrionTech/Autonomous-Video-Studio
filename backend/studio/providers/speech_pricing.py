@@ -108,6 +108,14 @@ SPEECH_PRICING: dict[tuple[str, str], dict[str, Any]] = {
         "basis": "unavailable",
         "notes": "No cloud API fee, but host CPU/GPU compute, memory, electricity, and operations costs still apply.",
     },
+    ("edge_tts", "edge-tts"): {
+        "unit": "local_os",
+        "rate_usd_per_1k_chars": 0.0,
+        "source_url": "https://github.com/rany2/edge-tts",
+        "verified_at": "2026-12-24",
+        "basis": "official_rate",
+        "notes": "Microsoft Edge neural TTS via edge-tts; no provider API fee, verify service terms before commercial distribution.",
+    },
     ("local_system", "system"): {
         "unit": "local_os",
         "rate_usd_per_1k_chars": 0.0,
@@ -130,6 +138,8 @@ def _lookup_rate(provider_id: str, model_id: str | None) -> dict[str, Any] | Non
         return SPEECH_PRICING.get(("azure_speech", "neural"))
     if provider_id == "self_hosted_kokoro":
         return SPEECH_PRICING.get(("self_hosted_kokoro", "kokoro"))
+    if provider_id == "edge_tts":
+        return SPEECH_PRICING.get(("edge_tts", "edge-tts"))
     if provider_id == "local_system":
         return SPEECH_PRICING.get(("local_system", "system"))
     for (p, _), entry in SPEECH_PRICING.items():

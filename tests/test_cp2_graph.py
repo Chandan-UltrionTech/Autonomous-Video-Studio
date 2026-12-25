@@ -599,3 +599,132 @@ def test_prototype_restarts_at_durable_state_and_respects_reserve(tmp_path):
         record, = session.scalars(select(Experiment)).all()
         assert record.status == "REJECTED" and record.cost_usd == 0
         assert record.evaluation_refs == [{"fits_two_lines": False}]
+
+
+@pytest.mark.parametrize("edit", [False, True], ids=["restart", "narration"])
+def test_l1_managed_worker(tmp_path, monkeypatch, edit):
+    import subprocess
+
+    from studio.agents.services import scene_scheduler
+    from studio.agents.specialists import screenwriter
+    from studio.contracts import Error, canonical
+    from studio.cuts import create_cut_source, render_cut
+    from studio.db import Artifact, DeliveryVariant, Job, Version, now, uid
+    from studio.workspace import production
+    from test_preview_and_repair_routing import _scene_bundle
+
+    from tests.campaign_fixture import L1_CHAPTERS
+
+    monkeypatch.setenv("STUDIO_ENABLE_LONG_PROGRAMS", "1")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-openai-key")
+    monkeypatch.setenv("STUDIO_LOCAL_HTTP", "1")
+    monkeypatch.setenv("STUDIO_ENCRYPTION_KEY", "a"*32)
+    conf = Config(data_dir=tmp_path, database_url=f"sqlite:///{tmp_path.as_posix()}/studio.db",
+                  permit_http=True, environment_workspace="cp2-studio", lease_seconds=600)
+    create_schema(conf)
+    slug = bootstrap(conf, "CP2 Studio", "admin@cp2.test", "Very Secure Password 123")
+    _install_fixture_providers(monkeypatch, l1_labels=[c[1] for c in L1_CHAPTERS])
+    _wrap(monkeypatch, [])
+    monkeypatch.setattr(screenwriter, "narration_plan", lambda duration, previous: [
+        {"id": f"scene-{i}", "start_seconds": start/1000, "end_seconds": end/1000}
+        for i, (_, _, start, end, _, _) in enumerate(L1_CHAPTERS, 1)])
+    calls, renders, failures = [], [], []
+
+    def workspace(conf, rt, job, ref, provider, creds, inputs, model, *, chapter_attempt):
+        scene, = inputs["spec"]["scenes"]
+        assert scene["start_seconds"] == 0 and inputs["spec"]["duration_target_seconds"] <= 180
+        calls.append(scene["id"])
+        settings = inputs["settings"]
+        archive, manifest = _scene_bundle(job.id, chapter_attempt, settings["video_spec_sha256"],
+                                          settings["director_brief_sha256"], label=scene["narration"])
+        return manifest["remote_session_id"], {"usage": {}}, {
+            "project.zip": archive, "production-manifest.json": canonical(manifest)}
+
+    def fixture_renderer(project, manifest, options, duration, audio, out):
+        if len(renders) >= 3 and not failures:
+            failures.append(True)
+            raise Error("WORKER_INTERRUPTED", "After three chapters", 503, True)
+        if failures and not resumed:
+            raise Error("WORKER_INTERRUPTED", "Awaiting restart", 503, True)
+        renders.append(duration)
+        path = out/"visual.mp4"
+        size = f"{options['width']}x{options['height']}"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        f"testsrc2=s={size}:r={options['fps']}:d={duration},hue=h={int(duration)}",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)], check=True)
+        return path
+
+    resumed = False
+    monkeypatch.setattr(production, "produce", workspace)
+    monkeypatch.setattr(scene_scheduler, "_render_web_canvas", fixture_renderer)
+    client = TestClient(create_app(conf), base_url="http://127.0.0.1:5173")
+    headers = {"x-studio-request": "1", "Idempotency-Key": uuid4().hex}
+    assert client.post("/api/v1/auth/login", headers=headers, json={"email": "admin@cp2.test",
+                       "password": "Very Secure Password 123", "workspace": slug}).status_code == 200
+    project = client.post("/api/v1/projects", headers=headers, json={"name": "L1"}).json()["data"]
+    created = client.post("/api/v1/videos", headers=headers | {"Idempotency-Key": uuid4().hex}, json={
+        "project_id": project["id"], "topic": "How to pick your first AI project",
+        "genre": "science", "style_id": "mascot", "language": "en", "target_duration_seconds": 390,
+        "aspect_ratio": "16:9", "production_profile": {"kind": "long"},
+        "stage1": {"provider": "openai", "model": "gpt-5.4-mini"},
+        "stage2": {"provider": "openai_agents", "model": "gpt-6-sol", "execution_mode": "hybrid"},
+        "stage3": {"destination_account_ids": [], "approval_required": True},
+        "generation": {"preset": "fast", "max_cost": 5.0, "review_creative_plan": False},
+        "execution": {"workflow_engine": "langgraph_v1", "multi_agent_stage1": True, "graph_version": "3.0.0",
+                      "quality_preset": "balanced", "mode": "autonomous", "max_repair_cycles": int(edit)}})
+    assert created.status_code == 202, created.text
+    jid = created.json()["data"]["job_id"]
+    assert Worker(conf).process_one()
+    with db(conf, write=True) as session:
+        job = session.get(Job, jid)
+        assert job.error and job.error["code"] == "WORKER_INTERRUPTED", (job.status, job.error)
+        assert len(renders) == 3 and not job.active_version_id
+        if edit:
+            # Model a new draft attempt before any immutable version has been promoted.
+            scenes = list(job.spec["scenes"])
+            scenes[1] = scenes[1] | {"narration": "List your repeatable workflows", "caption_text": "List workflows"}
+            job.spec = job.spec | {"scenes": scenes}
+            job.attempt_ref = uid()
+        job.next_at = now()
+    resumed = True
+    assert Worker(conf).process_one()
+    with db(conf, write=True) as session:
+        job = session.get(Job, jid)
+        assert job.status == "awaiting_review", (job.status, job.error)
+        assert job.active_version_id
+        # An independent critique can request a targeted repair after the resumed preview.
+        repairs = job.applied.get("last_source_repair_plan", {}).get("target_scene_ids", [])
+        assert repairs in ([], ["scene-5"]) and (edit or not repairs)
+        assert sorted(calls[:6]) + calls[6:] == [f"scene-{i}" for i in range(1, 7)] + (["scene-2"] if edit else []) + repairs
+        assert renders == [30, 60, 120] + ([60] if edit else []) + [90, 60, 30] + [60] * len(repairs)
+        assert calls.count("scene-2") == 1 + int(edit)
+        parent = session.get(Version, job.active_version_id)
+        assert parent.qa["passed"] and float(parent.qa["ffprobe"]["format"]["duration"]) == pytest.approx(390, abs=.05)
+        assert {"video", "captions", "agent_project", "project", "program_plan"} <= {
+            a.kind for a in session.query(Artifact).filter_by(version_id=parent.id)}
+        children = set()
+        for start in (90_000, 210_000):
+            draft = create_cut_source(session, workspace_id=job.workspace_id, parent_version_id=parent.id,
+                                      child_version_id=uid(), parent_sha256=parent.sha256,
+                                      source_ranges=[{"start_ms": start, "end_ms": start+45000}],
+                                      crop_spec={"mode": "reflow_table"},
+                                      cta_text="Save this example.",
+                                      caption_decisions={"mode": "burn_in", "cues": [
+                                          {"start_ms": 0, "end_ms": 3000, "text": "Offline chapter"}
+                                      ]})
+            child = render_cut(conf, session, draft, parent, job, job.user_id)
+            version = session.get(Version, child.active_version_id)
+            assert version.qa["passed"], version.qa["errors"]
+            assert child.status == "awaiting_review"
+            children.add(version.sha256)
+            assert session.query(DeliveryVariant).filter_by(job_id=child.id).one().media_sha256 == version.sha256
+        assert len(children) == 2 and job.active_version_id == parent.id
+        exports = [(a.id, a.sha256) for a in session.query(Artifact)
+                   if a.kind == "video" and a.sha256 in children | {parent.sha256}]
+    assert len(exports) == 3
+    import hashlib
+
+    for artifact_id, expected in exports:
+        download = client.get(f"/api/v1/artifacts/{artifact_id}?download=true")
+        assert download.status_code == 200 and "attachment" in download.headers["content-disposition"]
+        assert hashlib.sha256(download.content).hexdigest() == expected

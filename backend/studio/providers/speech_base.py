@@ -166,7 +166,7 @@ class VoiceIdentity:
             "is_custom": self.is_custom,
             "custom_kind": self.custom_kind,
             "preview_available": self.preview_available or bool(self.preview_url),
-            "has_free_preview": bool(self.preview_url) or self.provider_id in {"local_system", "self_hosted_kokoro"},
+            "has_free_preview": bool(self.preview_url) or self.provider_id in {"local_system", "self_hosted_kokoro", "edge_tts"},
             "verified_metadata": dict(self.verified_metadata),
             "styles": list(self.styles),
             "source": self.source,

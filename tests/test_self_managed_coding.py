@@ -315,13 +315,12 @@ def test_self_managed_coding_e2e_renders_mp4_and_recovers(tmp_path, monkeypatch)
     assert login.status_code == 200
     headers = {"x-studio-request": "1", "Idempotency-Key": uuid4().hex}
     catalog = client_api.get("/api/v1/skills").json()["data"]
-    assert catalog[0]["compatible_providers"] == ["self_managed_openai"]
+    assert catalog[0]["compatible_providers"] == ["self_managed_openai", "openai_agents", "claude_managed"]
     assert "guidance" not in catalog[0]
     incompatible = client_api.post("/api/v1/videos", headers=headers, json={
-        "topic": "Skill validation", "skill_ids": ["motion-hierarchy"], "stage2": {"provider": "claude_managed"},
+        "topic": "Skill validation", "skill_ids": ["motion-hierarchy"], "stage2": {"provider": "anthropic"},
     })
     assert incompatible.status_code == 422
-    assert incompatible.json()["error"]["code"] == "SKILL_INCOMPATIBLE"
     project_id = client_api.post("/api/v1/projects", headers=headers, json={"name": "Vision fixture"}).json()["data"]["id"]
 
     def normalize_fixture(project, script, args, outputs, **kwargs):

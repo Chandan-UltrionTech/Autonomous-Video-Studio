@@ -141,6 +141,7 @@ def _install_fixture_providers(
     monkeypatch, *, vision_seen: list[bool] | None = None, coding_inputs: list[dict] | None = None,
     fact_check_length_probe: str | None = None,
     claim_answers_topic: bool = True,
+    l1_labels: list[str] | None = None,
 ):
     sessions: dict[str, dict] = {}
     turn_counter = 0
@@ -152,7 +153,7 @@ def _install_fixture_providers(
             samples.extend(struct.pack("<h", int(7000 * math.sin(2 * math.pi * 240 * (i / 24_000)))))
         with wave.open(str(destination), "wb") as wav:
             wav.setparams((1, 2, 24_000, 0, "NONE", "not compressed"))
-            wav.writeframes(samples)
+            wav.writeframes(samples * (20 if l1_labels else 1))
 
     monkeypatch.setattr(OpenAIRealtimeSpeech, "synthesize", fixture_narration)
 
@@ -166,10 +167,11 @@ def _install_fixture_providers(
                     "message": {
                         "items": [
                             {
-                                "title": ["Why Fireflies Glow: Bioluminescence Chemistry"],
+                                "title": ["How to pick your first AI project" if l1_labels else "Why Fireflies Glow: Bioluminescence Chemistry"],
                                 "DOI": "10.1000/firefly1",
                                 "publisher": "Science Press",
-                                "abstract": "Luciferin reacts with oxygen and luciferase.",
+                                "abstract": ("Pick your first AI project by scoring a small list of workflows."
+                                             if l1_labels else "Luciferin reacts with oxygen and luciferase."),
                                 "published": {"date-parts": [[2025, 1]]},
                             }
                         ]
@@ -217,7 +219,8 @@ def _install_fixture_providers(
                     "claims": [
                         {
                             "id": "claim-1",
-                            "claim": "Firefly light comes from luciferin reacting with oxygen.",
+                            "claim": ("Pick your first AI project by scoring a small list of workflows."
+                                      if l1_labels else "Firefly light comes from luciferin reacting with oxygen."),
                             "source_urls": ["https://doi.org/10.1000/firefly1"],
                             "confidence": 0.92,
                             "uncertainty_note": "",
@@ -271,7 +274,7 @@ def _install_fixture_providers(
                     sched[0]["end_seconds"] = cut
                     sched[1]["start_seconds"] = cut
                 out = {
-                    "title": "How Fireflies Make Cold Light",
+                    "title": "How to pick your first AI project" if l1_labels else "How Fireflies Make Cold Light",
                     "hook": "Why can a tiny beetle glow without burning up?",
                     "story_beats": ["Hook", "Chemical reveal"],
                     "scenes": [
@@ -279,8 +282,8 @@ def _install_fixture_providers(
                             "id": s["id"],
                             "start_seconds": s["start_seconds"],
                             "end_seconds": s["end_seconds"],
-                            "purpose": f"Beat {idx + 1}",
-                            "narration": (
+                            "purpose": l1_labels[idx] if l1_labels else f"Beat {idx + 1}",
+                            "narration": l1_labels[idx] if l1_labels else (
                                 ("Lumi borrowed the moon." if idx == 0 else "")
                                 if not ctx["valid_claim_ids"] else "Tiny fireflies mix luciferin and oxygen for cool bright light."
                             ),
@@ -432,6 +435,43 @@ export function renderScene(ctx,t,dur,w,h) {
         return httpx.Response(404, json={"error": {"message": f"Unhandled {host}{path}"}})
 
     monkeypatch.setattr(httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+
+
+@pytest.mark.parametrize("override,expected", [(None, 900), ({"max_retries": 1}, 900), ({"timeout_seconds": 45}, 45)])
+def test_coding_timeout_uses_specialist_default_or_explicit_override(override, expected):
+    policy = resolve_agent_model_policy(
+        stage1_selection={"provider": "anthropic"},
+        stage2_selection={"provider": "claude_managed"},
+        job_policy={"video_coder": override},
+    )
+    assert policy["video_coder"]["timeout_seconds"] == expected
+    assert policy["screenwriter"]["timeout_seconds"] == 180
+
+
+@pytest.mark.parametrize("remote_status", ["running", "completed"])
+def test_expired_project_coding_wait_reconciles_the_pinned_session_once(monkeypatch, remote_status):
+    from studio.agents.specialists import video_coder
+
+    polled = []
+
+    class Driver:
+        provider_id = "claude_managed"
+
+        def poll_execution(self, credentials, remote_id):
+            polled.append(remote_id)
+            return {"status": remote_status}
+
+    monkeypatch.setattr(video_coder, "sleep", lambda _: pytest.fail("An expired wait must not sleep"))
+    if remote_status == "completed":
+        assert video_coder._wait_for_coding_driver(Driver(), {}, "pinned-session", 0, project_deadline=True) == {
+            "status": "completed",
+        }
+    else:
+        with pytest.raises(Error) as exc:
+            video_coder._wait_for_coding_driver(Driver(), {}, "pinned-session", 0, project_deadline=True)
+        assert exc.value.code == "TIMEOUT"
+        assert not exc.value.retriable
+    assert polled == ["pinned-session"]
 
 
 def test_agent_model_policy_permissions_and_skills():

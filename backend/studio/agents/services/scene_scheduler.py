@@ -337,6 +337,24 @@ def execute_scenes_bounded_parallel(
     if not pending_jobs:
         return results
 
+    if max_workers == 1:
+        # Stop immediately at an interrupted chapter. Do not submit later work under its lease.
+        for item in pending_jobs:
+            try:
+                result = render_scene_bundle(
+                    conf, workspace_id=workspace_id, production_run_id=production_run_id,
+                    scene_id=item["scene_id"], archive_bytes=item["archive_bytes"], manifest_dict=item["manifest"],
+                    duration_seconds=item["duration_seconds"], render_options=item["render_options"],
+                )
+            except Error as exc:
+                if exc.code != "QA_FAILED" or failed_scenes_out is None:
+                    raise
+                failed_scenes_out.append({"scene_id": item["scene_id"], "message": str(exc)})
+                continue
+            results.append(result | {"reused": False})
+        by_scene = {r["scene_id"]: r for r in results}
+        return [by_scene[item["scene_id"]] for item in scene_jobs if item["scene_id"] in by_scene]
+
     worker_count = max(1, min(max_workers, len(pending_jobs), 3))
     with ThreadPoolExecutor(max_workers=worker_count) as pool:
         future_map = {

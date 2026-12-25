@@ -355,6 +355,7 @@ def _render_web_canvas(
         execute(
             project_dir, {path.name: path for path in (out_video, out_thumb, work_dir / "render-reads.json")},
             profile="web_canvas", timeout=timeout_sec, audio=audio_path,
+            on_progress=on_progress,
             settings={
                 "width": settings["width"], "height": settings["height"], "fps": settings["fps"],
                 "duration": duration, "crf": settings["crf"], "concurrency": settings["concurrency"],
@@ -548,6 +549,8 @@ def render_authored_project(
     stems_dir: Path | None = None,
     cloud_mp4_bytes: bytes | None = None,
     preserved_visuals: tuple[Path, Path] | None = None,
+    cleared_recordings=(),
+    campaign_logo=None,
     base_audio_project: Path | None = None,
     authored_spec: dict | None = None,
     motion_lock: dict | None = None,
@@ -672,6 +675,23 @@ def render_authored_project(
             else:
                 raise Error("UNSUPPORTED_CAPABILITY", f"Engine {engine} is not installed on this render worker.", 503)
 
+        evidence_pairs = []
+        if cleared_recordings:
+            from .program_assembly import composite_recordings
+
+            original = work_dir / FILE_NAMES["video"]
+            composited, evidence_pairs = composite_recordings(original, cleared_recordings)
+            composited.replace(original)
+        if campaign_logo:
+            from ..portrait import overlay_brand
+
+            overlay_brand(work_dir / FILE_NAMES["video"], campaign_logo)
+        if cleared_recordings or campaign_logo:
+            original = work_dir / FILE_NAMES["video"]
+            thumb = run_local(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(original),
+                               "-frames:v", "1", str(work_dir / FILE_NAMES["thumbnail"])], timeout=30)
+            if thumb.returncode:
+                raise Error("EVIDENCE_MISMATCH", "Could not extract the composited thumbnail.", 409)
         cues = caption_cues(spec["scenes"], timings) if settings["caption"] else []
         vtt_body = "\n\n".join(
             f"{vtt_time(start)} --> {vtt_time(end)}\n{text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')}"
@@ -689,6 +709,10 @@ def render_authored_project(
             speech_expected=settings["narration"],
             technical_warnings=warnings,
         )
+        if campaign_logo:
+            qa["campaign_logo_sha256"] = campaign_logo["sha256"]
+        if evidence_pairs:
+            qa["evidence_pairs"] = evidence_pairs
         reads = work_dir / "render-reads.json"
         if engine == "web_canvas" and not used_cloud_mp4 and not preserved_visuals and reads.is_file():
             if reads.stat().st_size > 80_000:
@@ -726,6 +750,12 @@ def render_authored_project(
             (project_dir / "avs-render.json").unlink(missing_ok=True)
             _write_json(project_dir / "avs-motion.json", {"profile": 1, "runtime": manifest["runtime"],
                                                           "image": lock["probe"]["image"], "settings": settings})
+        # Reserve this entry for validated Studio overlays, never agent instructions.
+        brand_file = project_dir / "avs-brand.json"
+        if campaign_logo:
+            _write_json(brand_file, campaign_logo)
+        elif brand_file.exists():
+            raise Error("SOURCE_UNVERIFIED", "Reserved brand entry supplied by project.", 422)
         self_contained_zip = work_dir / FILE_NAMES["project"]
         shutil.make_archive(str(self_contained_zip.with_suffix("")), "zip", root_dir=project_dir)
 
@@ -764,6 +794,11 @@ def render_authored_project(
                     "bytes": src.stat().st_size,
                 }
         _write_json(work_dir / FILE_NAMES["manifest"], render_manifest)
+        # A long render can outlive its empty output directory. Never recreate a
+        # removed attempt or follow a replacement link. Each file still uses xb.
+        output_dir.mkdir(exist_ok=True)
+        if output_dir.resolve(strict=True) != output_dir:
+            raise Error("ARTIFACT_INVALID", "Render output directory changed.", 409)
         for kind, name in export_map.items():
             src = work_dir / name
             if src.is_file():
@@ -802,6 +837,16 @@ def rerender_authored_project(
             saved_settings = saved["settings"]
         except (ValueError, TypeError, KeyError):
             raise Error("SOURCE_UNVERIFIED", "Invalid saved motion profile.", 422) from None
+    campaign_logo = None
+    if "avs-brand.json" in entries:
+        from ..portrait import canonical_logo
+
+        try:
+            campaign_logo = json.loads(entries["avs-brand.json"])
+            if canonical_logo("Ultrion Tech", campaign_logo["png"]) != campaign_logo:
+                raise ValueError
+        except (TypeError, KeyError, ValueError):
+            raise Error("SOURCE_UNVERIFIED", "Invalid saved campaign logo.", 422) from None
     merged_options = {
         key: saved_settings[key]
         for key in ("width", "height", "fps", "concurrency", "crf", "codec", "narration", "caption", "music", "preset", "voice_id")
@@ -870,6 +915,7 @@ def rerender_authored_project(
         archive_bytes,
         output_dir,
         options=merged_options,
+        campaign_logo=campaign_logo,
         motion_lock=motion_lock,
         motion_cache=motion_cache,
         asset_inventory=inventory,

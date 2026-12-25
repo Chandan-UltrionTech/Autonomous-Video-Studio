@@ -11,6 +11,36 @@ from ...db import ArtifactDependency, CreativeArtifact, ProductionRun, db, lock_
 from ..contracts import AgentRoleId
 
 
+def checkpoint_program_plan(conf, runtime, payload: dict[str, Any]) -> str:
+    """Fence retries and preserve an immutable chain of program revisions."""
+    content_hash = digest(payload)
+    with db(conf, write=True) as session:
+        job = runtime.require_active_job(session, fence=True)
+        run = lock_row(session, ProductionRun, runtime.production_run_id)
+        if (not run or run.workspace_id != job.workspace_id or run.job_id != job.id
+                or run.project_id != job.project_id or payload.get("program_id") != job.id):
+            raise ValueError("Program does not belong to the active production run.")
+        previous = session.scalar(
+            select(CreativeArtifact).where(
+                CreativeArtifact.production_run_id == run.id,
+                CreativeArtifact.artifact_type == "program_plan",
+                CreativeArtifact.scene_key == "_global",
+            ).order_by(CreativeArtifact.version_number.desc()).limit(1)
+        )
+        if previous and previous.content_hash == content_hash:
+            return previous.id
+        row = CreativeArtifact(
+            id=uid(), workspace_id=job.workspace_id, project_id=job.project_id, job_id=job.id,
+            production_run_id=run.id, artifact_type="program_plan", scene_key="_global",
+            schema_version="1.0.0", version_number=previous.version_number + 1 if previous else 1,
+            parent_artifact_id=previous.id if previous else None, content_hash=content_hash,
+            payload=payload, producer_agent="video_coder",
+        )
+        session.add(row)
+        session.flush()
+        return row.id
+
+
 def save_creative_artifact(
     conf,
     *,

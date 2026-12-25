@@ -124,7 +124,7 @@ def curated_skills(include_guidance=False):
         "id": _ID,
         "name": "Motion hierarchy",
         "version": "1.0.0",
-        "compatible_providers": ["self_managed_openai"],
+        "compatible_providers": _CODING_PROVIDERS.copy(),
     }, include_guidance)]
     for release in json.loads((_BUILTINS / "catalog.json").read_text(encoding="utf-8")):
         for metadata in release["skills"]:
@@ -158,8 +158,6 @@ def resolve_skills(identifiers, provider, *, session=None, workspace_id=None, ac
                 resolved.append(skill | {"state": "blocked_review"})
                 continue
             if provider != "auto" and provider not in skill["compatible_providers"]:
-                if identifier == _ID:
-                    raise Error("SKILL_INCOMPATIBLE", "Select Self-Managed OpenAI to use Motion hierarchy.", 422)
                 raise Error("SKILL_INCOMPATIBLE", f"{skill['name']} is unavailable for the selected provider.", 422)
             resolved.append(skill)
         else:

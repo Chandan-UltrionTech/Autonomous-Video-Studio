@@ -338,7 +338,7 @@ def synthesize_narration_stems(
                     ),
                 )
             except (ProviderError, Error) as exc:
-                if usage_recorder and seg_cfg.provider_id not in {"local_system", "self_hosted_kokoro"}:
+                if usage_recorder and seg_cfg.provider_id not in {"local_system", "self_hosted_kokoro", "edge_tts"}:
                     usage_recorder({
                         "provider_id": seg_cfg.provider_id,
                         "model_id": seg_cfg.model_id,

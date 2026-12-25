@@ -64,7 +64,7 @@ def socket_status(endpoint: str | None = None) -> dict:
 
 
 def execute(project: Path, outputs: dict[str, Path], *, profile: str, timeout: int, audio: Path | None = None,
-            endpoint: str | None = None, heartbeat=None, **settings):
+            endpoint: str | None = None, heartbeat=None, on_progress=None, **settings):
     if not hasattr(socket, "AF_UNIX"):
         raise Error("RUNTIME_NOT_READY", "The render socket requires a Linux deployment.", 503)
     try:
@@ -94,20 +94,34 @@ def execute(project: Path, outputs: dict[str, Path], *, profile: str, timeout: i
                 with client.makefile("rwb") as stream:
                     write_header(
                         stream, profile=profile, size=size, timeout=timeout,
-                        outputs=list(outputs), audio=audio is not None, **settings,
+                        outputs=list(outputs), audio=audio is not None,
+                        stream_progress=bool(on_progress and profile == "web_canvas"),
+                        **settings,
                     )
                     transfer(source, stream, size, INPUT_LIMIT)
                     stream.flush()
-                    if heartbeat:
-                        import select
-                        import time
+                    import time
 
-                        deadline = time.monotonic() + timeout + 330
-                        while not select.select([client], [], [], 1)[0]:
-                            heartbeat()
+                    deadline = time.monotonic() + timeout + 330
+                    while True:
+                        if heartbeat:
+                            import select
+
+                            while not select.select([client], [], [], 1)[0]:
+                                heartbeat()
+                                if time.monotonic() > deadline:
+                                    raise TimeoutError
+                        response = read_header(stream)
+                        if response.get("type") == "progress":
+                            if on_progress:
+                                done = response.get("done")
+                                total = response.get("total")
+                                if type(done) is int and type(total) is int and total > 0:
+                                    on_progress(done, total)
                             if time.monotonic() > deadline:
                                 raise TimeoutError
-                    response = read_header(stream)
+                            continue
+                        break
                     if response.get("error") == "unavailable":
                         raise Error("RUNTIME_NOT_READY", "The isolated render profile is unavailable or busy.", 503)
                     if response.get("error"):

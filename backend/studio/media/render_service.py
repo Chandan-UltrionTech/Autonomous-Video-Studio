@@ -139,7 +139,7 @@ def run_profile(profile, header, project, output, timeout, audio=None):
         if audio:
             cmd += ["--ro-bind", str(audio), "/job/audio.wav"]
         cmd += ["--remount-ro", "/", "--", *web_command(header)]
-        run(cmd, header, timeout)
+        run(cmd, header, timeout, progress_writer=header.get("_progress_writer"))
     else:
         script, args = header["script"], header["args"]
         if not isinstance(script, str) or not isinstance(args, list) or not all(isinstance(x, str) for x in args):
@@ -157,12 +157,57 @@ def run_profile(profile, header, project, output, timeout, audio=None):
             run(cmd, header, timeout, pass_fds=(policy.fileno(),))
 
 
-def run(cmd, header, timeout, *, pass_fds=()):
-    subprocess.run(
-        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-        stderr=None if header.get("_startup_probe") else subprocess.DEVNULL,
-        timeout=timeout, check=True, pass_fds=pass_fds,
+def run(cmd, header, timeout, *, pass_fds=(), progress_writer=None):
+    if progress_writer is None or header.get("_startup_probe"):
+        subprocess.run(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=None if header.get("_startup_probe") else subprocess.DEVNULL,
+            timeout=timeout, check=True, pass_fds=pass_fds,
+        )
+        return
+    import time
+
+    started = time.monotonic()
+    last_sent = 0.0
+    last_pct = -1
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        pass_fds=pass_fds,
     )
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if line.startswith("AVS_PROGRESS "):
+                parts = line.strip().split()
+                if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+                    done, total = int(parts[1]), int(parts[2])
+                    now_m = time.monotonic()
+                    pct = int(done * 100 / total) if total > 0 else 0
+                    if done == 0 or done >= total or (now_m - last_sent >= 2.0 and pct != last_pct):
+                        try:
+                            progress_writer(done, total, "rendering_frames")
+                        except OSError:
+                            pass
+                        last_sent = now_m
+                        last_pct = pct
+            if time.monotonic() - started > timeout:
+                proc.kill()
+                raise subprocess.TimeoutExpired(cmd, timeout)
+        remaining = max(1.0, timeout - (time.monotonic() - started))
+        rc = proc.wait(timeout=remaining)
+        if rc != 0:
+            raise subprocess.CalledProcessError(rc, cmd)
+    except Exception:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+        raise
 
 
 def pack(output, names, result):
@@ -268,7 +313,15 @@ class Handler(socketserver.StreamRequestHandler):
             if profile == "web_canvas" and header.get("audio"):
                 staged_audio = root / "audio.wav"
                 audio.rename(staged_audio)
-            self.execute_profile(profile, header, project, output, timeout, staged_audio)
+            if profile == "web_canvas" and header.get("stream_progress"):
+                def _write_progress(done: int, total: int, phase: str) -> None:
+                    write_header(self.wfile, type="progress", done=done, total=total, phase=phase)
+
+                header["_progress_writer"] = _write_progress
+            try:
+                self.execute_profile(profile, header, project, output, timeout, staged_audio)
+            finally:
+                header.pop("_progress_writer", None)
             with tempfile.TemporaryFile() as result:
                 pack(output, names, result)
                 size = result.tell()

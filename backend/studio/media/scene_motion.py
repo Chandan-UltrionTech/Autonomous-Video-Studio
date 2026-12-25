@@ -108,6 +108,8 @@ def render_scenes(entries, output, lock, runtime, settings, spec, progress, cach
         end = round(scene["end_seconds"] * fps)
         if round(scene["start_seconds"] * fps) != start or end <= start or end > total:
             raise Error("SPEC_INVALID", "Scene boundaries must partition the frame budget.", 422)
+        if end - start > fps * 180:
+            raise Error("SPEC_INVALID", "A motion chapter exceeds 180 seconds.", 422)
         prefix = f"scenes/{i:03}/"
         local = {k[len(prefix):]: v for k, v in entries.items() if k.startswith(prefix)}
         if not local or shared.keys() & local.keys():

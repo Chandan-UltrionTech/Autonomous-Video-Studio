@@ -9,10 +9,20 @@ from studio import spending
 
 
 class ProviderError(RuntimeError):
-    def __init__(self, message: str, code: str = "PROVIDER_UNAVAILABLE", retriable: bool = False):
+    def __init__(
+        self,
+        message: str,
+        code: str = "PROVIDER_UNAVAILABLE",
+        retriable: bool = False,
+        *,
+        usage: dict | None = None,
+        request_id: str | None = None,
+    ):
         super().__init__(message)
         self.code = code
         self.retriable = retriable
+        self.usage = usage
+        self.request_id = request_id
 
 
 OPENAI = "https://api.openai.com/v1"
