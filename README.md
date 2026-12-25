@@ -10,11 +10,26 @@ This platform supports both manual briefs and autonomous trend discovery (autopi
 
 ## Running the project
 
+### Quickest way (one command — recommended)
+Run from the repo root (with **Docker Desktop** running) to build, start, migrate, and health-check **all services together** (PostgreSQL DB, backend API, isolated renderer, worker, and frontend web):
+
+- **Windows (PowerShell):**
+  ```powershell
+  .\avs.ps1
+  ```
+- **macOS / Linux:**
+  ```bash
+  chmod +x avs.sh   # first time only
+  ./avs.sh
+  ```
+
+Open **`http://127.0.0.1:5173/`** once it prints ready. Optional flags:
+- Windows: `-NoBuild`, `-Logs`, `-CheckOnly`, `-Status`, `-Stop`, `-WithPublisher`, `-WithMotion`
+- macOS / Linux: `--logs`, `--check-only`, `--bootstrap`, `--stop`, `--with-publisher`, `--with-motion` *(Linux-only gVisor)*
+
 To share a workspace snapshot, run `python compress.py` from the checkout root or launch `compress.bat` on Windows.
 
 > **No-spend default:** `STUDIO_NO_SPEND=1` (or unset) blocks external paid API calls, queues, autopilot, publisher, S3, and realtime speech. Only set `STUDIO_NO_SPEND=0` when explicitly authorized for a live pilot.
-
-> **Quick start helper:** On Windows, `start-dev.ps1` is also available in the checkout root alongside the manual commands below.
 
 ### 1. Prerequisites
 - Python `>=3.12,<3.15` (with virtual environment at `.venv`)

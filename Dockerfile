@@ -22,6 +22,7 @@ WORKDIR /app
 COPY alembic.ini ./
 COPY migrations/ ./migrations/
 COPY contracts/ ./contracts/
+COPY product/campaigns/ ./product/campaigns/
 ENV PATH=/opt/studio-venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

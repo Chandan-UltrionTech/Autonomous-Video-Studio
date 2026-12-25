@@ -17,7 +17,10 @@ x-database-environment: &database-environment
 x-runtime-environment: &runtime-environment
   <<: *database-environment
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:5173}
-  STUDIO_NO_SPEND: ${STUDIO_NO_SPEND:-local-ui}
+  STUDIO_NO_SPEND: ${STUDIO_NO_SPEND:-1}
+  STUDIO_ENABLE_LONG_PROGRAMS: ${STUDIO_ENABLE_LONG_PROGRAMS:-0}
+  STUDIO_MANIM_IMAGE: ${STUDIO_MANIM_IMAGE:-}
+  STUDIO_REMOTION_IMAGE: ${STUDIO_REMOTION_IMAGE:-}
   STUDIO_LOCAL_HTTP: ${STUDIO_LOCAL_HTTP:-1}
   STUDIO_ENCRYPTION_KEY: ${STUDIO_ENCRYPTION_KEY:?Set a backend Fernet encryption key}
   STUDIO_STAGE1_RATES_JSON: ${STUDIO_STAGE1_RATES_JSON:-}
@@ -94,6 +97,7 @@ services:
   worker:
     <<: *backend
     command: [python, -m, studio.worker]
+    stop_grace_period: 5m
     environment:
       <<: [*runtime-environment, *provider-environment, *render-client-environment]
     volumes:
